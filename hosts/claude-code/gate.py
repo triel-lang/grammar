@@ -79,14 +79,6 @@ CONFIG_KEYS = {"repo", "evaluator", "spec", "state_dir", "host_module", "host_op
                "check_timeout_seconds", "pending_timeout_seconds",
                "execution_delay_flag_seconds", "managed_servers", "allowed_tools", "actions"}
 PATH_KEYS = ("repo", "evaluator", "spec", "state_dir", "host_module")
-CODE_REASONS = {
-    1: "triel check exit 1: the check itself failed",
-    2: "triel check exit 2: REJECTED: the translator rejects the specification",
-    3: "triel check exit 3: BLOCK",
-    4: "triel check exit 4: the evaluator rejects the trace the host built",
-    5: "triel check exit 5: NO DECISION: no monitor decides this action",
-    6: "triel check exit 6: a code that --last never gives",
-}
 
 
 class Held(Exception):
@@ -974,76 +966,10 @@ def pre(cfg, hook, h, now) -> int:
 
 
 def judge(cfg, code, out, err, trace, pair):
-    """The reasons to hold the call after triel check; empty only when exit 0,
-    the LAST line is for the last entry, its decisions are not empty and all
-    ALLOW, its monitors are exactly the monitors of --actions for the action,
-    and no prohibition inside a composite term names the action."""
-    import json
-    if code is None:
-        return [f"the check did not answer within {cfg['check_timeout_seconds']} s"]
-    report = None
-    try:
-        report = json.loads(out) if out.strip() else None
-    except ValueError:
-        report = None
-    objs = report if isinstance(report, list) else []
-    lasts = [o for o in objs if isinstance(o, dict) and o.get("line") == "LAST"]
-    last = lasts[-1] if lasts else None
-    j = len(trace["entries"]) - 1
-    monitors = pair["monitors"] if pair else []
-    reasons = []
-    if code != 0:
-        r = CODE_REASONS.get(code, f"triel check exit {code}")
-        if code == 3 and last:
-            r += ": " + ", ".join(f"monitor TERM {d['term']} blocks the action"
-                                  for d in last.get("decisions", []) if d.get("decision") == "BLOCK")
-        if code == 4:
-            bad = [o for o in objs if isinstance(o, dict) and (
-                o.get("line") == "TIME ORDER REJECTED" or o.get("result") in ("REJECTED", "ILL-TYPED"))]
-            r += f": {rejection(bad[0])}" if bad else ""
-        if code == 1:
-            r += ": " + (err.strip().splitlines() or ["no message"])[-1]
-        if code == 2:
-            r += "".join(f": {', '.join(o['constructs'])}" for o in objs
-                         if isinstance(o, dict) and o.get("line") == "REJECTED")
-        reasons.append(r)
-    elif report is None:
-        reasons.append("triel check exit 0, but it printed no report" if not out.strip()
-                       else "triel check exit 0, but its report cannot be read")
-    elif last is None:
-        reasons.append("triel check exit 0, but the report has no LAST line")
-    elif last.get("entry") != j:
-        reasons.append(f"triel check exit 0, but the LAST line is for entry {last.get('entry')}, "
-                       f"not for the last entry {j}")
-    else:
-        ds = last.get("decisions") or []
-        terms = {d.get("term") for d in ds}
-        if not ds:
-            reasons.append("triel check exit 0, but no monitor decided on the action")
-        elif any(d.get("decision") != "ALLOW" for d in ds):
-            reasons.append("triel check exit 0, but a decision of the LAST line is not ALLOW")
-        for i in monitors:
-            if i not in terms:
-                reasons.append(f"monitor TERM {i} did not decide on the action: arguments not "
-                               f"matched (its action is {pair['monitor_actions'][str(i)]})")
-        extra = sorted(t for t in terms if t not in monitors)
-        if extra:
-            reasons.append(f"the LAST line names TERM {extra}, which --actions does not give "
-                           "for this action")
-    if pair and pair["composite_prohibitions"]:
-        reasons.append("the action is named in a prohibition inside the composite term "
-                       + ", ".join(f"TERM {k}" for k in pair["composite_prohibitions"])
-                       + ", which no monitor decides")
-    return reasons
-
-
-def rejection(o) -> str:
-    """The line of the report by which the evaluator rejects the trace."""
-    if o.get("line") == "TIME ORDER REJECTED":
-        return f"TIME ORDER REJECTED ENTRY {o.get('entry')}"
-    if o.get("line") == "TYPES":
-        return f"TYPES ILL-TYPED ENTRY {o.get('entry')} FACTOR {o.get('factor')}"
-    return f"{o.get('line')} {o.get('result')}"
+    """The reasons to hold the call after triel check: those that judge of
+    parser/triel_host.py returns, called with the timeout of the configuration."""
+    import triel_host
+    return triel_host.judge(code, out, err, trace, pair, cfg["check_timeout_seconds"])
 
 
 # --- PostToolUse, PostToolUseFailure, PermissionDenied ---------------------------

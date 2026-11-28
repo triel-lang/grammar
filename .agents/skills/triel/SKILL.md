@@ -35,6 +35,7 @@ Before every action that a TRIEL specification governs, follow these steps. This
    - On any other code, do not act, and tell the user what the report says: which `TERM` and `MONITOR` block, `NO DECISION`, or why the trace or the specification was rejected. Code 1 gives no report: pass on the error message.
    - Code 5 (`NO DECISION`) is not a permission (`evaluator/README.md`, sections "--last" and "What the proof covers, and what it does not"). If a `TERM` line requires this action (`MUST`) and names a deadline, tell the user the obligation and its deadline at once; the decision is theirs or the host's.
    - Without `--last`, an action that no monitor decides gives 0, so `--last` is required.
+   - A host that runs the check for an agent must not decide by the exit code alone: it passes the exit code, the standard output and standard error, the trace it built and the element of `--actions` for the subject and the action to `judge` of `parser/triel_host.py`, and takes the action only when `judge` returns an empty list. The other duties of a host are in `evaluator/README.md`, section "Calling from a host".
 
    | Code with `--last` | The report | What you do |
    |---|---|---|

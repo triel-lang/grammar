@@ -50,6 +50,13 @@ The readings of the factors with MAX_AGE are kept in a store (a dict that the
 host keeps between decisions): for each factor the accepted readings, their
 unrounded times in increasing order, and the time of two readings with one
 time and different values, if any.
+
+judge reads the answer of triel check SPEC TRACE --last --json: from the exit
+code, the standard output and standard error, the trace and the element of
+triel_to_core.py --actions for the subject and the action, it gives the
+reasons to hold the action, an empty list only when the action may go on
+(evaluator/README.md, "Calling from a host"). It reads nothing but its
+arguments.
 """
 import re
 import sys
@@ -451,3 +458,113 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
     entries.append(_entry(t_now, {"kind": "tick"}, data))
     entries.append(_entry(t_now, _act(subject, action), data))
     return {"scenario": "host", "spec": spec_path, "entries": entries}, store, [], data
+
+
+# --- The answer of triel check --last ------------------------------------------
+
+CODE_REASONS = {
+    1: "triel check exit 1: the check itself failed",
+    2: "triel check exit 2: REJECTED: the translator rejects the specification",
+    3: "triel check exit 3: BLOCK",
+    4: "triel check exit 4: the evaluator rejects the trace the host built",
+    5: "triel check exit 5: NO DECISION: no monitor decides this action",
+    6: "triel check exit 6: a code that --last never gives",
+}
+
+
+def _int(x) -> bool:
+    """An integer of JSON: an int that is not a bool."""
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def rejection(o: dict) -> str:
+    """The line of the report by which the evaluator rejects the trace."""
+    if o.get("line") == "TIME ORDER REJECTED":
+        return f"TIME ORDER REJECTED ENTRY {o.get('entry')}"
+    if o.get("line") == "TYPES":
+        return f"TYPES ILL-TYPED ENTRY {o.get('entry')} FACTOR {o.get('factor')}"
+    return f"{o.get('line')} {o.get('result')}"
+
+
+def judge(code, out: str, err: str, trace: dict, pair, timeout_seconds) -> list:
+    """The reasons to hold the action after triel check SPEC TRACE --last --json.
+
+    code is the exit code of the command, or None when it did not answer within
+    timeout_seconds; out and err are its standard output and standard error;
+    trace is the trace given to triel check; pair is the element of
+    triel_to_core.py --actions for the subject and the action, or None when
+    there is no such element.
+
+    The list is empty exactly when the exit code is 0, out is a JSON list
+    with exactly one LAST line, that line is for the last entry of the trace,
+    its decisions are not empty and every one is ALLOW for a monitor named by
+    a JSON integer, those monitors are exactly the monitors of pair, and the
+    composite_prohibitions of pair are empty. Only then may the action go on
+    (evaluator/README.md, "Calling from a host")."""
+    import json
+    if code is None:
+        return [f"the check did not answer within {timeout_seconds} s"]
+    report = None
+    try:
+        report = json.loads(out) if out.strip() else None
+    except (ValueError, RecursionError):
+        report = None
+    objs = report if isinstance(report, list) else []
+    lasts = [o for o in objs if isinstance(o, dict) and o.get("line") == "LAST"]
+    last = lasts[-1] if lasts else None
+    j = len(trace["entries"]) - 1
+    monitors = list(pair["monitors"]) if pair else []
+    reasons = []
+    if code != 0:
+        r = CODE_REASONS.get(code, f"triel check exit {code}")
+        if code == 3 and last:
+            ds = last.get("decisions")
+            r += ": " + ", ".join(f"monitor TERM {d.get('term')} blocks the action"
+                                  for d in (ds if isinstance(ds, list) else [])
+                                  if isinstance(d, dict) and d.get("decision") == "BLOCK")
+        if code == 4:
+            bad = [o for o in objs if isinstance(o, dict) and (
+                o.get("line") == "TIME ORDER REJECTED" or o.get("result") in ("REJECTED", "ILL-TYPED"))]
+            r += f": {rejection(bad[0])}" if bad else ""
+        if code == 1:
+            r += ": " + (err.strip().splitlines() or ["no message"])[-1]
+        if code == 2:
+            r += "".join(f": {', '.join(c for c in o['constructs'] if isinstance(c, str))}" for o in objs
+                         if isinstance(o, dict) and o.get("line") == "REJECTED"
+                         and isinstance(o.get("constructs"), list))
+        reasons.append(r)
+    elif report is None:
+        reasons.append("triel check exit 0, but it printed no report" if not out.strip()
+                       else "triel check exit 0, but its report cannot be read")
+    elif not isinstance(report, list):
+        reasons.append("triel check exit 0, but its report is not a list of lines")
+    elif len(lasts) != 1:
+        reasons.append("triel check exit 0, but the report has no LAST line" if not lasts
+                       else f"triel check exit 0, but the report has {len(lasts)} LAST lines")
+    elif not _int(last.get("entry")) or last.get("entry") != j:
+        reasons.append(f"triel check exit 0, but the LAST line is for entry {last.get('entry')}, "
+                       f"not for the last entry {j}")
+    else:
+        ds = last.get("decisions")
+        if not isinstance(ds, list) or not all(isinstance(d, dict) and _int(d.get("term"))
+                                               for d in ds):
+            reasons.append("triel check exit 0, but the decisions of the LAST line cannot be read")
+            ds = []
+        elif not ds:
+            reasons.append("triel check exit 0, but no monitor decided on the action")
+        elif any(d.get("decision") != "ALLOW" for d in ds):
+            reasons.append("triel check exit 0, but a decision of the LAST line is not ALLOW")
+        terms = {d.get("term") for d in ds}
+        for i in monitors:
+            if i not in terms:
+                reasons.append(f"monitor TERM {i} did not decide on the action: arguments not "
+                               f"matched (its action is {pair['monitor_actions'][str(i)]})")
+        extra = sorted(t for t in terms if t not in monitors)
+        if extra:
+            reasons.append(f"the LAST line names TERM {extra}, which --actions does not give "
+                           "for this action")
+    if pair and pair["composite_prohibitions"]:
+        reasons.append("the action is named in a prohibition inside the composite term "
+                       + ", ".join(f"TERM {k}" for k in pair["composite_prohibitions"])
+                       + ", which no monitor decides")
+    return reasons

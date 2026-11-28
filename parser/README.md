@@ -28,7 +28,11 @@ A reference parser for TRIEL v2.5, built from the published grammar
   JSON, and prints the report as text or JSON (`evaluator/README.md`).
 - `test_triel_check.py`: the tests of `triel check`.
 - `triel_host.py`: the trace that a host, the system that runs an agent, builds
-  from its own records for `triel check --last` before an action of the agent.
+  from its own records for `triel check --last` before an action of the agent,
+  and `judge`, which reads the answer of `triel check --last --json` (the exit
+  code, the standard output and standard error, the trace and the element of
+  `--actions` for the subject and the action) and returns the reasons to hold
+  the action, an empty list only when the action may go on.
 - `test_host.py`: the tests of `triel_host.py` and of `triel_to_core.py --actions`.
 
 ## What the parser is
