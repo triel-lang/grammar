@@ -8,7 +8,11 @@ Run from the root of the repository, once the evaluator is built
 
 The test does not skip: without the evaluator it fails. Times are arguments;
 nothing waits. Every trace that triel_host builds is run with triel check
---last in this process.
+--last in this process. The tests of judge (section C), the check of the answer
+of triel check --last, call neither the evaluator nor decide; they still need a
+file to run at TRIEL_EVALUATOR, and any executable will do:
+
+    TRIEL_EVALUATOR=/bin/true python3 -m pytest -q parser/test_host.py -k judge
 """
 import functools
 import json
@@ -689,3 +693,297 @@ def test_the_classification_of_the_examples_is_unchanged():
     r = subprocess.run([sys.executable, TRANSLATOR, "--classify", "examples"], capture_output=True,
                        text=True, encoding="utf-8", cwd=REPO)
     assert r.stdout == (REPO / "examples/core/classification.expected").read_text(encoding="utf-8")
+
+
+# --- C: the answer of triel check --last (judge) ---------------------------------
+#
+# judge reads only its arguments: these tests run neither the evaluator nor
+# decide. A trace here is a list of entries of the right length; a report is the
+# output of --json as triel check prints it, or something else in its place.
+
+C0 = "triel check exit 0, but "
+
+
+def trace_of(n):
+    """A trace of n entries: the activation, ticks, and the action last."""
+    entries = [entry(k, TICK, {}) for k in range(n)]
+    entries[0] = entry(0, {"kind": "activate"}, {})
+    if n > 1:
+        entries[-1] = entry(n - 1, PAY, {})
+    return {"scenario": "host", "spec": "host_case.triel", "entries": entries}
+
+
+def pair_of(*monitors, composite=()):
+    """The element of --actions for agent pay, with these monitors."""
+    return {"subject": "agent", "action": "pay", "monitors": list(monitors),
+            "monitor_actions": {str(m): f"pay(x{m})" for m in monitors},
+            "composite_prohibitions": list(composite)}
+
+
+def last_line(entry_, *decisions, **fields):
+    """The LAST line of a report; decisions are (term, decision)."""
+    d = {"line": "LAST", "entry": entry_,
+         "decisions": [{"term": k, "decision": x} for k, x in decisions]}
+    d.update(fields)
+    return d
+
+
+def allow(*terms):
+    return [(k, "ALLOW") for k in terms]
+
+
+def report(*lines):
+    return json.dumps([{"line": "TERM", "term": 1, "kind": "MUST_NOT"},
+                       {"line": "MONITOR", "term": 1}] + list(lines))
+
+
+def full(n=3, *terms):
+    """The full answer for a trace of n entries and the monitors terms."""
+    return report(last_line(n - 1, *allow(*(terms or (1, 2)))))
+
+
+def missing(m):
+    return f"monitor TERM {m} did not decide on the action: arguments not matched " \
+           f"(its action is pay(x{m}))"
+
+
+def extra(terms):
+    return f"the LAST line names TERM {terms}, which --actions does not give for this action"
+
+
+def judged(code, out, n=3, pair=None, err="", timeout=10):
+    r = th.judge(code, out, err, trace_of(n), pair, timeout)
+    assert isinstance(r, list) and all(isinstance(x, str) and x for x in r), r
+    return r
+
+
+def test_judge_allows_the_full_answer_on_traces_of_any_length():
+    for n in (2, 3, 9, 40, 1000):
+        for terms in ((1,), (1, 2), (725,), (3, 21, 10 ** 9)):
+            assert judged(0, full(n, *terms), n, pair_of(*terms)) == [], (n, terms)
+    # the order of the decisions, other lines and other keys do not matter
+    out = json.dumps([{"line": "LAST", "entry": 8, "note": "x",
+                       "decisions": [{"term": 21, "decision": "ALLOW", "x": 1},
+                                     {"term": 3, "decision": "ALLOW"}]},
+                      {"line": "MONITOR", "term": 3}])
+    assert judged(0, out, 9, pair_of(3, 21)) == []
+
+
+def test_judge_holds_on_every_exit_code_but_0_whatever_the_report():
+    p = pair_of(1, 2)
+    for code, reason in [
+            (1, "triel check exit 1: the check itself failed: no message"),
+            (5, "triel check exit 5: NO DECISION: no monitor decides this action"),
+            (6, "triel check exit 6: a code that --last never gives"),
+            (7, "triel check exit 7"), (8, "triel check exit 8"), (9, "triel check exit 9"),
+            (127, "triel check exit 127"), (255, "triel check exit 255"),
+            (256, "triel check exit 256"), (512, "triel check exit 512"),
+            (10 ** 6, f"triel check exit {10 ** 6}"), (-1, "triel check exit -1"),
+            (-9, "triel check exit -9"), (-15, "triel check exit -15"),
+            (-24, "triel check exit -24"), (-64, "triel check exit -64"),
+            (-10 ** 6, f"triel check exit {-10 ** 6}")]:
+        for out in (full(), "", "not JSON", report(last_line(2, *allow(1, 2)), last_line(2))):
+            assert judged(code, out, pair=p) == [reason], (code, out)
+    # exit 1: the last line of the standard error
+    assert judged(1, full(), pair=p, err="Traceback\n  boom\nValueError: bad\n\n") == [
+        "triel check exit 1: the check itself failed: ValueError: bad"]
+    assert judged(1, "", pair=p, err=" \n\t\n") == [
+        "triel check exit 1: the check itself failed: no message"]
+    # exit 2: the constructs of the REJECTED line; those that are not text are left out
+    r2 = "triel check exit 2: REJECTED: the translator rejects the specification"
+    for out, reason in [
+            (report({"line": "REJECTED", "constructs": ["LET"]}), r2 + ": LET"),
+            (report({"line": "REJECTED", "constructs": ["LET", "AND"]}), r2 + ": LET, AND"),
+            (report({"line": "REJECTED", "constructs": ["LET", 1, None, {"a": 1}]}), r2 + ": LET"),
+            (report({"line": "REJECTED", "constructs": "LET"}), r2),
+            (report({"line": "REJECTED"}), r2), ("", r2), ("[1, null]", r2)]:
+        assert judged(2, out, pair=p) == [reason], out
+    # exit 3: the monitors that block
+    r3 = "triel check exit 3: BLOCK"
+    for out, reason in [
+            (report(last_line(2, (1, "BLOCK"))), r3 + ": monitor TERM 1 blocks the action"),
+            (report(last_line(2, (1, "BLOCK"), (2, "BLOCK"))),
+             r3 + ": monitor TERM 1 blocks the action, monitor TERM 2 blocks the action"),
+            (report(last_line(2, (1, "ALLOW"), (725, "BLOCK"))),
+             r3 + ": monitor TERM 725 blocks the action"),
+            (report(last_line(2, decisions=[{"decision": "BLOCK"}, "BLOCK", 7])),
+             r3 + ": monitor TERM None blocks the action"),
+            (report(last_line(2, decisions=5)), r3 + ": "),
+            (report(last_line(2, decisions=True)), r3 + ": "),
+            (report(last_line(2, decisions=None)), r3 + ": "),
+            (report({"line": "MONITOR"}), r3), ("", r3), ("{", r3), ('{"line": "LAST"}', r3)]:
+        assert judged(3, out, pair=p) == [reason], out
+    # exit 4: the line by which the evaluator rejects the trace
+    r4 = "triel check exit 4: the evaluator rejects the trace the host built"
+    for line, reason in [
+            ({"line": "TIME ORDER REJECTED", "entry": 2}, r4 + ": TIME ORDER REJECTED ENTRY 2"),
+            ({"line": "TYPES", "result": "ILL-TYPED", "entry": 1, "factor": "f"},
+             r4 + ": TYPES ILL-TYPED ENTRY 1 FACTOR f"),
+            ({"line": "ACTIVATION", "result": "REJECTED"}, r4 + ": ACTIVATION REJECTED"),
+            ({"line": "BLOCK", "result": "REJECTED"}, r4 + ": BLOCK REJECTED"),
+            ({"line": "MONITOR"}, r4)]:
+        assert judged(4, report(line), pair=p) == [reason], line
+    assert judged(4, "", pair=p) == [r4]
+
+
+def test_judge_holds_on_a_timeout_of_any_length():
+    for timeout in (1, 10, 15, 35, 3600, 86400, 10 ** 5):
+        for out in (full(), ""):
+            assert judged(None, out, pair=pair_of(1, 2), timeout=timeout) == [
+                f"the check did not answer within {timeout} s"]
+    # the timeout alone, also with composite prohibitions
+    assert judged(None, full(), pair=pair_of(1, 2, composite=[4]), timeout=7) == [
+        "the check did not answer within 7 s"]
+
+
+def test_judge_exit_0_without_a_report_that_can_be_read():
+    p = pair_of(1, 2)
+    for out, reason in [
+            ("", "it printed no report"), ("  \n", "it printed no report"),
+            ("LAST ENTRY 2 : MONITOR 1 ALLOW", "its report cannot be read"),
+            (full()[:-7], "its report cannot be read"), ("null", "its report cannot be read"),
+            (" null\n", "its report cannot be read"), ("[", "its report cannot be read"),
+            ("true", "its report is not a list of lines"),
+            ("false", "its report is not a list of lines"),
+            ("0", "its report is not a list of lines"), ("1", "its report is not a list of lines"),
+            ('"ALLOW"', "its report is not a list of lines"),
+            ("{}", "its report is not a list of lines"),
+            (json.dumps(last_line(2, *allow(1, 2))), "its report is not a list of lines"),
+            (json.dumps({"lines": [last_line(2, *allow(1, 2))]}),
+             "its report is not a list of lines"),
+            ("[]", "the report has no LAST line"),
+            (json.dumps(["LAST"]), "the report has no LAST line"),
+            (json.dumps([["LAST", 2]]), "the report has no LAST line"),
+            (report({"line": "MONITOR"}), "the report has no LAST line"),
+            (report({"line": "last", "entry": 2, "decisions": []}), "the report has no LAST line")]:
+        assert judged(0, out, pair=p) == [C0 + reason], out
+
+
+def test_judge_deep_nesting_is_a_reason_not_an_exception():
+    p = pair_of(1, 2)
+    # none of them is JSON, however deep a reader of JSON may go
+    for out in ("[" * 100000, "[" * 100000 + "]" * 99999, '{"a": ' * 100000,
+                "[" * 50000 + json.dumps(last_line(2, *allow(1, 2))) + "]" * 50001):
+        assert judged(0, out, pair=p) == [C0 + "its report cannot be read"]
+        assert judged(3, out, pair=p) == ["triel check exit 3: BLOCK"]
+        assert judged(2, out, pair=p) == [
+            "triel check exit 2: REJECTED: the translator rejects the specification"]
+        assert judged(4, out, pair=p) == [
+            "triel check exit 4: the evaluator rejects the trace the host built"]
+        assert judged(0, out, pair=pair_of(1, 2, composite=[4])) == [
+            C0 + "its report cannot be read",
+            "the action is named in a prohibition inside the composite term TERM 4, which no "
+            "monitor decides"]
+
+
+def test_judge_needs_exactly_one_last_line():
+    p = pair_of(1, 2)
+    good, early = last_line(2, *allow(1, 2)), last_line(1, *allow(1, 2))
+    for lines, k in [((early, good), 2), ((good, early), 2), ((good, good), 2),
+                     ((good, {"line": "MONITOR"}, good, good), 3)]:
+        assert judged(0, report(*lines), pair=p) == [C0 + f"the report has {k} LAST lines"]
+
+
+def test_judge_the_last_line_is_for_the_last_entry_of_the_trace():
+    def holds(entry_, n):
+        return [C0 + f"the LAST line is for entry {entry_}, not for the last entry {n - 1}"]
+
+    for entry_, n in [(1, 3), (3, 3), (0, 2), (2, 2), (3, 9), (7, 9), (9, 9), (39, 40), (40, 40),
+                      (0, 40), (5, 1000), (999, 1000), (1000, 1000), (5, 10 ** 5)]:
+        out = report(last_line(entry_, *allow(1)))
+        if entry_ == n - 1:
+            assert judged(0, out, n, pair_of(1)) == []
+        else:
+            assert judged(0, out, n, pair_of(1)) == holds(entry_, n), (entry_, n)
+
+
+def test_judge_the_entry_is_an_integer_of_json():
+    for entry_, n, shown in [(True, 2, "True"), (False, 1, "False"), (2.0, 3, "2.0"),
+                             (1.0, 2, "1.0"), ("2", 3, "2"), (None, 3, "None"),
+                             ([2], 3, "[2]"), ({"n": 2}, 3, "{'n': 2}")]:
+        out = report(last_line(entry_, *allow(1)))
+        assert judged(0, out, n, pair_of(1)) == [
+            C0 + f"the LAST line is for entry {shown}, not for the last entry {n - 1}"], entry_
+    assert judged(0, report({"line": "LAST", "decisions": []}), pair=pair_of(1)) == [
+        C0 + "the LAST line is for entry None, not for the last entry 2"]
+
+
+def test_judge_every_decision_is_exactly_allow():
+    for bad in ("ALLOW ", " ALLOW", "ALLOW\n", "\tALLOW", "ALLOW\r", "ALLOW ", "NOT ALLOW",
+                "ALLOWED", "allow", "Allow", "BLOCK", "NO DECISION", "", None, True, 1, ["ALLOW"]):
+        for decisions in ([(1, bad), (2, "ALLOW")], [(1, "ALLOW"), (2, bad)], [(1, bad), (2, bad)]):
+            out = report(last_line(2, *decisions))
+            assert judged(0, out, pair=pair_of(1, 2)) == [
+                C0 + "a decision of the LAST line is not ALLOW"], (bad, decisions)
+        assert judged(0, report(last_line(2, (1, bad))), pair=pair_of(1)) == [
+            C0 + "a decision of the LAST line is not ALLOW"], bad
+    out = report(last_line(2, decisions=[{"term": 1}, {"term": 2, "decision": "ALLOW"}]))
+    assert judged(0, out, pair=pair_of(1, 2)) == [C0 + "a decision of the LAST line is not ALLOW"]
+
+
+def test_judge_no_decision_is_no_answer():
+    no = C0 + "no monitor decided on the action"
+    assert judged(0, report(last_line(2)), pair=pair_of()) == [no]
+    assert judged(0, report(last_line(2)), pair=None) == [no]
+    assert judged(0, report(last_line(2)), pair=pair_of(1, 21)) == [no, missing(1), missing(21)]
+    assert judged(0, report(last_line(2)), pair=pair_of(composite=[4])) == [
+        no, "the action is named in a prohibition inside the composite term TERM 4, which no "
+        "monitor decides"]
+
+
+def test_judge_decisions_that_cannot_be_read():
+    unread = C0 + "the decisions of the LAST line cannot be read"
+    cases = [
+        ({"line": "LAST", "entry": 2}, ()), (last_line(2, decisions=None), ()),
+        (last_line(2, decisions={"term": 1, "decision": "ALLOW"}), (1,)),
+        (last_line(2, decisions=5), (1,)), (last_line(2, decisions="ALLOW"), (1,)),
+        (last_line(2, decisions=["ALLOW", {"term": 2, "decision": "ALLOW"}]), (2,)),
+        (last_line(2, decisions=[None]), ()),
+        (last_line(2, decisions=[{"decision": "ALLOW"}]), ()),
+        (last_line(2, decisions=[{"term": 1, "decision": "ALLOW"}, {"decision": "ALLOW"}]), (1,)),
+        (last_line(2, (True, "ALLOW")), (1,)), (last_line(2, (1.0, "ALLOW")), (1,)),
+        (last_line(2, ("1", "ALLOW")), (1,)), (last_line(2, (None, "ALLOW")), ()),
+        (last_line(2, (True, "ALLOW"), (2, "ALLOW")), (1, 2)),
+        (last_line(2, (1, "ALLOW"), (2.0, "ALLOW")), (1, 2)),
+        (last_line(2, (1, "ALLOW"), (False, "ALLOW")), (1,))]
+    for line, monitors in cases:
+        assert judged(0, report(line), pair=pair_of(*monitors)) == [unread] + [
+            missing(m) for m in monitors], line
+
+
+def test_judge_the_monitors_that_decide_are_those_of_the_pair():
+    out12 = report(last_line(2, *allow(1, 2)))
+    for out, monitors, reasons in [
+            (out12, (1, 2, 3), [missing(3)]),
+            (out12, (1, 2, 21), [missing(21)]),
+            (out12, (1, 2, 10 ** 6), [missing(10 ** 6)]),
+            (report(last_line(2, *allow(1))), (1, 2, 3), [missing(2), missing(3)]),
+            (report(last_line(2, *allow(1, 1))), (1, 2), [missing(2)]),
+            (report(last_line(2, *allow(725))), (21,), [missing(21), extra([725])]),
+            (out12, (1,), [extra([2])]),
+            (report(last_line(2, *allow(1, 725))), (1,), [extra([725])]),
+            (report(last_line(2, *allow(1, 10 ** 9, 30))), (1,), [extra([30, 10 ** 9])]),
+            (out12, (), [extra([1, 2])]),
+            (report(last_line(2, *allow(725))), (), [extra([725])])]:
+        assert judged(0, out, pair=pair_of(*monitors)) == reasons, (out, monitors)
+    # without an element of --actions for the action no monitor decides it
+    assert judged(0, out12, pair=None) == [extra([1, 2])]
+    assert judged(0, report(last_line(2, *allow(725))), pair=None) == [extra([725])]
+
+
+def test_judge_composite_prohibitions_hold_on_any_code():
+    def comp(*ks):
+        return ("the action is named in a prohibition inside the composite term "
+                + ", ".join(f"TERM {k}" for k in ks) + ", which no monitor decides")
+
+    for ks in ([4], [5], [3, 700], [10 ** 6]):
+        p = pair_of(1, 2, composite=ks)
+        assert judged(0, full(), pair=p) == [comp(*ks)]
+        assert judged(3, report(last_line(2, (1, "BLOCK"))), pair=p) == [
+            "triel check exit 3: BLOCK: monitor TERM 1 blocks the action", comp(*ks)]
+        assert judged(5, full(), pair=p) == [
+            "triel check exit 5: NO DECISION: no monitor decides this action", comp(*ks)]
+        assert judged(-9, full(), pair=p) == ["triel check exit -9", comp(*ks)]
+        assert judged(0, "", pair=p) == [C0 + "it printed no report", comp(*ks)]
+        assert judged(0, report(last_line(2, *allow(1))), pair=p) == [missing(2), comp(*ks)]
+        assert judged(0, full(), pair=pair_of(composite=ks)) == [extra([1, 2]), comp(*ks)]
