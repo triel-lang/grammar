@@ -148,18 +148,35 @@ def test_activation_history_tick_and_action(tmp_path):
 
 
 def test_history_in_time_order(tmp_path):
-    """An action executed late (a late PostToolUse) is placed by its time E."""
+    """An action executed late (a late PostToolUse) is placed by its time E,
+    on a history in turn: the next action is decided after that execution. A
+    history in which the next action was decided before it is out of turn, and
+    decide holds every action on it."""
     spec = write_spec(tmp_path, "agent MUST_NOT pay WHEN limit < 10", "limit : Integer METADATA")
+    host = Host(tmp_path, spec, {"limit": 20})
+    host.decide({"limit": 20}, "2026-11-13T09:10:00Z")
+    host.executed("2026-11-13T09:10:00Z", "2026-11-13T09:40:00Z")
+    code, _, _ = host.decide({"limit": 20}, "2026-11-13T09:45:00Z")
+    assert code == 0
+    host.executed("2026-11-13T09:45:00Z", "2026-11-13T09:45:01Z")
+    code, lines, trace = host.decide({"limit": 20}, "2026-11-13T09:50:00Z")
+    times = [x["time"] for x in trace["entries"]]
+    assert times == sorted(times) and code == 0
+    assert [(x["time"], x["event"]["kind"]) for x in trace["entries"]] == [
+        ("2026-11-13T09:00:00Z", "activate"),
+        ("2026-11-13T09:10:00Z", "tick"), ("2026-11-13T09:40:00Z", "act"),
+        ("2026-11-13T09:45:00Z", "tick"), ("2026-11-13T09:45:01Z", "act"),
+        ("2026-11-13T09:50:00Z", "tick"), ("2026-11-13T09:50:00Z", "act")]
+    # decided at 09:20, before the execution of 09:40: out of turn, held
     host = Host(tmp_path, spec, {"limit": 20})
     host.decide({"limit": 20}, "2026-11-13T09:10:00Z")
     host.executed("2026-11-13T09:10:00Z", "2026-11-13T09:40:00Z")
     host.decide({"limit": 20}, "2026-11-13T09:20:00Z")
     host.executed("2026-11-13T09:20:00Z", "2026-11-13T09:20:01Z")
-    code, lines, trace = host.decide({"limit": 20}, "2026-11-13T09:50:00Z")
-    times = [x["time"] for x in trace["entries"]]
-    assert times == sorted(times) and code == 0
-    assert [x["event"]["kind"] for x in trace["entries"]] == [
-        "activate", "tick", "tick", "act", "act", "tick", "act"]
+    code, reasons, trace = host.decide({"limit": 20}, "2026-11-13T09:50:00Z")
+    assert (code, reasons, trace) == (2, [
+        "the history is out of turn: record 0 (agent pay) was executed after record 1 "
+        "(agent pay) was decided"], None)
 
 
 def test_the_clock_going_back_is_rejected_by_the_evaluator(tmp_path):
@@ -987,3 +1004,376 @@ def test_judge_composite_prohibitions_hold_on_any_code():
         assert judged(0, "", pair=p) == [C0 + "it printed no report", comp(*ks)]
         assert judged(0, report(last_line(2, *allow(1))), pair=p) == [missing(2), comp(*ks)]
         assert judged(0, full(), pair=pair_of(composite=ks)) == [extra([1, 2]), comp(*ks)]
+
+
+# --- D: one action at a time -----------------------------------------------------
+#
+# decide holds the action on a history out of turn (out_of_turn); decide_next,
+# admit and settle hold every action while an allowed one waits for its
+# outcome. These tests call decide, but not the evaluator; any executable at
+# TRIEL_EVALUATOR will do:
+#
+#     TRIEL_EVALUATOR=/bin/true python3 -m pytest -q parser/test_host.py -k turn
+
+H0 = seconds(ACT)
+F_DATA = {"f": {"bool": False}}
+
+
+def done(d, e, subject="agent", action="pay", **more):
+    """A record of the history, decided d and executed e seconds after ACT."""
+    r = {"subject": subject, "action": action, "decided": th.exact(H0 + Decimal(str(d))),
+         "executed": th.exact(H0 + Decimal(str(e))), "data": F_DATA}
+    r.update(more)
+    return r
+
+
+def late(i, k, a="agent pay", b="agent pay"):
+    return (f"the history is out of turn: record {i} ({a}) was executed after record {k} "
+            f"({b}) was decided")
+
+
+GATE_FIELDS = {"tool_name": "mcp__payments__pay", "tool_input": {"to": "acme"}}
+
+IN_TURN = {
+    "empty": [],
+    "one, executed late": [done(10, 600)],
+    "two": [done(10, 12), done(20, 21)],
+    "the list reversed": [done(20, 21), done(10, 12)],
+    "the list not in the order of the decisions": [done(30, 31), done(10, 12), done(20, 21),
+                                                   done(40, 40)],
+    "executed at the very time of the next decision": [done(10, 20), done(20, 25)],
+    "one second by the exact times: executed .4, next decided .6": [done(10, "10.4"),
+                                                                     done("10.6", 11)],
+    "executed before decided": [done(10, 5), done(12, 12)],
+    "other subjects and actions": [done(10, 11), done(12, 13, "supplier", "ship"),
+                                   done(14, 15, "agent", "convert")],
+    "equal decisions, one executed at once": [done(10, 10), done(10, 12)],
+    "equal decisions, one executed at once, the list reversed": [done(10, 12), done(10, 10)],
+    "records with the fields of the gate": [done(10, 11, tool_use_id="t1", **GATE_FIELDS),
+                                            done(12, 13, tool_use_id="t2", **GATE_FIELDS)],
+    "fractions of a second": [done("10.000001", "10.000002"), done("10.000002", "10.5")],
+    "a thousand": [done(10 * k, 10 * k + 5) for k in range(1000)],
+}
+
+OUT_OF_TURN = {
+    "16 against 10: decided at +10 and +15, executed at +20 and +16": (
+        [done(10, 20), done(15, 16)], late(0, 1)),
+    "the same, the list reversed": ([done(15, 16), done(10, 20)], late(1, 0)),
+    "one second by the exact times: executed .7, next decided .5": (
+        [done(10, "10.7"), done("10.5", 11)], late(0, 1)),
+    "another subject and another action": (
+        [done(10, 20), done(15, 15, "supplier", "ship")], late(0, 1, "agent pay", "supplier ship")),
+    "another action of the same subject, the list reversed": (
+        [done(12, 13, "agent", "convert"), done(10, 20)], late(1, 0, "agent pay", "agent convert")),
+    "the list shuffled": ([done(50, 51), done(10, 30), done(20, 21)], late(1, 2)),
+    "equal decisions, both executed later": ([done(10, 11), done(10, 12)], late(0, 1)),
+    "executed before the next decision is executed, but after it is decided": (
+        [done(10, 14), done(12, 20)], late(0, 1)),
+    "a late record in the middle of the list": (
+        [done(10, 11), done(20, 21), done(30, 45), done(40, 41), done(50, 51)], late(2, 3)),
+    "records with the fields of the gate": (
+        [done(10, 30, tool_use_id="t1", **GATE_FIELDS),
+         done(12, 13, tool_use_id="t2", **GATE_FIELDS)], late(0, 1)),
+    "fractions of a second": ([done("10.000001", "10.000003"), done("10.000002", "10.5")],
+                              late(0, 1)),
+    "a thousand, the last two out of turn": (
+        [done(10 * k, 10 * k + 5) for k in range(998)] + [done(9980, 9995), done(9990, 9991)],
+        late(998, 999)),
+}
+
+
+@pytest.mark.parametrize("name", sorted(IN_TURN))
+def test_turn_a_history_in_turn_has_no_reason(name):
+    assert th.out_of_turn(IN_TURN[name]) == []
+
+
+@pytest.mark.parametrize("name", sorted(OUT_OF_TURN))
+def test_turn_a_history_out_of_turn_has_one_reason(name):
+    history, reason = OUT_OF_TURN[name]
+    assert th.out_of_turn(history) == [reason]
+
+
+def test_turn_whether_a_history_is_out_of_turn_does_not_depend_on_the_order_of_the_list():
+    import itertools
+    for history, held in [([done(10, 20), done(15, 16), done(30, 31)], True),
+                          ([done(10, 12), done(20, 21), done(30, 31), done(30, 30)], False),
+                          ([done(10, 10), done(10, 12), done(12, 13)], False),
+                          ([done(10, "10.7"), done("10.5", 11), done(20, 21)], True)]:
+        for order in itertools.permutations(history):
+            assert (th.out_of_turn(list(order)) != []) == held, order
+
+
+SEQ_SPEC = spec_text("agent MUST_NOT pay WHEN DEFAULT(f, false)",
+                     "f : Boolean METADATA MAX_AGE 60 SECONDS ON_STALE BLOCK")
+
+
+@functools.lru_cache(maxsize=None)
+def seq_factors():
+    return th.spec_factors(SEQ_SPEC)
+
+
+def test_turn_decide_holds_a_history_out_of_turn_and_keeps_the_reading():
+    factors = seq_factors()
+    act, store, _ = th.activation(factors, {"f": NO_NEW_READING}, H0)
+    reading = {"f": Reading(False, H0 + 90)}
+    in_turn, out = [done(10, 12), done(15, 16)], [done(10, 20), done(15, 16)]
+    trace, store1, reasons, data = th.decide(factors, "host_case.triel", act, in_turn, store,
+                                             reading, "agent", "pay", H0 + 100)
+    assert trace is not None and reasons == [] and data == F_DATA
+    assert store1["f"]["accepted"] == [[th.exact(H0 + 90), {"bool": False}]]
+    assert th.decide(factors, "host_case.triel", act, out, store, reading, "agent", "pay",
+                     H0 + 100) == (None, store1, [late(0, 1)], data)
+    # the reasons of decide stay, and the reason of the history comes last
+    wrong = {"f": Reading(False, H0 + 90), "g": 1}
+    _, store2, reasons2, data2 = th.decide(factors, "host_case.triel", act, in_turn, store,
+                                           wrong, "agent", "pay", H0 + 100)
+    assert reasons2 != []
+    assert th.decide(factors, "host_case.triel", act, out, store, wrong, "agent", "pay",
+                     H0 + 100) == (None, store2, reasons2 + [late(0, 1)], data2)
+
+
+WAITS = "waits for the outcome of the allowed action {}: the host settles it first"
+STALE = "the ticket was decided before the outcome of an earlier action was settled: decide again"
+NOT_WAITING = "no allowed action waits for its outcome"
+NOT_THIS = "the outcome is not of the action that waits"
+
+
+def early(k, a="agent pay"):
+    return f"the host clock is earlier than the execution of record {k} ({a}): decide again later"
+
+
+class Seq:
+    """A host that decides one action at a time: decide_next, admit with the
+    answer of triel check, settle with the outcome. It keeps seq, the store and
+    the history between the calls; json=True passes them, and the tickets,
+    through JSON at every step, as a host that restarts."""
+
+    def __init__(self, json_=False):
+        self.factors = seq_factors()
+        self.activation, self.store, _ = th.activation(self.factors, {"f": NO_NEW_READING}, H0)
+        self.seq, self.history, self.json = {}, [], json_
+
+    def again(self, x):
+        return json.loads(json.dumps(x)) if self.json else x
+
+    def next(self, s, subject="agent", action="pay", answers=None):
+        """(ticket or None, reasons) of decide_next at ACT + s seconds."""
+        ticket, self.store, reasons = th.decide_next(
+            self.again(self.seq), self.factors, "host_case.triel", self.activation,
+            self.again(self.history), self.again(self.store), answers or {"f": NO_NEW_READING},
+            subject, action, H0 + Decimal(str(s)))
+        return self.again(ticket), reasons
+
+    def admit(self, ticket, code=0, out=None, err=""):
+        if out is None:
+            out = full(len(ticket["trace"]["entries"]))
+        reasons, self.seq = th.admit(self.again(self.seq), self.again(ticket), code, out, err,
+                                     pair_of(1, 2), 10)
+        return reasons
+
+    def settle(self, ticket, executed):
+        self.seq, self.history = th.settle(self.again(self.seq), self.again(self.history),
+                                           self.again(ticket), executed)
+
+
+def pending(ticket):
+    return {k: ticket[k] for k in ("subject", "action", "decided", "data")}
+
+
+def test_turn_an_allowed_action_holds_every_action_until_its_outcome():
+    host = Seq()
+    t1, reasons = host.next("10.25")
+    assert reasons == [] and t1["decided"] == th.exact(H0 + Decimal("10.25"))
+    assert (t1["subject"], t1["action"], t1["turn"], t1["data"]) == ("agent", "pay", 0, {})
+    assert t1["trace"]["entries"][-1]["time"] == "2026-11-13T09:00:11Z"
+    assert host.admit(t1) == []
+    assert host.seq == {"pending": pending(t1), "turn": 0}
+    for subject, action in (("agent", "pay"), ("agent", "convert"), ("supplier", "ship")):
+        assert host.next(15, subject, action) == (None, [WAITS.format("agent pay")])
+    # a second admit while it waits is held, and the record of the sequence stays
+    seq = json.loads(json.dumps(host.seq))
+    assert host.admit(t1) == [WAITS.format("agent pay")] and host.seq == seq
+    host.settle(t1, H0 + 20)
+    assert host.seq == {"pending": None, "turn": 1}
+    t2, reasons = host.next(21, "supplier", "ship")
+    assert reasons == [] and t2["turn"] == 1
+    assert host.admit(t2) == []
+    assert host.next(22) == (None, [WAITS.format("supplier ship")])
+
+
+def test_turn_a_reading_that_comes_while_an_action_waits_is_kept():
+    host = Seq()
+    t1, _ = host.next(10)
+    assert host.admit(t1) == []
+    ticket, reasons = host.next(15, answers={"f": Reading(True, H0 + 14)})
+    assert (ticket, reasons) == (None, [WAITS.format("agent pay")])
+    assert host.store["f"]["accepted"] == [[th.exact(H0 + 14), {"bool": True}]]
+    host.settle(t1, H0 + 16)
+    t2, reasons = host.next(20)
+    assert reasons == [] and t2["data"] == {"f": {"bool": True}}
+
+
+def test_turn_an_action_held_by_judge_leaves_nothing_waiting():
+    host = Seq()
+    t1, _ = host.next(10)
+    n = len(t1["trace"]["entries"])
+    two = report(last_line(n - 1, *allow(1, 2)), last_line(n - 1, *allow(1, 2)))
+    for code, out, reason in [
+            (3, report(last_line(n - 1, (1, "BLOCK"))),
+             "triel check exit 3: BLOCK: monitor TERM 1 blocks the action"),
+            (None, full(n), "the check did not answer within 10 s"),
+            (0, two, "triel check exit 0, but the report has 2 LAST lines")]:
+        assert host.admit(t1, code, out) == [reason]
+        assert host.seq == {}
+    t2, reasons = host.next(11)
+    assert reasons == [] and host.admit(t2) == []
+
+
+def test_turn_a_ticket_decided_before_the_outcome_of_an_earlier_action_is_held():
+    for executed in (H0 + 12, None):
+        host = Seq()
+        ta, _ = host.next(10)
+        tb, _ = host.next(11, "supplier", "ship")  # decided while nothing waits
+        assert ta["turn"] == tb["turn"] == 0
+        assert host.admit(ta) == []
+        host.settle(ta, executed)
+        assert host.admit(tb) == [STALE] and host.seq == {"pending": None, "turn": 1}
+        tc, reasons = host.next(13, "supplier", "ship")
+        assert reasons == [] and tc["turn"] == 1 and host.admit(tc) == []
+        # while tc waits, tb is held for both reasons, waiting first
+        assert host.admit(tb) == [WAITS.format("supplier ship"), STALE]
+        assert host.seq == {"pending": pending(tc), "turn": 1}
+
+
+def test_turn_the_host_clock_earlier_than_an_execution_holds():
+    host = Seq()
+    t1, _ = host.next(10)
+    host.admit(t1)
+    host.settle(t1, H0 + 30)  # executed ahead of the host clock
+    for s in (20, "29.5", "29.999999"):
+        assert host.next(s) == (None, [early(0)])
+    for s in (30, "30.25"):
+        ticket, reasons = host.next(s)
+        assert reasons == [] and ticket is not None
+    # executed before it was decided: the clock is compared with the decision
+    host = Seq()
+    t1, _ = host.next(40)
+    host.admit(t1)
+    host.settle(t1, H0 + 35)
+    assert host.history[0]["executed"] == th.exact(H0 + 35)
+    assert host.next(39) == (None, [early(0)])
+    assert host.next(40)[1] == []
+    # one reason, for the first record of the list; with a waiting action, both, waiting first
+    host = Seq()
+    t1, _ = host.next(10)
+    host.admit(t1)
+    host.settle(t1, H0 + 100)
+    t2, _ = host.next(100, "supplier", "ship")
+    host.admit(t2)
+    host.settle(t2, H0 + 120)
+    assert host.next(90) == (None, [early(0)])
+    assert host.next(110) == (None, [early(1, "supplier ship")])
+    t3, _ = host.next(130)
+    assert host.admit(t3) == []
+    assert host.next(90) == (None, [WAITS.format("agent pay"), early(0)])
+
+
+def test_turn_settle_records_an_executed_action_and_counts_every_turn():
+    host = Seq()
+    t1, _ = host.next(10)
+    host.admit(t1)
+    given = host.history
+    host.settle(t1, H0 + 20)
+    assert given == [] and host.seq == {"pending": None, "turn": 1}
+    assert host.history == [{"subject": "agent", "action": "pay", "decided": th.exact(H0 + 10),
+                             "executed": th.exact(H0 + 20), "data": {}}]
+    t2, _ = host.next(21, "agent", "convert")
+    host.admit(t2)
+    given = host.history
+    host.settle(t2, None)  # not executed: never in the history, but the turn counts
+    assert host.history == given and len(given) == 1 and host.seq == {"pending": None, "turn": 2}
+    t3, reasons = host.next(22)
+    assert reasons == [] and t3["turn"] == 2
+
+
+def test_turn_settle_takes_a_time_of_execution_in_every_form():
+    host = Seq()
+    forms = [(H0 + 15, H0 + 15),
+             ("2026-11-13T09:00:25.25Z", H0 + Decimal("25.25")),
+             (int(H0) + 35, H0 + 35),
+             (str(H0 + 45), H0 + 45),
+             (datetime(2026, 11, 13, 9, 0, 55, 500000, tzinfo=timezone.utc), H0 + Decimal("55.5")),
+             (datetime.fromisoformat("2026-11-13T12:01:05+03:00"), H0 + 65),
+             (H0 + 68, H0 + 68)]  # before the decision at +70: kept as it is
+    for k, (executed, exact) in enumerate(forms):
+        ticket, reasons = host.next(10 * k + 10)
+        assert reasons == [] and host.admit(ticket) == []
+        host.settle(ticket, executed)
+        assert host.history[-1]["executed"] == th.exact(exact), executed
+        assert host.history[-1]["decided"] == th.exact(H0 + 10 * k + 10)
+    assert len(host.history) == len(forms) and host.seq == {"pending": None, "turn": len(forms)}
+    assert th.out_of_turn(host.history) == []
+
+
+def test_turn_settle_refuses_what_it_cannot_read():
+    host = Seq()
+    t1, _ = host.next(10)
+    host.admit(t1)
+    seq = host.seq
+    for executed, why in [("yesterday", "not a time: 'yesterday'"),
+                          (1794560441.5, "not a time: 1794560441.5"),
+                          ("2026-11-13T09:00:41", "not a time: '2026-11-13T09:00:41'"),
+                          (datetime(2026, 11, 13, 9, 0, 41),
+                           "a time without a time zone: datetime.datetime(2026, 11, 13, 9, 0, 41)")]:
+        with pytest.raises(th.HostError) as e:
+            host.settle(t1, executed)
+        assert str(e.value) == f"the time of execution: {why}"
+        assert host.seq == seq and host.history == []
+    # without an action that waits: at the start, after an outcome, and an outcome given twice
+    for s in ({}, {"pending": None, "turn": 3}):
+        with pytest.raises(th.HostError) as e:
+            th.settle(s, [], t1, H0 + 12)
+        assert str(e.value) == NOT_WAITING
+    host.settle(t1, H0 + 12)
+    with pytest.raises(th.HostError) as e:
+        host.settle(t1, H0 + 12)
+    assert str(e.value) == NOT_WAITING
+    assert host.seq == {"pending": None, "turn": 1} and len(host.history) == 1
+
+
+def test_turn_settle_takes_only_the_outcome_of_the_action_that_waits():
+    host = Seq()
+    te, _ = host.next(400)
+    host.admit(te)
+    host.settle(te, None)
+    tf, _ = host.next(400)  # the same subject, action and time of decision, a later turn
+    tg, _ = host.next(400, "supplier", "ship")  # another action decided at the same time
+    assert tf["decided"] == te["decided"] == tg["decided"] and tf["turn"] == tg["turn"] == 1
+    assert host.admit(tf) == []
+    seq = host.seq
+    for ticket in (te, tg):
+        with pytest.raises(th.HostError) as e:
+            host.settle(ticket, H0 + 401)
+        assert str(e.value) == NOT_THIS
+        assert host.seq == seq and host.history == []
+    host.settle(tf, H0 + 401)
+    assert host.history == [{"subject": "agent", "action": "pay", "decided": th.exact(H0 + 400),
+                             "executed": th.exact(H0 + 401), "data": {}}]
+
+
+def test_turn_a_host_that_restarts_keeps_the_same_sequence():
+    def run(host):
+        out = []
+        t1, r = host.next(10)
+        out += [r, host.admit(t1), host.next(11)]
+        host.settle(t1, H0 + 12)
+        t2, r = host.next(13, "supplier", "ship")
+        out += [r, host.admit(t2), host.next(14, answers={"f": Reading(True, H0 + 14)})]
+        host.settle(t2, None)
+        t3, r = host.next(15)
+        out += [r, t3["data"], t3["turn"], host.admit(t3)]
+        host.settle(t3, "2026-11-13T09:00:16.5Z")
+        out += [host.next(16), host.seq, host.history, host.store]
+        return json.loads(json.dumps(out))
+
+    assert run(Seq(json_=True)) == run(Seq())
