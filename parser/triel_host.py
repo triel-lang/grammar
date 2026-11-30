@@ -57,6 +57,22 @@ triel_to_core.py --actions for the subject and the action, it gives the
 reasons to hold the action, an empty list only when the action may go on
 (evaluator/README.md, "Calling from a host"). It reads nothing but its
 arguments.
+
+One action at a time. The history holds executed actions only, so the host
+decides one action at a time: every decision comes after the execution of
+every action allowed before it. decide holds the action on a history out of
+turn (out_of_turn): an action executed after a later action was decided.
+decide_next, admit and settle keep the rule for a host that calls them under
+one lock and keeps their record of the sequence (seq, {} at the start) with
+the history, as it keeps the store: decide_next is decide, held while an
+allowed action waits for its outcome and while the host clock is earlier than
+the execution of an action of the history; admit takes the answer of triel
+check (that of judge) and the ticket of decide_next, holds a ticket decided
+before the outcome of an earlier action was settled, and otherwise records the
+action as waiting for its outcome, a seq the host saves before the action
+goes; settle takes the outcome of that action, with its ticket, once the host
+knows it: the time of its execution, which enters the history, or None for an
+action not executed, which never does.
 """
 import re
 import sys
@@ -398,7 +414,9 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
     Returns (trace or None, store, reasons, data): the trace is None whenever
     there is a reason to hold the action; the store is to be kept in either
     case; data is the data of the tick entry of the decision, without a factor
-    under ON_STALE BLOCK whose reading is stale by the exact times."""
+    under ON_STALE BLOCK whose reading is stale by the exact times. A history
+    out of turn (out_of_turn) holds the action: the host did not decide one
+    action at a time."""
     reasons = []
     check_names(factors, answers, reasons)
     store, more = accept(factors, store, answers, h)
@@ -421,6 +439,8 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
             reasons.append(f"factor {name}: a fresh reading that the trace cannot express")
         elif not fresh_exact:
             data.pop(name, None)  # stale at the decision: absent, as it is for the monitor
+    # A history out of turn: the host did not decide one action at a time.
+    reasons += out_of_turn(history)
     if reasons:
         return None, store, reasons, data
 
@@ -458,6 +478,106 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
     entries.append(_entry(t_now, {"kind": "tick"}, data))
     entries.append(_entry(t_now, _act(subject, action), data))
     return {"scenario": "host", "spec": spec_path, "entries": entries}, store, [], data
+
+
+# --- One action at a time ---------------------------------------------------
+
+def out_of_turn(history: list) -> list:
+    """The reason to hold the action when the history shows that the host did
+    not decide one action at a time: in the order of the decisions (by the
+    exact time of the decision, then by the time of execution, then by the
+    place in the list), an action executed after a later action was decided.
+    The time of execution is max(decided, executed), as in the trace. One
+    reason, for the first such pair, or none; whether there is one does not
+    depend on the order of the list."""
+    rows = sorted((Decimal(x["decided"]), max(Decimal(x["decided"]), Decimal(x["executed"])), k)
+                  for k, x in enumerate(history))
+    done = None  # (the latest time of execution so far, its record)
+    for d, e, k in rows:
+        if done is not None and done[0] > d:
+            i = done[1]
+            return [f"the history is out of turn: record {i} ({history[i]['subject']} "
+                    f"{history[i]['action']}) was executed after record {k} "
+                    f"({history[k]['subject']} {history[k]['action']}) was decided"]
+        if done is None or e > done[0]:
+            done = (e, k)
+    return []
+
+
+def waiting(seq: dict) -> list:
+    """The reason to hold every action while an allowed action waits for its
+    outcome in seq, the record of the sequence that the host keeps between
+    decisions ({} at the start), as it keeps the store."""
+    p = seq.get("pending")
+    if p is None:
+        return []
+    return [f"waits for the outcome of the allowed action {p['subject']} {p['action']}: "
+            "the host settles it first"]
+
+
+def decide_next(seq: dict, factors: dict, spec_path: str, activation_record: dict, history: list,
+                store: dict, answers: dict, subject: str, action: str, h: Decimal):
+    """decide, held while an allowed action waits for its outcome, and while
+    the host clock h is earlier than the execution of an action of the history
+    (a source ahead of the host clock, or the clock gone back): an action
+    decided then would put the history out of turn. Returns (ticket or None,
+    store, reasons): the ticket, {"trace", "subject", "action", "decided",
+    "data", "turn"}, goes to admit; the store is to be kept in either case."""
+    trace, store, reasons, data = decide(factors, spec_path, activation_record, history, store,
+                                         answers, subject, action, h)
+    early = [f"the host clock is earlier than the execution of record {k} ({x['subject']} "
+             f"{x['action']}): decide again later"
+             for k, x in enumerate(history) if max(Decimal(x["decided"]), Decimal(x["executed"])) > h]
+    reasons = waiting(seq) + early[:1] + reasons
+    if reasons:
+        return None, store, reasons
+    return ({"trace": trace, "subject": subject, "action": action, "decided": exact(h),
+             "data": data, "turn": seq.get("turn", 0)}, store, [])
+
+
+def admit(seq: dict, ticket: dict, code, out: str, err: str, pair, timeout_seconds):
+    """The reasons to hold the action of the ticket after triel check (those of
+    judge), and the record of the sequence: when there is no reason, the action
+    waits for its outcome, and every later action is held until the host
+    settles it; the host saves the seq returned before the action goes. A
+    ticket decided before the outcome of an earlier action was settled is held:
+    its trace did not have that action. Returns (reasons, seq)."""
+    reasons = waiting(seq)
+    if ticket["turn"] != seq.get("turn", 0):
+        reasons.append("the ticket was decided before the outcome of an earlier action was settled: "
+                       "decide again")
+    reasons += judge(code, out, err, ticket["trace"], pair, timeout_seconds)
+    if reasons:
+        return reasons, seq
+    return [], {"pending": {"subject": ticket["subject"], "action": ticket["action"],
+                            "decided": ticket["decided"], "data": ticket["data"]},
+                "turn": seq.get("turn", 0)}
+
+
+def settle(seq: dict, history: list, ticket: dict, executed):
+    """The outcome of the allowed action that waits, the action of ticket:
+    executed is the time of its execution, or None when the host knows that it
+    was not executed; while the outcome is unknown the host does not call
+    settle, and every action stays held. Returns (seq, history), which the host
+    keeps together: an executed action enters the history, one not executed
+    never does. HostError when no action waits for its outcome, when ticket is
+    not the ticket of the action that waits (an outcome given twice, or late),
+    or when executed is not a time."""
+    p = seq.get("pending")
+    if p is None:
+        raise HostError("no allowed action waits for its outcome")
+    if (ticket["turn"], ticket["subject"], ticket["action"], ticket["decided"]) != \
+            (seq.get("turn", 0), p["subject"], p["action"], p["decided"]):
+        raise HostError("the outcome is not of the action that waits")
+    history = list(history)
+    if executed is not None:
+        try:
+            e = seconds(executed)
+        except ValueError as err:
+            raise HostError(f"the time of execution: {err}") from None
+        history.append({"subject": p["subject"], "action": p["action"], "decided": p["decided"],
+                        "executed": exact(e), "data": p["data"]})
+    return {"pending": None, "turn": seq.get("turn", 0) + 1}, history
 
 
 # --- The answer of triel check --last ------------------------------------------

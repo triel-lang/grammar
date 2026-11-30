@@ -32,7 +32,13 @@ A reference parser for TRIEL v2.5, built from the published grammar
   and `judge`, which reads the answer of `triel check --last --json` (the exit
   code, the standard output and standard error, the trace and the element of
   `--actions` for the subject and the action) and returns the reasons to hold
-  the action, an empty list only when the action may go on.
+  the action, an empty list only when the action may go on. `decide_next`,
+  `admit` and `settle` decide one action at a time: while an allowed action
+  waits for its outcome every action is held, `settle` takes the outcome only
+  with the ticket of the action that waits, `admit` holds a ticket decided
+  before the outcome of an earlier action was settled, and `decide_next` holds
+  while the host clock is earlier than the execution of an action of the
+  history; `decide` holds the action on a history out of turn.
 - `test_host.py`: the tests of `triel_host.py` and of `triel_to_core.py --actions`.
 
 ## What the parser is
