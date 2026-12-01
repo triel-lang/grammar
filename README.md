@@ -95,7 +95,7 @@ The `examples/` directory contains sample TRIEL specifications:
 
 Every example is parsed against the grammar, with an ambiguity check, on every push (`.github/workflows/parse-examples.yml`). The same workflow checks the grammar for ambiguity: exactly one derivation for every example and probe input (Earley, `lexer=dynamic`), and an LALR(1) table whose only conflicts are four that, by an argument made by hand, are not ambiguities (`TECHNICAL_REPORT.md` §2.12). It also checks that every TRIEL excerpt of the documents and of the grammar file conforms to the grammar (`parser/test_documents.py`).
 
-Of these, `age_verification.triel` and `eudi_driving_license.triel` — identity and credential checks with hidden zero-knowledge factors — are the most thoroughly worked through and tested; see `TECHNICAL_REPORT.md` §4 for the fuller scope statement.
+Of these, `age_verification.triel` and `eudi_driving_license.triel` show identity and credential checks with hidden zero-knowledge factors; see `TECHNICAL_REPORT.md` §4 for the fuller scope statement. The areas for which the repository has worked examples, and what each example shows, are listed in [`WHERE_TO_USE.md`](WHERE_TO_USE.md).
 
 ## Foundations
 

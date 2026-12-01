@@ -14,7 +14,7 @@ This repository holds TRIEL: the grammar of the language, the semantics of its c
 - `tools/`: helper scripts.
 - `.github/workflows/`: the CI workflows.
 - `.agents/skills/triel/`: the skill for agents that use TRIEL; `.claude/skills/triel` is a link to it.
-- At the root: the grammar `TRIEL-grammar-v2_5-core.ebnf`, `TECHNICAL_REPORT.md`, `FOUNDATIONS.md`, `RELATED_WORK.md`, `PLANNED.md` (what is planned for version 2.6), and the license files.
+- At the root: the grammar `TRIEL-grammar-v2_5-core.ebnf`, `TECHNICAL_REPORT.md`, `FOUNDATIONS.md`, `RELATED_WORK.md`, `PLANNED.md` (what is planned for version 2.6), `WHERE_TO_USE.md` (the areas with worked examples), and the license files.
 
 ## Build and check
 

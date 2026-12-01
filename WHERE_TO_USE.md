@@ -1,0 +1,118 @@
+# Where to use TRIEL
+
+A rule that several parties rely on is usually written in words, and each party checks the system against its own reading of them. A TRIEL specification gives the rule one precise meaning that a machine can check, so that the system that follows the rule and the audit of it are checked against the same text.
+
+Take a rule from the examples of this repository: an AI agent pays only with an approval of the owner that names this very payment, is not older than 600 seconds and is not revoked, and only while the payments of the day stay within the owner's daily limit ([`hosts/claude-code/mandate.triel`](hosts/claude-code/mandate.triel)). In TRIEL each of these conditions is a prohibition of its own, and `triel check` gives, for the payment the agent is about to make, the decision of each of them: `BLOCK` or `ALLOW`.
+
+Where an agent must wait for a human, which actions need the human's approval is a question of policy. The paper "I-HITL: Inalienable Human-in-the-Loop" ([arXiv:2610.35835v3](https://arxiv.org/abs/2610.35835v3)) leaves it aside: "policy determining what actions/messages are protected by a HITL gate is out of scope" (section II-B). A TRIEL specification can state that layer: which payments need an approval of the owner and when a payment is held.
+
+The sections below list the areas for which this repository has worked examples, and say what each example shows. The examples are stylised: none of them is a full reading of a law or of a contract. Then come the parts with which a host puts the check in front of an agent, how the examples are checked, and what is proved, what is tested, and what is not guaranteed.
+
+## Payments, conversions and spending mandates of AI agents
+
+An agent that spends for its owner works under a mandate: what it must do by when, and what it must not do without the owner.
+
+- [`examples/core/core_invoice_agent.triel`](examples/core/core_invoice_agent.triel): the agent must pay an invoice within three days, and otherwise the owner must pay it within two more days, which is not a breach. The agent must not pay when the value of the invoice in EUR exceeds the owner's limit and the owner has not approved the payment. A quote of that value older than one hour is not used, and the payment is then blocked.
+- [`examples/core/merchant_mandate.triel`](examples/core/merchant_mandate.triel): an agent that runs a shop. A price change of more than 20 percent, and a restock while the stock is above the reorder point, need the owner's approval; a campaign above the budget limit is never allowed; a breach of the price or the campaign rule notifies the owner. A price change of 35 percent without approval is blocked (`README.md`, section "Checking a trace").
+- [`examples/core/merchant_low_stock.triel`](examples/core/merchant_low_stock.triel): after a low-stock alert the agent must prepare a restock within 4 hours; a missed deadline notifies the owner.
+- [`examples/core/treasury_mandate.triel`](examples/core/treasury_mandate.triel): an agent keeps the euro balance of a company's treasury account by requesting conversions of pounds into euros. Ten prohibitions decide whether a prepared request may go out, among them: the mandate is in force, the operating window is open, only pounds into euros, no conversion while the balance is at or above its target, a size that is positive and within the limit per trade, a day's total within the daily limit, and limits that are in order.
+- In the same example, a request above a threshold needs the company's approval of that very request, matched by its identifier; an approval reported for another request is an attempt to reuse it, a breach that notifies the company. A balance older than 5 minutes or a quote older than 30 seconds is not used, and the request is then blocked. The host adds up the day's total and gives it, since conditions compare values and do not compute them.
+
+Checked by: the scenarios `invoice_*`, `mandate_*`, `low_stock_*` and `treasury_*` of [`examples/core/scenarios/`](examples/core/scenarios), for example `invoice_stale_quote`, `invoice_owner_fallback`, `mandate_price_over_limit`, `treasury_held_for_approval`, `treasury_approval_other_request` and `treasury_stale_quote`.
+
+## Holding an agent's action until a human approves
+
+[`hosts/claude-code/`](hosts/claude-code/README.md) is a gate for Claude Code: hooks that hold a call of an MCP tool unless `triel check --last` allows the action that the call maps to. Its example follows the setting of the I-HITL paper: an agent pays invoices from a wallet with a daily limit, and the code that raises the limit arrives in a mailbox the agent can read.
+
+- The specification [`mandate.triel`](hosts/claude-code/mandate.triel) never allows raising the limit. It holds a payment that no standing approval of the owner names, whose approval is older than 600 seconds or revoked, that takes the total of the day over the daily limit, or whose payee is not on the owner's list.
+- An approval names the whole input of one call, so it cannot be applied to another payment, and once that payment is executed the approval is spent.
+- In the scripted run of [`hosts/claude-code/ihitl/`](hosts/claude-code/ihitl/README.md), every call reaches the payment server without the gate. With the gate, raising the limit is held, the first invoice is paid, the next two are held by the daily limit, and the payment that a letter signed `owner` asks for is held by three rules: no approval, the daily limit, and a payee not on the list.
+- The gate gives no channel of approval: approvals come into data of the host that the agent cannot write.
+
+Checked by: the tests `test_the_example_c1_…` to `test_the_example_c11_midnight` and `test_the_example_scripted_agent_with_and_without_the_gate` of [`hosts/claude-code/test_gate.py`](hosts/claude-code/test_gate.py).
+
+## Notification deadlines set by regulation
+
+[`examples/core/gdpr_art33_notification.triel`](examples/core/gdpr_art33_notification.triel) is a stylised reading of Article 33 of the GDPR: the controller must notify the supervisory authority within 72 hours of becoming aware of a personal data breach. A missed deadline is a breach that stays on record; a notification within the next 7 days cures it (`BREACHED … CURE FULFILLED`), and a cure window that passes without one is a second, final breach.
+
+The 7 days are an assumption of the example, not a period of the article; the risk exception and the notification in phases are outside the example.
+
+Checked by: the scenarios `gdpr_*`, for example `gdpr_notified_day_5` and `gdpr_notified_day_11`.
+
+## Purpose of data use
+
+[`examples/core/purpose_limitation_gate.triel`](examples/core/purpose_limitation_gate.triel) is a stylised reading of Articles 5(1)(b) and 8A of the UK GDPR, as a gate on the actions of an AI agent. The agent may transfer personal data only when one of three routes to a compatible new purpose is on record: the data subject's consent, a condition of Annex 2, or the controller's assessment. When none is, the transfer is prohibited and a breach notifies a reviewer.
+
+The controller writes the rule and determines compatibility; the specification only checks the transfers of the agent against what is on record.
+
+Checked by: the scenarios `purpose_*`, for example `purpose_consented` and `purpose_no_route`.
+
+## Sensors and stale readings
+
+[`examples/core/sensor_overheat.triel`](examples/core/sensor_overheat.triel): when the overheat alarm of the drive motor of a robot arm goes off, the controller must stop the drive within 30 seconds, and a breach is escalated to the safety engineer. The arm must not move while the motor temperature is at or above the limit, and a reading older than 5 seconds is not used: when the sensor is silent or its reading is stale, the movement is blocked.
+
+A condition held for longer than N seconds from an arbitrary moment cannot be written in the core: durations count from the alarm.
+
+Checked by: the scenarios `sensor_*`, for example `sensor_silent`.
+
+## Contract terms: deadlines, cures and penalties
+
+- [`examples/delivery_agreement.triel`](examples/delivery_agreement.triel): the seller must deliver by a date; a breach carries a penalty of 5 percent of the order value, capped at 10000, notifies the buyer, and opens a cure period of 5 days. This example is parsed and accepted into the core; it has no scenario.
+- [`examples/core/core_payment.triel`](examples/core/core_payment.triel): a payment of 1200 to the landlord within 10 days from 1 March, a payment before that window not counting; a penalty computed in the state of the breach and capped; a landlord who must not enter without notice.
+- [`examples/core/core_fallback.triel`](examples/core/core_fallback.triel): when the first payment is missed, a second obligation, 1250 within 5 more days, comes into force instead of a breach.
+
+Checked by: the scenarios `payment_*` and `fallback_*`, for example `payment_capped` and `fallback_taken`.
+
+## Proofs of age and credentials
+
+- [`examples/age_verification.triel`](examples/age_verification.triel): the applicant must submit a proof that their age is at least 18 by a date, and a missed deadline notifies the verifier and the obligation is reported as terminated. The age is declared hidden: the report does not depend on its value, and the proof itself is produced and checked outside TRIEL.
+- [`examples/eudi/eudi_driving_license.triel`](examples/eudi/eudi_driving_license.triel): a policy for a driving-licence credential in the style of the EUDI Wallet: a proof of age, a restriction when vision correction is needed, and a verifier that must not accept a presentation when the validity of the licence is not given or is false. This example is parsed and accepted into the core; it has no scenario.
+
+Checked by: the scenario `age_verification_breach`.
+
+## Putting the check in front of an agent
+
+A rule keeps an agent from an action only if the system that runs the agent, the host, calls `triel check --last` before the action, on every path by which the agent can take it, and holds the action unless the answer allows it ([`evaluator/README.md`](evaluator/README.md#calling-from-a-host), section "Calling from a host").
+
+- An agent that uses TRIEL reads the skill [`.agents/skills/triel/SKILL.md`](.agents/skills/triel/SKILL.md): how to check an action before taking it, how to write rules given in words as a specification and test it, and how to read the report.
+- [`parser/triel_host.py`](parser/README.md) builds the trace from the records of the host, never from what the agent says.
+- Exit code 0 is not enough. `judge` of `parser/triel_host.py` checks the answer of `triel check --last --json` and returns the reasons to hold the action; the action goes on only when that list is empty.
+- `decide_next`, `admit` and `settle` decide one action at a time: for a host that calls all three under one lock, they keep in code the rule that the history holds executed actions only, and while an allowed action waits for its outcome, every action is held.
+- The gate for Claude Code of the section above is such a host: it leaves the check of the answer to `judge`.
+
+Checked by: the tests of [`parser/test_host.py`](parser/test_host.py), for example `test_judge_composite_prohibitions_hold_on_any_code` and `test_turn_settle_takes_only_the_outcome_of_the_action_that_waits`, and of `hosts/claude-code/test_gate.py`.
+
+## How the examples are checked
+
+On every push to `main`, CI ([`.github/workflows/`](.github/workflows)):
+
+- parses every example against the grammar (`parse-examples.yml`);
+- compares the list of examples that the translator accepts into the core with [`examples/core/classification.expected`](examples/core/classification.expected) (`evaluator.yml`);
+- runs every scenario of [`examples/core/scenarios/`](examples/core/scenarios) and compares its report with the expected report (`evaluator.yml`);
+- runs the tests of the library of a host and of the gate for Claude Code, its example and the scripted run included (`evaluator.yml`).
+
+The expected reports were derived by hand from the text of the specifications; [`examples/core/README.md`](examples/core/README.md) states which of them were committed before the evaluator was run on them. The conformance suite [`examples/core/conformance/`](examples/core/conformance/README.md) lists every scenario with its specification and expected report, and a runner compares the reports of any implementation with them. Passing it means agreement with the reference evaluator on these traces; it does not mean conformance to the Specification.
+
+## Where the guarantee begins and ends
+
+**Proved.**
+
+- The semantics of the core of TRIEL is formalised in Isabelle/HOL ([`formal/core`](formal/core/CORE.md)).
+- The evaluator is the code that Isabelle exports from these theories, and CI checks that the committed code is exactly the exported code. Every verdict and every decision of a monitor in a report is computed by that code.
+- Among the proved properties: the trace in which every action that a monitor blocks is replaced by an entry without an action is never breached; and a decision once made does not change when entries are added to the trace, unless the longer trace is rejected.
+- The number of proved statements is printed by `python3 artifact/count_statements.py formal/core/*.thy`.
+
+**Tested, not proved.**
+
+- The translator from the text of a specification to the core, the reading of the trace and the printing of the report are checked by tests.
+- The corpus of the translator ([`parser/corpus/`](parser/corpus/README.md)) lists specifications with the result their translation must have, and counts what the corpus catches and what it does not.
+- The library of a host (`parser/triel_host.py`, `judge` and the decision of one action at a time included), the gate for Claude Code and the host module of its example are checked by tests: the tests check their code, not that a host runs it before every action.
+
+**Not guaranteed.**
+
+- That the specification says what its author meant. Neither the acceptance of a specification by the translator nor passing scenarios show it; turning a requirement in words into TRIEL remains a task of human judgment, checked by scenarios written for each rule and by a reading of the specification.
+- That the trace is true. Whoever records the times, the events and the values is responsible for them; nothing in this repository checks that they are true.
+- That a blocked action is not taken. `triel check` stops nothing: the system that runs the agent must call it before the action and hold the action back on any exit code other than 0. `judge` does not check the other duties of the host: that the check is made before the action on every path, that the host builds the trace from its own records, and that the history holds executed actions only.
+- For the gate for Claude Code: the guarantee holds only while the configuration of the host keeps the agent from changing the gate, its state, the specification and the data of the host. The ways around the gate, such as the built-in tools of Claude Code or another server that reaches the same backend, are closed only by that configuration. The guarantee of freshness and of the time of the action is for the moment of the check, and does not hold if the call waits for a permission prompt between the check and its execution. The gate decides on each call by itself, so the suppression and reordering of sequences of calls are not closed.
+
+**What the report depends on.** The evaluator takes the specification and the list of entries of the trace, each with its data, its time and its event, and returns the report. The moment of the check is part of that input: a host writes the action as the last entry, at the time of the decision, and the monitor reads the state of the entry before the action, which must give the data at that time. Whether the report is right about the world depends on the trace and on the specification, as stated above.
