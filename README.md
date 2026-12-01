@@ -31,7 +31,7 @@ TRIEL gives the rules one authoritative meaning that a machine can check, so tha
 
 This repository contains the core language grammar (EBNF), released as an open specification, together with a formal semantics of its core in Isabelle/HOL.
 
-Current version: v2.5.1, errata to v2.5: the grammar is that of v2.5 (`TRIEL-grammar-v2_5-core.ebnf`), and the semantics of the formal core is corrected as listed below. Apart from errata, the grammar and the semantics of the formal core change only in a new version. Earlier versions are in the history of this repository; `TRIEL-grammar-v2.3.3-core.ebnf` is kept for reference.
+Current version: v2.5.1, errata to v2.5: the grammar is that of v2.5 (`TRIEL-grammar-v2_5-core.ebnf`), and the semantics of the formal core is corrected as listed below. Apart from errata, the grammar and the semantics of the formal core change only in a new version. What is planned for version 2.6 is described in [`PLANNED.md`](PLANNED.md). Earlier versions are in the history of this repository; `TRIEL-grammar-v2.3.3-core.ebnf` is kept for reference.
 
 Version 2.5.1 corrects errors in the semantics of v2.5 found by a third independent audit. The grammar does not change. The corrections:
 
