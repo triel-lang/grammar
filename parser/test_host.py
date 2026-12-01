@@ -149,8 +149,8 @@ def test_activation_history_tick_and_action(tmp_path):
 
 def test_history_in_time_order(tmp_path):
     """An action executed late (a late PostToolUse) is placed by its time E,
-    on a history in turn: the next action is decided after that execution. A
-    history in which the next action was decided before it is out of turn, and
+    on a history in turn: the next action is decided after that execution,
+    whatever the order of the list. A history in which the next action was decided before it is out of turn, and
     decide holds every action on it."""
     spec = write_spec(tmp_path, "agent MUST_NOT pay WHEN limit < 10", "limit : Integer METADATA")
     host = Host(tmp_path, spec, {"limit": 20})
@@ -167,6 +167,10 @@ def test_history_in_time_order(tmp_path):
         ("2026-11-13T09:10:00Z", "tick"), ("2026-11-13T09:40:00Z", "act"),
         ("2026-11-13T09:45:00Z", "tick"), ("2026-11-13T09:45:01Z", "act"),
         ("2026-11-13T09:50:00Z", "tick"), ("2026-11-13T09:50:00Z", "act")]
+    # the same history listed backwards gives the same trace: decide orders it by time
+    host.history.reverse()
+    code2, lines2, trace2 = host.decide({"limit": 20}, "2026-11-13T09:50:00Z")
+    assert (code2, lines2, trace2["entries"]) == (code, lines, trace["entries"])
     # decided at 09:20, before the execution of 09:40: out of turn, held
     host = Host(tmp_path, spec, {"limit": 20})
     host.decide({"limit": 20}, "2026-11-13T09:10:00Z")
