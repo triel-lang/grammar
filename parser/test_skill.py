@@ -326,6 +326,9 @@ FRAGMENTS = {
     "pay(supplier)": (dict(term="agent MUST_NOT pay(supplier)"), "accepted"),
     "MAX_AGE 1 HOURS ON_STALE BLOCK": (dict(term="agent MUST_NOT pay(supplier) WHEN quote > 1000.00",
                                             clause=" MAX_AGE 1 HOURS ON_STALE BLOCK"), "accepted"),
+    "NOT PRESENT(quote) OR quote > 1000.00": (
+        dict(term="agent MUST_NOT pay(supplier) WHEN NOT PRESENT(quote) OR quote > 1000.00"), "accepted"),
+    "quote > 1000.00": (dict(term="agent MUST_NOT pay(supplier) WHEN quote > 1000.00"), "accepted"),
 }
 REPORT = re.compile(r"(SPEC|METADATA|REJECTED:|TIME ORDER REJECTED|ACTIVATION|BLOCK|TYPES|TERM|INVARIANT"
                     r"|MONITOR|LAST ENTRY|STATUS|BREACHED|NOTIFY|PENALTY|NO DECISION|NO ACTION)( |$)")
@@ -816,6 +819,21 @@ def pitfall_undefined(tmp_path):
              "mandate_price_within_limit_no_approval", "false `AND` undefined is false")
 
 
+def pitfall_not_present(tmp_path):
+    """NOT PRESENT(x) OR ... turns a missing value into a breach; the plain
+    condition is undefined there: the monitor blocks in both, the verdict differs."""
+    t0 = "2026-01-05T09:00:00Z"
+    for name, cond, verdict in (("not_present", "NOT PRESENT(quote) OR quote > 1000.00", "BREACHED"),
+                                ("plain", "quote > 1000.00", "PENDING")):
+        spec = tmp_path / f"{name}.triel"
+        spec.write_text(minimal(f"agent MUST_NOT pay(supplier) WHEN {cond}"), encoding="utf-8")
+        entries = [entry(t0, ACTIVATE, {}), entry(at(t0, 60), TICK, {}), entry(at(t0, 60), act("agent", PAY), {})]
+        code, lines = check(spec, write_trace(tmp_path, name, spec, entries))
+        assert code == 3 and "MONITOR 1 : ENTRY 2 BLOCK" in lines, (name, lines)
+        assert any(line.startswith("TERM 1 MUST_NOT agent pay(supplier) : " + verdict) for line in lines), (name, lines)
+    mentions(TITLES["not_present"], "`BREACHED`", "`PENDING`", "An undefined condition blocks already")
+
+
 def pitfall_data(tmp_path):
     _, lines = scenario("invoice_approval_missing")
     assert "TERM 2 MUST_NOT agent pay(supplier) : PENDING" in lines and "MONITOR 2 : ENTRY 2 BLOCK" in lines
@@ -950,6 +968,7 @@ def pitfall_host(tmp_path):
 TITLES = {
     "tick": "The `tick` entry at the time of the action",
     "undefined": "An undefined condition blocks.",
+    "not_present": "Do not write `NOT PRESENT(x) OR …` to block on missing data.",
     "data": "`data` is the complete data at that entry.",
     "fresh": "Freshness needs an arrival.",
     "times": "Times may not decrease.",
@@ -964,7 +983,8 @@ TITLES = {
     "host": "The trace is the host's data.",
 }
 PITFALLS = {TITLES[k]: f for k, f in (
-    ("tick", pitfall_tick), ("undefined", pitfall_undefined), ("data", pitfall_data),
+    ("tick", pitfall_tick), ("undefined", pitfall_undefined), ("not_present", pitfall_not_present),
+    ("data", pitfall_data),
     ("fresh", pitfall_fresh), ("times", pitfall_times), ("match", pitfall_match),
     ("cure", pitfall_cure), ("no_decision", pitfall_no_decision), ("types", pitfall_types),
     ("handler", pitfall_handler), ("penalty", pitfall_penalty), ("invariants", pitfall_invariants),
