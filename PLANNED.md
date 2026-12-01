@@ -1,4 +1,4 @@
-# Planned for version 2.6: sums and counts over a window, deadlines from an event
+# Planned for version 2.6: sums and counts over a window, periods that start with an event
 
 This is a design that the maintainers have decided on and not yet implemented. Nothing in the grammar, the translator or the evaluator of version 2.5.1 changes because of it. It will be implemented in version 2.6, together with its proofs in the formal core. Comments are welcome as issues.
 
@@ -9,7 +9,7 @@ Two kinds of limit that a host computes today and passes in as a factor:
 - a sum or a count over a window of time, such as "at most EUR 1,000 of payments in any 24 hours" or "at most one trade a day";
 - a period that starts with an event, such as "a cooling-off period of 14 days after each change of the beneficiary" or "the rule applies for 90 days after the basis ends".
 
-Both are to be derived factors: factors declared in `FACTORS` whose value at an entry is computed from the trace up to that entry. Conditions read a derived factor as they read any other factor, so the conditions of the language still compare values and do not compute them. The syntax is not fixed yet.
+Both are to be derived factors: factors declared in `FACTORS` whose value at an entry is computed from the trace up to that entry. Conditions read a derived factor as they read any other factor, so the conditions of the formal core still compare values and do not compute them. The syntax is not fixed yet.
 
 ## Sums and counts over a window
 
@@ -25,9 +25,9 @@ Both are to be derived factors: factors declared in `FACTORS` whose value at an 
 
 **Calendar days.** A second kind of window will count the entries of the same calendar day in UTC, or in a time zone with a constant offset. For amounts that are not negative it is the weaker limit, since its window is part of the sliding one: under a daily limit of 0.02 on the sum with the checked action, of two payments of 0.02 at 23:59:59 and 00:00:01 the sliding window blocks the second, and the calendar day allows it. Days with a change of clock time, and months, are not modelled (`TECHNICAL_REPORT.md` §2.6, "What this does not yet cover").
 
-## Deadlines from an event
+## Periods that start with an event
 
-A derived Boolean factor tells whether an entry lies within k seconds of the first event E after the last reset event R, or of the first E if there is no R. A later E does not extend the period, and once the period is over it stays over until the next R; the next period starts with the first E after that R. An entry whose event is both R and E is a reset, and its E does not start the period. A reset is an event: a factor that changes its value does not by itself start a new period. A period renewed by every event, such as a cooling-off period that starts again with every change, is a count over a window: the period is on while the window of the last k seconds holds such an event.
+A derived Boolean factor tells whether an entry lies within k seconds of the first event E after the last reset event R, or of the first E if there is no R. A later E does not extend the period, and once the period is over it stays over until the next R; the next period starts with the first E after that R. An entry whose event is both R and E is a reset, and its E does not start the period. A reset is an event: a factor that changes its value does not by itself start a new period. A period renewed by every event, such as a cooling-off period that starts again with every change, is a count over a window: the period is on while the window of the last k seconds holds such an event. The deadline of an obligation still counts from the activation or from `FROM` (`TECHNICAL_REPORT.md` §2.6).
 
 ## Known limits
 
@@ -38,7 +38,7 @@ A derived Boolean factor tells whether an entry lies within k seconds of the fir
 
 ## What does not change
 
-The definitions and theorems of `formal/core` stay as they are. A derived factor is computed before the conditions are read, so the theorems on the finality of the verdicts of prohibitions and of the decisions of the monitor carry over to conditions that read it, and so do those on their monotonicity in the data, for conditions without `PRESENT`. The same is to be shown for the other places where a condition is read. The theorems on the evaluator itself (`run_final`, `run_data_mono`) have to be proved again for an evaluator that computes derived factors; this is part of version 2.6.
+The definitions and theorems of `formal/core` about conditions, verdicts and the monitor stay as they are. A derived factor is computed before the conditions are read, so the theorems on the finality of the verdicts of prohibitions and of the decisions of the monitor are expected to carry over to conditions that read it, and so are those on their monotonicity in the data, for conditions without `PRESENT` and `DEFAULT`. This, the same for the other places where a condition is read, and the theorems on the evaluator (`run_final`, `run_data_mono`) for an evaluator that computes derived factors are to be proved in version 2.6.
 
 ## Under study: statuses of facts
 
@@ -46,4 +46,4 @@ This part is not decided; it is listed so that comments can come early. Today a 
 
 ## Under study: a missing value in a prohibition
 
-Agents that write specifications often guard a prohibition with `NOT PRESENT(x) OR …` so that the action is blocked while `x` is missing. The guard is not needed for that, since an undefined condition already blocks, and it changes the verdict: an action taken without the value is recorded as a breach (`.agents/skills/triel/SKILL.md`, part 4). Whether the language or the translator should warn about this form is under study.
+A specification can guard a prohibition with `NOT PRESENT(x) OR …` so that the action is blocked while `x` is missing. The guard is not needed for that when the rest of the condition is undefined without `x`, since an undefined condition already blocks, and it changes the verdict: an action taken without the value is recorded as a breach (`.agents/skills/triel/SKILL.md`, part 4). Whether the language or the translator should warn about this form is under study.

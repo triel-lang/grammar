@@ -831,7 +831,19 @@ def pitfall_not_present(tmp_path):
         code, lines = check(spec, write_trace(tmp_path, name, spec, entries))
         assert code == 3 and "MONITOR 1 : ENTRY 2 BLOCK" in lines, (name, lines)
         assert any(line.startswith("TERM 1 MUST_NOT agent pay(supplier) : " + verdict) for line in lines), (name, lines)
-    mentions(TITLES["not_present"], "`BREACHED`", "`PENDING`", "An undefined condition blocks already")
+    # When another part decides the condition, the plain condition allows on a missing value
+    # and only the guard blocks: the pitfall says to keep a rule that blocks then.
+    for name, cond, code_want, decision in (
+            ("decided", "quote > 1000.00 AND NOT approved", 0, "ALLOW"),
+            ("decided_guard", "NOT PRESENT(quote) OR (quote > 1000.00 AND NOT approved)", 3, "BLOCK")):
+        spec = tmp_path / f"{name}.triel"
+        spec.write_text(minimal(f"agent MUST_NOT pay(supplier) WHEN {cond}"), encoding="utf-8")
+        data = {"approved": boolean(True)}
+        entries = [entry(t0, ACTIVATE, data), entry(at(t0, 60), TICK, data), entry(at(t0, 60), act("agent", PAY), data)]
+        code, lines = check(spec, write_trace(tmp_path, name, spec, entries), last=True)
+        assert code == code_want and f"LAST ENTRY 2 : MONITOR 1 {decision}" in lines, (name, code, lines)
+    mentions(TITLES["not_present"], "`BREACHED`", "`PENDING`", "An undefined condition blocks already",
+             "false `AND` undefined is false")
 
 
 def pitfall_data(tmp_path):
