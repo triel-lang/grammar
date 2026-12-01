@@ -1,0 +1,23 @@
+(* Statuses of facts, part 2: statuses beside a trace, the verdicts and the monitor that read
+   them, statuses that become known, and the value that a decision under ON_STALE BLOCK reads.
+   Written by the maintainers; the stage may not change this file (its SHA-256 is checked in
+   .github/workflows/status.yml). formal/status/README.md says what is proved. Built by that
+   workflow, from the root of the repository, with the PDF document of TRIEL_Core switched off:
+
+     isabelle build -e -v -d formal/core -d formal/status -d formal/status/traces \
+       TRIEL_Status2 TRIEL_Status2_Checks
+*)
+
+session TRIEL_Status2 = TRIEL_Status +
+  options [document = false]
+  theories
+    TRIEL_Status2_Defs
+    TRIEL_Status2_Traces
+    TRIEL_Status2_Arrival
+    TRIEL_Status2_Statements
+
+session TRIEL_Status2_Checks in "checks" = TRIEL_Status2 +
+  options [document = false]
+  theories
+    No_Oracles_Status2
+  export_files (in "output") [1] "*:no_oracles_status2.txt"

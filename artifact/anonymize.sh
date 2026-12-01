@@ -134,7 +134,8 @@ rm -rf "$TREE/CLA.md" "$TREE/signatures" "$TREE/.github/workflows/cla.yml" "$TRE
        "$TREE/artifact/check_anonymous.sh"
 # Theories that the artifact does not build, with their workflow.
 rm -rf "$TREE/formal/mfotl" "$TREE/.github/workflows/mfotl.yml" \
-       "$TREE/formal/evidence" "$TREE/.github/workflows/evidence.yml"
+       "$TREE/formal/evidence" "$TREE/.github/workflows/evidence.yml" \
+       "$TREE/formal/status" "$TREE/.github/workflows/status.yml"
 
 # The name of the author, from the places where the repository states it.
 author_lines() {

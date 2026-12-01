@@ -4,3 +4,5 @@ evaluator/triel-eval
 evaluator/build/
 formal/core/output/
 formal/checks/output/
+formal/status/checks/output/
+formal/status/traces/checks/output/
