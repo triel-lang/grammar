@@ -155,8 +155,8 @@ qed
 
 section \<open>Probes of part B\<close>
 
-text \<open>The trace of a host with a reading learned late (the case "late" of the self-test of
-  check_host_traces.py). The factor 0 arrives at 10 with True and at 20 with False. Entry 3 is
+text \<open>The trace of a host that learned a reading late, after it had taken an earlier
+  decision. The factor 0 arrives at 10 with True and at 20 with False. Entry 3 is
   the tick of an earlier decision, taken at 30 when the host knew only the reading of 10: it
   carries True, so at entry 3 the value changes without an arrival. Entry 5 is the tick of the
   decision at 40: it carries the value of the last arrival, reads_last_sample holds there, and

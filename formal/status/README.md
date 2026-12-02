@@ -60,17 +60,19 @@ Part 2 (`traces/TRIEL_Status2_Defs.thy`):
   set may become set.
 - `sample_at π f q i v`: the entry `i` is an arrival of the factor `f`, and the value of
   `f # q` in it is `v`. `reads_last_sample M π j`: in the entry `j`, every value of a factor
-  under `MAX_AGE` is the value of the last arrival of that factor at or before `j`.
+  under `ON_STALE BLOCK` (`M f = Some m`) is the value of the last arrival of that factor at
+  or before `j`.
 
 ## What is proved
 
 The theorems below are restated in the two theories of statements; the other lemmas of the
-files are steps of their proofs. "Without `PRESENT` and `DEFAULT`" is `xpresent_free φ`.
+files are steps of their proofs or further results that are not restated. "Without
+`PRESENT` and `DEFAULT`" is `xpresent_free φ`.
 
 A condition that reads no status keeps its meaning:
 
 - `status_conservative`: read by `xeval`, `XBase e` has the value of `e` in the core,
-  whatever the statuses.
+  whatever the statuses (it holds by the definition of `xeval`).
 - `status_free_conservative`: read by `xeval`, a condition without status atoms has the
   value of `lower φ` in the core, whatever the statuses.
 - `xverdict_conservative`, `xverdict_conservative_b`: the verdict of a prohibition whose
