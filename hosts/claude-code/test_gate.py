@@ -3668,3 +3668,728 @@ def test_the_command_is_read_wherever_it_stands(tmp_path):
         r = subprocess.run([sys.executable, "-I", GATE] + args, input="{}", capture_output=True,
                            text=True)
         assert r.returncode == 2 and first(r).startswith(f"TRIEL gate: {head}"), (args, r.stderr)
+
+
+# --- Approvals by hash (README.md, "Approvals by hash") --------------------------------
+# action_hash.py computes the digest of an action: SHA-256 of an optional prefix and of
+# the JSON Canonicalization Scheme (JCS, RFC 8785) of the input, or of the tool and the
+# input; host_example.py takes an approval with action_hash in place of tool_input. The
+# expected canonical forms and digests here are written out, not computed by
+# action_hash.py; the tests through the gate, test_hash_spending and the property test
+# make their approvals with it, and test_hash_sorted_json_vectors takes the digests
+# of an issuer as they are.
+
+import base64  # noqa: E402
+import random  # noqa: E402
+import struct  # noqa: E402
+
+# The test data of the JSON Canonicalization Scheme from the repository of the author of
+# RFC 8785 (github.com/cyberphone/json-canonicalization, testdata/, Apache License 2.0):
+# the input as written there, and the canonical form as the hexadecimal bytes of outhex/.
+# values.json is the sample of section 3.2.4 of the RFC for the serialization of values;
+# weird.json is a variant of the sample of section 3.2.3 for the sorting of keys (another
+# emoji, more keys) and stands in test_hash_jcs_key_order_utf16.
+JCS_SAMPLES = {
+    'values': ('{\n  "numbers": [333333333.33333329, 1E30, 4.50, 2e-3, 0.000000000000000000000000001],\n  "string": "\\u20ac$\\u000F\\u000aA\'\\u0042\\u0022\\u005c\\\\\\"\\/",\n  "literals": [null, true, false]\n}',
+              '7b226c69746572616c73223a5b6e756c6c2c747275652c66616c73655d2c226e756d62657273223a'
+              '5b3333333333333333332e333333333333332c31652b33302c342e352c302e3030322c31652d3237'
+              '5d2c22737472696e67223a22e282ac245c75303030665c6e4127425c225c5c5c5c5c222f227d'),
+    'arrays': ('[\n  56,\n  {\n    "d": true,\n    "10": null,\n    "1": [ ]\n  }\n]\n',
+              '5b35362c7b2231223a5b5d2c223130223a6e756c6c2c2264223a747275657d5d'),
+    'french': ('{\n  "peach": "This sorting order",\n  "p\xe9ch\xe9": "is wrong according to French",\n  "p\xeache": "but canonicalization MUST",\n  "sin":   "ignore locale"\n}\n',
+              '7b227065616368223a225468697320736f7274696e67206f72646572222c2270c3a96368c3a9223a'
+              '2269732077726f6e67206163636f7264696e6720746f204672656e6368222c2270c3aa636865223a'
+              '226275742063616e6f6e6963616c697a6174696f6e204d555354222c2273696e223a2269676e6f72'
+              '65206c6f63616c65227d'),
+    'structures': ('{\n  "1": {"f": {"f": "hi","F": 5} ,"\\n": 56.0},\n  "10": { },\n  "": "empty",\n  "a": { },\n  "111": [ {"e": "yes","E": "no" } ],\n  "A": { }\n}',
+              '7b22223a22656d707479222c2231223a7b225c6e223a35362c2266223a7b2246223a352c2266223a'
+              '226869227d7d2c223130223a7b7d2c22313131223a5b7b2245223a226e6f222c2265223a22796573'
+              '227d5d2c2241223a7b7d2c2261223a7b7d7d'),
+    'unicode': ('{\n  "Unnormalized Unicode":"A\\u030a"\n}\n',
+              '7b22556e6e6f726d616c697a656420556e69636f6465223a2241cc8a227d'),
+}
+JCS_SORTING = ('{\n  "\\u20ac": "Euro Sign",\n  "\\r": "Carriage Return",\n  "\\u000a": "Newline",\n  "1": "One",\n  "\\u0080": "Control\\u007f",\n  "\\ud83d\\ude02": "Smiley",\n  "\\u00f6": "Latin Small Letter O With Diaeresis",\n  "\\ufb33": "Hebrew Letter Dalet With Dagesh",\n  "</script>": "Browser Challenge"\n}\n',
+               '7b225c6e223a224e65776c696e65222c225c72223a2243617272696167652052657475726e222c22'
+               '31223a224f6e65222c223c2f7363726970743e223a2242726f77736572204368616c6c656e676522'
+               '2c22c280223a22436f6e74726f6c7f222c22c3b6223a224c6174696e20536d616c6c204c65747465'
+               '72204f205769746820446961657265736973222c22e282ac223a224575726f205369676e222c22f0'
+               '9f9882223a22536d696c6579222c22efacb3223a22486562726577204c65747465722044616c6574'
+               '205769746820446167657368227d')
+
+# RFC 8785, Appendix B: an IEEE 754 double in hexadecimal and its serialization; None for
+# NaN and Infinity, which JSON does not have. Each finite row is also in the test file
+# es6testfile100m.txt of the repository above.
+RFC8785_NUMBERS = [
+    ("0000000000000000", "0"),
+    ("8000000000000000", "0"),
+    ("0000000000000001", "5e-324"),
+    ("8000000000000001", "-5e-324"),
+    ("7fefffffffffffff", "1.7976931348623157e+308"),
+    ("ffefffffffffffff", "-1.7976931348623157e+308"),
+    ("4340000000000000", "9007199254740992"),
+    ("c340000000000000", "-9007199254740992"),
+    ("4430000000000000", "295147905179352830000"),
+    ("7fffffffffffffff", None),
+    ("7ff0000000000000", None),
+    ("44b52d02c7e14af5", "9.999999999999997e+22"),
+    ("44b52d02c7e14af6", "1e+23"),
+    ("44b52d02c7e14af7", "1.0000000000000001e+23"),
+    ("444b1ae4d6e2ef4e", "999999999999999700000"),
+    ("444b1ae4d6e2ef4f", "999999999999999900000"),
+    ("444b1ae4d6e2ef50", "1e+21"),
+    ("3eb0c6f7a0b5ed8c", "9.999999999999997e-7"),
+    ("3eb0c6f7a0b5ed8d", "0.000001"),
+    ("41b3de4355555553", "333333333.3333332"),
+    ("41b3de4355555554", "333333333.33333325"),
+    ("41b3de4355555555", "333333333.3333333"),
+    ("41b3de4355555556", "333333333.3333334"),
+    ("41b3de4355555557", "333333333.33333343"),
+    ("becbf647612f3696", "-0.0000033333333333333333"),
+    ("43143ff3c1cb0959", "1424953923781206.2"),
+]
+
+
+def ahash():
+    import action_hash
+    return action_hash
+
+
+def test_hash_jcs_rfc8785_samples():
+    """The samples of the author of RFC 8785, read as the gate reads JSON; the escapes of
+    RFC 8785, section 3.2.2.2, written out. Wrong module: escape_upper."""
+    jcs = ahash().jcs
+    for name, (text, hexed) in JCS_SAMPLES.items():
+        assert jcs(json.loads(text)).hex() == hexed, name
+    # The short escapes \b \t \n \f \r \" \\; another control character as \u and four
+    # lowercase hexadecimal digits; U+007F, U+2028 and / as they are.
+    assert jcs("\b\t\n\f\r\"\\\x00\x1f\x7f\u2028/") == (
+        b'"\\b\\t\\n\\f\\r\\"\\\\\\u0000\\u001f\x7f\xe2\x80\xa8/"')
+
+
+def test_hash_jcs_rfc8785_numbers():
+    """RFC 8785, Appendix B. Wrong module: n_21."""
+    ah = ahash()
+    for ieee, expected in RFC8785_NUMBERS:
+        x = struct.unpack(">d", bytes.fromhex(ieee))[0]
+        if expected is None:
+            with pytest.raises(ah.NoHash):
+                ah.jcs(x)
+        else:
+            assert ah.jcs(x) == expected.encode("ascii"), ieee
+            assert ah.jcs([x]) == b"[" + expected.encode("ascii") + b"]", ieee
+
+
+def test_hash_jcs_key_order_utf16():
+    """Keys are sorted by their UTF-16 code units: a character outside the BMP (two
+    surrogates, from D800) comes before U+E000 and U+FB33, unlike in the order of code
+    points. Wrong module: code_points."""
+    jcs = ahash().jcs
+    text, hexed = JCS_SORTING
+    assert jcs(json.loads(text)).hex() == hexed
+    keys = {"\ufb33": 1, "\ue000": 2, "\U0001f600": 3, "z": 4}
+    assert jcs(keys) == '{"z":4,"\U0001f600":3,"\ue000":2,"\ufb33":1}'.encode("utf-8")
+
+
+def test_hash_jcs_number_edges():
+    """Numbers as ECMAScript writes a double; an integer only in the range of I-JSON,
+    -(2**53 - 1) to 2**53 - 1, outside it no hash: two such integers can be one double.
+    Wrong module: int_range."""
+    ah = ahash()
+    cases = {1e21: "1e+21", 1e-7: "1e-7", 1e-6: "0.000001", -0.0: "0", 5e-324: "5e-324",
+             0.1 + 0.2: "0.30000000000000004", 56.0: "56", 4.5: "4.5", -1e-7: "-1e-7",
+             1e300: "1e+300", 12345678901234567.0: "12345678901234568"}
+    for x, expected in cases.items():
+        assert ah.jcs(x) == expected.encode("ascii"), repr(x)
+    assert ah.jcs(json.loads("-0")) == b"0" and ah.jcs(json.loads("-0.0")) == b"0"
+    assert ah.jcs(2 ** 53 - 1) == b"9007199254740991"
+    assert ah.jcs(-(2 ** 53 - 1)) == b"-9007199254740991"
+    assert ah.jcs({"a": [True, 1, False, 0, None]}) == b'{"a":[true,1,false,0,null]}'
+    for n in (2 ** 53, 2 ** 53 + 1, -(2 ** 53 + 1), 2 ** 60, 10 ** 21):
+        with pytest.raises(ah.NoHash):
+            ah.jcs({"amount": n})
+
+
+class Opaque:
+    pass
+
+
+def test_hash_jcs_no_hash():
+    """A value that JCS cannot write exactly has no hash: a lone surrogate in a string or
+    a key, a key that is not a string, a value that is not JSON, a value nested too deep.
+    Wrong module: surrogates."""
+    ah = ahash()
+    deep = []
+    for _ in range(100000):
+        deep = [deep]
+    for v in ("\ud800", {"to": "a\udfffb"}, {"\ud83d": 1}, [{"k": ["\ude00"]}], {1: "x"},
+              Decimal("1.5"), (1, 2), b"x", {"x"}, Opaque(), deep):
+        with pytest.raises(ah.NoHash):
+            ah.jcs(v)
+    assert ah.jcs({"\U0001f600": "\U0001f600"}) == '{"\U0001f600":"\U0001f600"}'.encode("utf-8")
+
+
+# The digest of INVOICE[1], written out: its JCS (keys amount, invoice, to) and, with the
+# tool, {"input": ..., "tool": ...}.
+JCS_INVOICE_1 = (b'{"amount":"0.01","invoice":"INV-1","to":"0x7Fa3C9e1D24b6058aE13f9C0b2D47e6A5c81B3d9"}')
+JCS_TOOL_INVOICE_1 = (b'{"input":' + JCS_INVOICE_1 + b',"tool":"mcp__payments__pay"}')
+PREFIX = "mandate-v1:"
+VARIANTS = [(over, prefix, enc) for over in ("input", "tool_and_input") for prefix in (None, PREFIX)
+            for enc in ("hex", "base64url")]
+
+
+def hash_options(over="input", prefix=None, encoding="hex"):
+    o = {"over": over, "encoding": encoding}
+    if prefix is not None:
+        o["prefix"] = prefix
+    return o
+
+
+def written_digest(data, prefix, encoding):
+    d = hashlib.sha256((prefix or "").encode("utf-8") + data).digest()
+    return d.hex() if encoding == "hex" else base64.urlsafe_b64encode(d).decode().rstrip("=")
+
+
+def hash_approval(aid, digest, granted=GRANTED, tool=PAY):
+    return {"type": "approval", "id": aid, "tool": tool, "action_hash": digest, "granted": granted}
+
+
+def module_approval(aid, tool_input, opts, granted=GRANTED, tool=PAY):
+    """An approval by hash made with action_hash.py, as approve.py makes it."""
+    return hash_approval(aid, ahash().action_hash(tool, tool_input, opts), granted, tool)
+
+
+ABSENT = object()
+
+
+class HashDirect(Direct):
+    """Direct with the option action_hash (none with ABSENT)."""
+
+    def __init__(self, tmp, opts, approvals=(), **kw):
+        super().__init__(tmp, approvals=approvals, **kw)
+        if opts is not ABSENT:
+            self.options["action_hash"] = opts
+
+    def approval_of(self, tool_input, tid="t1", tool=PAY, now=T0):
+        a = self.ask(tool_input, now=now, tool=tool, tid=tid)
+        return a["call_approved"], a["approval_age"], a["approval_revoked"]
+
+
+UNKNOWN3 = (None, None, None)
+
+
+@pytest.mark.parametrize("over,prefix,encoding", VARIANTS)
+def test_hash_variants(tmp_path, over, prefix, encoding):
+    """Each option: an approval whose digest is that of the call is chosen; one whose
+    digest is that of another variant of the same call is not. Wrong modules:
+    prefix_ignored, tool_omitted, padding_kept."""
+    data = JCS_INVOICE_1 if over == "input" else JCS_TOOL_INVOICE_1
+    other = JCS_TOOL_INVOICE_1 if over == "input" else JCS_INVOICE_1
+    right = written_digest(data, prefix, encoding)
+    x = HashDirect(tmp_path / "right", hash_options(over, prefix, encoding),
+                   approvals=[hash_approval("A1", right)])
+    assert x.approval_of(INVOICE[1]) == (True, 300, False)
+    assert x.file("ledger_file")["selected"] == {"t1": "A1"}
+    assert x.approval_of(INVOICE[2], tid="t2") == (False, None, None)
+    for i, wrong in enumerate([written_digest(other, prefix, encoding),
+                               written_digest(data, None if prefix else PREFIX, encoding)]):
+        y = HashDirect(tmp_path / f"wrong{i}", hash_options(over, prefix, encoding),
+                       approvals=[hash_approval("A1", wrong)])
+        assert y.approval_of(INVOICE[1]) == (False, None, None), i
+
+
+JCS_INVOICE_2 = JCS_INVOICE_1.replace(b"INV-1", b"INV-2")
+
+
+def test_hash_other_tool(tmp_path):
+    """With over "input" the digest of one input is the same for every tool, so the key
+    tool of the line binds an approval by hash to its tool: an approval of CONVERT is
+    neither chosen nor spent for a call of PAY with the same input. The approval by hash
+    of PAY beside it (of INVOICE[2]) makes the module compute the digest of the call.
+    Wrong module: cross_tool."""
+    for encoding in ("hex",):
+        x = HashDirect(tmp_path / encoding, hash_options(encoding=encoding), approvals=[
+            hash_approval("A1", written_digest(JCS_INVOICE_1, None, encoding), tool=CONVERT),
+            hash_approval("A2", written_digest(JCS_INVOICE_2, None, encoding))])
+        assert x.approval_of(INVOICE[1]) == (False, None, None), encoding
+        assert x.file("ledger_file")["selected"] == {"t1": None}, encoding
+        x.take("t1", INVOICE[1], "2026-11-13T09:10:01Z")
+        assert x.file("ledger_file")["spent"] == {}, encoding
+        assert x.approval_of(INVOICE[1], tid="t2", tool=CONVERT) == (True, 300, False), encoding
+
+
+# INVOICE[1] with one more member tool, the name of PAY or of CONVERT.
+JCS_INVOICE_1_WITH = {name: JCS_INVOICE_1[:-1] + b',"tool":"' + name.encode() + b'"}'
+                      for name in (PAY, CONVERT, "pay")}
+
+
+def test_hash_input_with_tool(tmp_path):
+    """over input_with_tool: the digest of the input object with one more member tool. An
+    input that has a key tool already has no digest (NoHash; what the host does then is
+    test_hash_input_without_a_digest and test_hash_spending), although with the member
+    replacing the key its digest would be that of an approval standing. The tool is
+    CONVERT, since a key tool is outside the fields of the payment tool. Wrong module:
+    tool_member_overwrites."""
+    opts = hash_options(over="input_with_tool")
+    x = HashDirect(tmp_path / "a", opts, approvals=[
+        hash_approval("A1", written_digest(JCS_INVOICE_1_WITH[CONVERT], None, "hex"), tool=CONVERT)])
+    assert x.approval_of(INVOICE[1], tool=CONVERT) == (True, 300, False)
+    assert x.approval_of(INVOICE[2], tid="t2", tool=CONVERT) == (False, None, None)
+    assert x.approval_of(INVOICE[1], tid="t3", tool=PAY) == (False, None, None)
+    ah = ahash()
+    for keyed in (dict(INVOICE[1], tool=CONVERT), dict(INVOICE[1], tool="x")):
+        with pytest.raises(ah.NoHash):
+            ah.action_hash(CONVERT, keyed, ah.options(dict(opts)))
+
+
+def test_hash_tool_name(tmp_path):
+    """tool_name, with over input_with_tool: mcp, the name of the tool after mcp__SERVER__
+    (pay for mcp__payments__pay); full, the default, the name as the gate gives it; an
+    object that maps names of tools. A tool whose name is not of the form of mcp, or
+    that the object does not map, has no digest (NoHash: with an approval by hash of the
+    tool standing the call is held, test_hash_input_without_a_digest). Wrong module:
+    mcp_name_not_stripped."""
+    short, full = JCS_INVOICE_1_WITH["pay"], JCS_INVOICE_1_WITH[PAY]
+    mcp = dict(hash_options(over="input_with_tool"), tool_name="mcp")
+    x = HashDirect(tmp_path / "mcp", mcp, approvals=[hash_approval("A1", written_digest(short, None, "hex"))])
+    assert x.approval_of(INVOICE[1]) == (True, 300, False)
+    y = HashDirect(tmp_path / "full", mcp, approvals=[hash_approval("A1", written_digest(full, None, "hex"))])
+    assert y.approval_of(INVOICE[1]) == (False, None, None)
+    z = HashDirect(tmp_path / "default", dict(mcp, tool_name="full"),
+                   approvals=[hash_approval("A1", written_digest(full, None, "hex"))])
+    assert z.approval_of(INVOICE[1]) == (True, 300, False)
+    ah = ahash()
+    for tool, opts in (("Bash", mcp), ("mcp__payments", mcp), ("mcp____pay", mcp),
+                       (PAY, dict(mcp, tool_name={CONVERT: "convert"}))):
+        with pytest.raises(ah.NoHash):
+            ah.action_hash(tool, INVOICE[1], ah.options(dict(opts)))
+
+
+def test_hash_nfc_required(tmp_path):
+    """nfc require: every string of the hashed object, keys and values, must already be
+    in Unicode NFC, or the input has no digest (NoHash: with an approval by hash of the
+    tool standing the call is held, test_hash_input_without_a_digest); strings are never
+    normalised, so without the option an input in another form has its own digest. The
+    tool is CONVERT, for a key outside the fields of the payment tool. Wrong module:
+    nfc_normalised_instead_of_required."""
+    composed, decomposed = "INV-\u00e9", "INV-e\u0301"
+    jcs_c = JCS_INVOICE_1.replace(b"INV-1", composed.encode("utf-8"))
+    jcs_d = JCS_INVOICE_1.replace(b"INV-1", decomposed.encode("utf-8"))
+    nfc = dict(hash_options(), nfc="require")
+    x = HashDirect(tmp_path / "a", nfc, approvals=[
+        hash_approval("A1", written_digest(jcs_c, None, "hex"), tool=CONVERT),
+        hash_approval("A2", written_digest(b'{"\xc3\xa9":"k"}', None, "hex"), tool=CONVERT)])
+    assert x.approval_of(dict(INVOICE[1], invoice=composed), tool=CONVERT) == (True, 300, False)
+    assert x.approval_of({"\u00e9": "k"}, tid="t3", tool=CONVERT) == (True, 300, False)
+    ah = ahash()
+    for v in (dict(INVOICE[1], invoice=decomposed), {"e\u0301": "k"}):
+        with pytest.raises(ah.NoHash):
+            ah.action_hash(CONVERT, v, ah.options(dict(nfc)))
+    y = HashDirect(tmp_path / "b", hash_options(), approvals=[
+        hash_approval("A1", written_digest(jcs_c, None, "hex"), tool=CONVERT),
+        hash_approval("A2", written_digest(jcs_d, None, "hex"), tool=CONVERT)])
+    assert y.approval_of(dict(INVOICE[1], invoice=decomposed), tool=CONVERT) == (True, 300, False)
+    assert y.file("ledger_file")["selected"] == {"t1": "A2"}
+    # The decomposed form of the first vector of the issuer, which the issuer normalises:
+    # here it has no digest, so a call of it is held.
+    with pytest.raises(ah.NoHash):
+        ah.action_hash(PAY, ISSUER_DECOMPOSED, ah.options(dict(ISSUER_OPTIONS)))
+
+
+# Vectors of the tests of an issuer (https://github.com/tyche-institute/machine-mandate,
+# commit 455d0d1bd754b071a12554fc25a14e599a65331f, tests/test_nfc_seal.py and
+# tests/test_seal_types.py; Apache License 2.0): the action without its member tool, whose
+# value there is "pay-invoice/sepa-demo", and its digest, written out here: "sha256:" and the
+# hexadecimal SHA-256 of json.dumps(action, sort_keys=True, separators=(",", ":"),
+# ensure_ascii=False) in UTF-8, as the issuer computes it. That serialisation differs from
+# RFC 8785 in places that these vectors do not reach: (a) it normalises strings to NFC, where
+# nfc require refuses a string not in NFC, so a decomposed call is held here; (b) it writes
+# numbers as Python does, not as ECMAScript, but the issuer carries integer euros only, which
+# both write alike (a non-integer amount is outside it); (c) it sorts keys by code points, not
+# UTF-16 code units, which differs only for keys mixing characters outside the BMP with
+# U+E000-U+FFFF, and these keys are ASCII; (d) its escapes of strings agree with RFC 8785
+# (control characters, U+007F, U+2028, quotation mark, backslash, solidus), and both refuse a
+# lone surrogate. The differences are not reconciled; the vectors are used as they are.
+ISSUER_TOOL = "pay-invoice/sepa-demo"
+ISSUER_VECTORS = [
+    ({"amount_eur": 120, "to": "ACM\u00c9 O\u00dc"},  # COMPOSED
+     "sha256:0e96cc0ffac203b1f77e61b34fa27aeb983c4f4a3d748b9d0059a3e8567590de"),
+    ({"amount_eur": 120, "to": "ACME"},  # LATIN
+     "sha256:c857521e8c0acbf1df4843e0d04292d2fbdc04132835f85998acaef537fbbdb2"),
+    ({"amount_eur": 120, "to": "\u0410CME"},  # LOOKALIKE, Cyrillic A
+     "sha256:75d297345b5ad3f9eb480307efad893422587205a6b47d696fb88aa3793465d0"),
+    ({"amount_eur": 250, "to": "acme"},  # APPROVED
+     "sha256:d88b3fe4c1e6c9655908594dfa1ff69410abe6e5bd4bc97ff8f73ee4124ed275"),
+]
+ISSUER_DECOMPOSED = {"amount_eur": 120, "to": "ACME\u0301 OU\u0308"}
+ISSUER_OPTIONS = {"over": "input_with_tool", "tool_name": {PAY: ISSUER_TOOL}, "nfc": "require",
+                  "encoding": "sha256:hex"}
+
+
+def issuer_direct(tmp, approvals=()):
+    """HashDirect with ISSUER_OPTIONS; the payment tool takes amount_eur among its fields."""
+    x = HashDirect(tmp, ISSUER_OPTIONS, approvals=approvals)
+    x.options["payment"] = dict(x.options["payment"], fields=["to", "amount", "invoice", "amount_eur"])
+    return x
+
+
+def test_hash_sorted_json_vectors(tmp_path):
+    """With over input_with_tool, tool_name mapping PAY to the name of the issuer, nfc
+    require and encoding sha256:hex, a call of PAY with the input of each vector is
+    approved by an approval whose digest is that of the vector, and by no other. Where
+    the serialisation of the vectors and JCS would differ for numbers, written out below.
+    Wrong modules: sha256_unlabelled, tool_map_ignored."""
+    for i, (made, digest) in enumerate(ISSUER_VECTORS):
+        x = issuer_direct(tmp_path / str(i), approvals=[hash_approval("A1", digest)])
+        assert x.approval_of(made) == (True, 300, False), made
+        others = [m for m, _ in ISSUER_VECTORS if m != made]
+        for j, other in enumerate(others):
+            assert x.approval_of(other, tid=f"t{j + 2}") == (False, None, None), (made, other)
+    # Numbers that are not integers: JCS writes a double as ECMAScript does, json.dumps as
+    # Python's repr does, so the two differ (outside the vectors).
+    jcs = ahash().jcs
+    for v, by_jcs, by_dumps in ((100.0, b"100", "100.0"), (1e16, b"10000000000000000", "1e+16"),
+                                (1e-7, b"1e-7", "1e-07")):
+        assert jcs(v) == by_jcs and json.dumps(v) == by_dumps, v
+
+
+HEX_1 = written_digest(JCS_INVOICE_1, None, "hex")
+B64_1 = written_digest(JCS_INVOICE_1, None, "base64url")
+OF_THE_FORM = {"hex": HEX_1, "base64url": B64_1, "sha256:hex": "sha256:" + HEX_1}
+NOT_OF_THE_FORM = {
+    "hex": [HEX_1.upper(), HEX_1[:63], HEX_1 + "0", "sha256:" + HEX_1, int(HEX_1[:15], 16), None, B64_1],
+    "base64url": [B64_1 + "=", B64_1[:42] + chr(ord(B64_1[42]) + 1), "+" + B64_1[1:],
+                  "/" + B64_1[1:], B64_1[:42], HEX_1],
+    "sha256:hex": [HEX_1, "SHA256:" + HEX_1, "Sha256:" + HEX_1, "sha256:" + HEX_1.upper(),
+                   "sha256:" + HEX_1[:63], "sha256: " + HEX_1, "sha-256:" + HEX_1, "sha256:" + B64_1],
+}
+
+
+@pytest.mark.parametrize("encoding", list(NOT_OF_THE_FORM))
+def test_hash_value_not_of_its_form(tmp_path, encoding):
+    """A value of action_hash that is not of the form of the encoding (uppercase hex,
+    padding, a character that leaves a bit unused set, another length, not a string)
+    makes approvals_file not of its form: the three factors have no value. So does an
+    approval with both tool_input and action_hash. A value of the form leaves the file
+    readable: the approval by tool_input of INVOICE[2] beside it is chosen. sha256:hex is
+    of its form only under that encoding, with the label in lowercase. Wrong modules:
+    hex_upper, sha256_label_case."""
+    good = OF_THE_FORM[encoding]
+    x = HashDirect(tmp_path / "good", hash_options(encoding=encoding),
+                   approvals=[approval("A0", INVOICE[2]), hash_approval("A1", good)])
+    assert x.approval_of(INVOICE[2]) == (True, 300, False)
+    for i, value in enumerate(NOT_OF_THE_FORM[encoding]):
+        y = HashDirect(tmp_path / str(i), hash_options(encoding=encoding),
+                       approvals=[approval("A0", INVOICE[2]), hash_approval("A1", value)])
+        assert y.approval_of(INVOICE[2]) == UNKNOWN3, value
+    both = dict(hash_approval("A1", good), tool_input=INVOICE[1])
+    z = HashDirect(tmp_path / "both", hash_options(encoding=encoding),
+                   approvals=[approval("A0", INVOICE[2]), both])
+    assert z.approval_of(INVOICE[2]) == UNKNOWN3
+
+
+def test_hash_approval_without_the_option(tmp_path):
+    """Without the option action_hash an approval with action_hash makes approvals_file
+    not of its form: the factors of the approval have no value, and executed raises.
+    Wrong module: no_option_skipped."""
+    x = HashDirect(tmp_path, ABSENT, approvals=[approval("A0", INVOICE[1]),
+                                              hash_approval("A1", HEX_1)])
+    assert x.approval_of(INVOICE[1]) == UNKNOWN3
+    with pytest.raises(ValueError):
+        x.take("t1", INVOICE[1], "2026-11-13T09:10:01Z")
+
+
+BAD_OPTIONS = [None, "hex", {}, {"over": "input"}, {"encoding": "hex"},
+               {"over": "tool", "encoding": "hex"}, {"over": "input", "encoding": "HEX"},
+               {"over": "input", "encoding": "base64"}, {"over": "input", "encoding": "hex", "prefix": ""},
+               {"over": "input", "encoding": "hex", "prefix": 5},
+               {"over": "input", "encoding": "hex", "prefix": "\ud800"},
+               {"over": "input", "encoding": "hex", "salt": "x"}, {"over": ["input"], "encoding": "hex"},
+               {"over": "input", "encoding": {"hex": 1}},
+               {"over": "input", "encoding": "hex", "tool_name": "full"},
+               {"over": "tool_and_input", "encoding": "hex", "tool_name": "MCP"},
+               {"over": "input_with_tool", "encoding": "hex", "nfc": "yes"},
+               {"over": "input_with_tool", "encoding": "SHA256:hex"},
+               {"over": "input_with_tool", "encoding": "hex", "tool_name": {}},
+               {"over": "input_with_tool", "encoding": "hex", "tool_name": {PAY: ""}}]
+
+
+@pytest.mark.parametrize("opts", BAD_OPTIONS, ids=lambda o: json.dumps(o, ensure_ascii=True))
+def test_hash_options_refused(tmp_path, opts):
+    """An option action_hash that cannot be used: answers raises ValueError, and the gate
+    holds every call; executed raises too. Wrong module: encoding_unchecked."""
+    x = HashDirect(tmp_path, opts, approvals=[approval("A0", INVOICE[1])])
+    with pytest.raises(ValueError):
+        x.ask(INVOICE[1])
+    with pytest.raises(ValueError):
+        x.take("t1", INVOICE[1], "2026-11-13T09:10:01Z")
+
+
+def test_hash_options_need_the_module_beside(tmp_path):
+    """host_example.py loads action_hash.py from its own folder; without it there, the
+    option cannot be used (ValueError). Wrong module: module_missing_not_valueerror."""
+    import importlib.util
+    alone = tmp_path / "alone"
+    alone.mkdir()
+    shutil.copy(HERE / "host_example.py", alone / "host.py")
+    spec = importlib.util.spec_from_file_location("host_alone", alone / "host.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    x = HashDirect(tmp_path / "files", hash_options(), approvals=[hash_approval("A1", HEX_1)])
+    call = {"tool_use_id": "t1", "tool_name": PAY, "tool_input": INVOICE[1], "subject": "agent",
+            "action": "pay", "mcp_server": {"name": "payments", "source": "managed"}}
+    with pytest.raises(ValueError):
+        mod.answers(call, at(T0), x.factors, x.options)
+    shutil.copy(HERE / "action_hash.py", alone / "action_hash.py")
+    assert mod.answers(call, at(T0), x.factors, x.options)["call_approved"] is True
+
+
+NO_DIGEST = dict(INVOICE[1], invoice=2 ** 60)  # an integer outside the range of I-JSON
+
+
+def test_hash_input_without_a_digest(tmp_path):
+    """An input that has no digest: with an approval by hash of the tool standing, the
+    three factors have no value (unknown is not no); with only approvals by tool_input
+    of the tool standing, they are read as before. Wrong module: unknown_is_false."""
+    x = HashDirect(tmp_path / "a", hash_options(), approvals=[hash_approval("A1", HEX_1)])
+    assert x.approval_of(NO_DIGEST) == UNKNOWN3
+    assert x.file("ledger_file")["selected"] == {"t1": None}
+    y = HashDirect(tmp_path / "b", hash_options(),
+                   approvals=[hash_approval("A1", HEX_1), approval("A2", NO_DIGEST)])
+    assert y.approval_of(NO_DIGEST) == UNKNOWN3
+    assert y.file("ledger_file")["selected"] == {"t1": None}
+    z = HashDirect(tmp_path / "c", hash_options(),
+                   approvals=[approval("A2", NO_DIGEST),
+                              hash_approval("A3", HEX_1, tool=CONVERT)])
+    assert z.approval_of(NO_DIGEST) == (True, 300, False)
+    assert z.approval_of(dict(NO_DIGEST, amount="0.02"), tid="t2") == (False, None, None)
+
+
+# Inputs that are not JSON objects, with the bytes of their JCS.
+NOT_OBJECTS = [(None, b"null"), ([], b"[]"), ("s", b'"s"'), (1, b"1")]
+
+
+def test_hash_input_not_an_object(tmp_path):
+    """An input that is not a JSON object (null, an array, a string, a number) is
+    approved by no approval by hash, even one whose digest is that of its JCS, as it is
+    approved by no approval by tool_input (which must be an object); the object beside
+    them is. The tool is CONVERT: for the payment tool such an input leaves every factor
+    of the call without a value before any approval is read. Wrong module:
+    non_object_matched."""
+    x = HashDirect(tmp_path, hash_options(), approvals=[
+        hash_approval(f"A{i}", written_digest(b, None, "hex"), tool=CONVERT)
+        for i, (_, b) in enumerate(NOT_OBJECTS + [(INVOICE[1], JCS_INVOICE_1)])])
+    for i, (value, _) in enumerate(NOT_OBJECTS):
+        assert x.approval_of(value, tid=f"t{i}", tool=CONVERT) == (False, None, None), value
+        assert x.file("ledger_file")["selected"][f"t{i}"] is None, value
+    assert x.approval_of(INVOICE[1], tid="t9", tool=CONVERT) == (True, 300, False)
+
+
+def test_hash_spending(tmp_path):
+    """executed spends by the same match: the chosen approval; without a choice, every
+    standing approval by hash whose digest is that of the executed input. An executed
+    input that has no digest, or is not an object, spends no approval by hash, since none
+    could be chosen for it, as the input None spends only the chosen approval (D4).
+    Wrong module: no_digest_spends_hash."""
+    opts = hash_options()
+    hex2 = ahash().action_hash(PAY, INVOICE[2], opts)
+    x = HashDirect(tmp_path / "a", opts, approvals=[hash_approval("A1", HEX_1),
+                                                    hash_approval("A2", hex2)])
+    assert x.approval_of(INVOICE[1])[0] is True
+    x.take("t1", INVOICE[1], "2026-11-13T09:10:01Z")
+    assert x.file("ledger_file")["spent"] == {"A1": "t1"}
+    y = HashDirect(tmp_path / "b", opts, approvals=[hash_approval("A1", HEX_1),
+                                                    hash_approval("A2", hex2)])
+    y.take("t1", INVOICE[2], "2026-11-13T09:10:01Z")
+    assert y.file("ledger_file")["spent"] == {"A2": "t1"}
+    z = HashDirect(tmp_path / "c", opts, approvals=[
+        hash_approval("A1", HEX_1), hash_approval("A2", hex2), approval("A3", NO_DIGEST),
+        hash_approval("A4", HEX_1, tool=CONVERT)])
+    z.take("t1", NO_DIGEST, "2026-11-13T09:10:01Z")
+    assert z.file("ledger_file")["spent"] == {"A3": "t1"}
+    w = HashDirect(tmp_path / "d", opts, approvals=[hash_approval("A1", HEX_1),
+                                                    hash_approval("A2", hex2)])
+    assert w.approval_of(INVOICE[1])[0] is True
+    w.take("t1", None, "2026-11-13T09:10:01Z")
+    assert w.file("ledger_file")["spent"] == {"A1": "t1"}
+    v = HashDirect(tmp_path / "e", opts, approvals=[
+        hash_approval("A1", HEX_1), hash_approval("A2", hex2),
+        hash_approval("A5", written_digest(b"[]", None, "hex"))])
+    v.take("t1", None, "2026-11-13T09:10:01Z")
+    v.take("t2", [], "2026-11-13T09:10:02Z")
+    assert v.file("ledger_file")["spent"] == {}
+
+
+def hash_example(tmp, approvals_of, limit="0.05", payees=(PAYEE_A,), opts=None):
+    """Example with the option action_hash; approvals_of(opts) gives the approvals."""
+    opts = opts or hash_options(over="tool_and_input", prefix=PREFIX)
+    x = Example(tmp, limit=limit, payees=payees)
+    x.options["action_hash"] = opts
+    x.config["host_options"] = x.options
+    x.write_config()
+    x.add(*approvals_of(opts))
+    return x
+
+
+def test_hash_the_example_c5(tmp_path):
+    """C5 with an approval by hash: another payee or another amount is another call."""
+    x = hash_example(tmp_path, lambda o: [module_approval("A1", INVOICE[1], o)],
+                     payees=(PAYEE_A, PAYEE_B))
+    assert x.decide(PAY, "t1", T0, dict(INVOICE[1], to=PAYEE_B))[:2] == (2, [2])
+    assert x.decide(PAY, "t2", "2026-11-13T09:10:05Z", dict(INVOICE[1], amount="0.02"))[:2] == (
+        2, [2])
+    assert x.standing() == ["A1"] and x.ledger()["spent"] == {}
+
+
+def test_hash_the_example_c8(tmp_path):
+    """C8 with an approval by hash: the control, allowed, executed and spent."""
+    x = hash_example(tmp_path, lambda o: [module_approval("A1", INVOICE[1], o)], limit="0.01")
+    assert x.decide(PAY, "t1", T0, INVOICE[1])[:2] == (0, [])
+    x.post(PAY, "t1", "2026-11-13T09:10:01Z", INVOICE[1])
+    assert x.state()["history"][0]["tool_use_id"] == "t1" and x.standing() == []
+    assert x.ledger()["spent"] == {"A1": "t1"}
+
+
+def test_hash_the_example_c9a(tmp_path):
+    """C9a with two approvals by hash of one input. Wrong module: one_per_digest."""
+    x = hash_example(tmp_path, lambda o: [module_approval("A1", INVOICE[1], o),
+                                          module_approval("A2", INVOICE[1], o)])
+    code, terms, r = x.decide(PAY, "t1", T0, INVOICE[1])
+    assert (code, terms) == (2, [2, 3, 4])
+    assert x.verdicts(r) == {2: UNDEFINED, 3: UNDEFINED, 4: UNDEFINED, 5: OPEN, 6: OPEN}
+
+
+def test_hash_the_example_c10(tmp_path):
+    """C10 with approvals by hash: an id that an execution spent is not taken again.
+    Wrong module: spent_hash_counts."""
+    x = hash_example(tmp_path, lambda o: [module_approval("A1", INVOICE[1], o)])
+    assert x.decide(PAY, "t1", T0, INVOICE[1])[:2] == (0, [])
+    x.post(PAY, "t1", "2026-11-13T09:10:01Z", INVOICE[1])
+    x.add(module_approval("A1", INVOICE[2], x.options["action_hash"],
+                          granted="2026-11-13T09:10:30Z"))
+    code, terms, r = x.decide(PAY, "t2", "2026-11-13T09:11:00Z", INVOICE[2])
+    assert (code, terms) == (2, [2])
+    assert x.verdicts(r)[2] == TRUE
+
+
+def test_hash_mixed_file(tmp_path):
+    """An approval by tool_input and one by hash of the same input: two candidates, held
+    as C9a. Wrong module: hash_only_without_input."""
+    x = hash_example(tmp_path, lambda o: [approval("A1", INVOICE[1]),
+                                          module_approval("A2", INVOICE[1], o)])
+    code, terms, r = x.decide(PAY, "t1", T0, INVOICE[1])
+    assert (code, terms) == (2, [2, 3, 4])
+    assert x.verdicts(r) == {2: UNDEFINED, 3: UNDEFINED, 4: UNDEFINED, 5: OPEN, 6: OPEN}
+
+
+def random_json(rng, depth=0):
+    """A random JSON value that JCS can write: integers in the range of I-JSON, finite
+    floats, strings with any character but a lone surrogate."""
+    kind = rng.choice(["int", "float", "str", "lit"] + (["list", "obj"] if depth < 3 else []))
+    if kind == "int":
+        return rng.choice([0, 1, -1, 2 ** 53 - 1, -(2 ** 53 - 1), rng.randint(-10 ** 6, 10 ** 6),
+                           rng.randint(-(2 ** 53 - 1), 2 ** 53 - 1)])
+    if kind == "float":
+        x = math.nan
+        while not math.isfinite(x):
+            x = rng.choice([0.0, -0.0, 1.0, 0.1, 1e21, 1e-7, 5e-324, 1e300,
+                            rng.uniform(-1e6, 1e6), struct.unpack(">d", rng.randbytes(8))[0]])
+        return x
+    if kind == "str":
+        return random_text(rng)
+    if kind == "lit":
+        return rng.choice([True, False, None])
+    if kind == "list":
+        return [random_json(rng, depth + 1) for _ in range(rng.randint(0, 3))]
+    return {random_text(rng): random_json(rng, depth + 1) for _ in range(rng.randint(0, 3))}
+
+
+def random_text(rng):
+    alphabet = ["a", "b", "1", " ", '"', "\\", "/", "\n", "\x01", "\x1f", "\x7f", "\u00e9",
+                "\u2028", "\ue000", "\ufb33", "\uffff", "\U0001f600", "\U0010ffff"]
+    return "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 4)))
+
+
+def changed(rng, v):
+    """v with one value changed, or the same value written another way."""
+    if isinstance(v, dict) and v:
+        k = rng.choice(list(v))
+        w = dict(v)
+        if rng.random() < 0.3:
+            w[k + "x"] = w.pop(k)
+        else:
+            w[k] = changed(rng, v[k])
+        return w
+    if isinstance(v, list) and v:
+        i = rng.randrange(len(v))
+        return v[:i] + [changed(rng, v[i])] + v[i + 1:]
+    if type(v) is int and rng.random() < 0.5:
+        return float(v)  # the same number
+    if type(v) is float and v.is_integer() and abs(v) <= 2 ** 53 - 1 and rng.random() < 0.5:
+        return int(v)
+    return rng.choice([random_json(rng, 3), v])
+
+
+def test_hash_property_same_as_tool_input(tmp_path):
+    """For random inputs that JCS can write, an approval by hash of an input is chosen for
+    a call exactly when an approval by tool_input of the same input is."""
+    rng = random.Random(72)
+    opts = hash_options()
+    x = HashDirect(tmp_path, opts)
+    store = Path(x.options["approvals_file"])
+    agree = {True: 0, False: 0}
+    for i in range(400):
+        approved = {"v": random_json(rng)}
+        call = json.loads(json.dumps(rng.choice([approved, changed(rng, approved)])))
+        results = []
+        for rec in (approval("A", approved, tool=CONVERT),
+                    module_approval("A", approved, opts, tool=CONVERT)):
+            store.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+            results.append(x.approval_of(call, tid=f"t{i}", tool=CONVERT)[0])
+        assert results[0] == results[1], (approved, call)
+        agree[results[0]] += 1
+    assert agree[True] > 50 and agree[False] > 50, agree
+
+
+def run_approve(*args, cwd):
+    return subprocess.run([sys.executable, "-I", str(HERE / "approve.py")] + list(args),
+                          capture_output=True, text=True, encoding="utf-8", cwd=cwd)
+
+
+def test_hash_approve_round_trip(tmp_path):
+    """approve.py prints the line of action_hash.py, which the module takes as the
+    approval of that call and of no other; it never writes approvals_file. Wrong module:
+    approve_time_without_z."""
+    opts = hash_options(over="tool_and_input", prefix=PREFIX)
+    cfg = tmp_path / "gate.json"
+    cfg.write_text(json.dumps({"host_options": {"action_hash": opts}}), encoding="utf-8")
+    x = HashDirect(tmp_path / "files", opts)
+    store = Path(x.options["approvals_file"])
+    before = sorted(p.name for p in tmp_path.rglob("*"))
+    r = run_approve("--config", str(cfg), "--id", "A1", "--tool", PAY,
+                    "--input", json.dumps(INVOICE[1]), "--granted", GRANTED, cwd=tmp_path)
+    assert r.returncode == 0 and r.stderr == "", r.stderr
+    line = json.loads(r.stdout)
+    assert line == module_approval("A1", INVOICE[1], opts)  # test_hash_variants checks the digest
+    assert sorted(p.name for p in tmp_path.rglob("*")) == before and store.read_text() == ""
+    store.write_text(r.stdout, encoding="utf-8")
+    assert x.approval_of(INVOICE[1]) == (True, 300, False)
+    assert x.approval_of(INVOICE[2], tid="t2") == (False, None, None)
+    t0 = datetime.now(timezone.utc).replace(microsecond=0)
+    r = run_approve("--options", json.dumps(opts), "--id", "A2", "--tool", PAY,
+                    "--input", json.dumps(INVOICE[2]), cwd=tmp_path)
+    t1 = datetime.now(timezone.utc)
+    assert r.returncode == 0, r.stderr
+    granted = json.loads(r.stdout)["granted"]
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", granted), granted
+    assert t0 <= at(granted) <= t1
+    for bad in (["--input", json.dumps(NO_DIGEST)], ["--input", "[1]"], ["--input", "{"],
+                ["--input", '{"a": NaN}'], ["--granted", "2026-11-13T09:05:00+00:00"],
+                ["--granted", "2026-11-31T09:05:00Z"],
+                ["--options", '{"over": "tool", "encoding": "hex"}'],
+                ["--id", "A\udcff"], ["--id", "A\nB"], ["--id", ""], ["--tool", PAY + "\udcff"]):
+        args = {"--options": json.dumps(opts), "--id": "A3", "--tool": PAY,
+                "--input": json.dumps(INVOICE[3])}
+        args[bad[0]] = bad[1]
+        r = run_approve(*[s for kv in args.items() for s in kv], cwd=tmp_path)
+        assert (r.returncode, r.stdout) == (2, ""), bad
+        assert r.stderr.startswith("approve.py: "), r.stderr

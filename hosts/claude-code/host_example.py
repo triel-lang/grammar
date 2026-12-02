@@ -35,6 +35,8 @@ The example of README.md (config.example.json, mandate.triel):
                     the channel of approval appends and nothing else writes:
                       {"type": "approval", "id": ID, "tool": TOOL,
                        "tool_input": {...}, "granted": TIME}
+                      {"type": "approval", "id": ID, "tool": TOOL,
+                       "action_hash": DIGEST, "granted": TIME}   (option action_hash)
                       {"type": "revocation", "id": ID, "time": TIME}
   ledger_file       written by this module only, never by the channel:
                       {"selected": {TOOL_USE_ID: ID or null},   the approval chosen
@@ -58,14 +60,23 @@ The example of README.md (config.example.json, mandate.triel):
                     (among them "to" and "amount"), the Decimal factor of the
                     total of the day with this payment, and the Boolean factor of
                     the payee
+  action_hash       optional: {"over": "input" | "tool_and_input" | "input_with_tool",
+                     "encoding": "hex" | "base64url" | "sha256:hex",
+                     "prefix": TEXT, "tool_name": "full" | "mcp",
+                     "nfc": "require" (the last three optional)}:
+                    how an approval with action_hash names its action, computed
+                    by action_hash.py, which must stand beside this module (its
+                    docstring gives the digest). Without this key an approval
+                    with action_hash makes approvals_file unreadable.
 The activation creates ledger_file and executions_file if they do not exist;
 later a missing file cannot be read. approvals_file must exist (it may be empty).
 
 What answers gives for the call (README.md, "What the host module computes and what
 the monitor decides"):
   - the approval: among the approvals of the tool of the call whose tool_input
-    has the same JSON value as the input of the call and whose id no execution
-    has spent, exactly one is chosen, and its id is recorded for the
+    has the same JSON value as the input of the call, or whose action_hash is
+    the digest of the call, and whose id no execution has spent, exactly one is
+    chosen, and its id is recorded for the
     tool_use_id in ledger_file; approved is true, age is the whole number of
     seconds ceil(now - granted), revoked is true when approvals_file holds a
     revocation of its id, whatever its time. With none, approved is false and
@@ -74,6 +85,13 @@ the monitor decides"):
     with Z, or seconds); any other form, or a time later than now, gives the
     age no value. A revocation of the id that is not of the form above gives
     revoked no value, unless a revocation of the id of that form is there too.
+    An input that is not a JSON object is matched by no approval with
+    action_hash, as by no approval with tool_input. An object that has no
+    digest (action_hash.py: a value that JCS cannot write exactly) leaves the
+    three factors without a value when an approval with action_hash of the
+    tool stands; with none standing, the approvals with tool_input are read as
+    before. An approval with an action_hash that is not of the form of the
+    encoding makes approvals_file unreadable.
   - the total of the day: the amount of the call and the amounts of the
     executed calls of the payment tool whose E is on the calendar day of UTC
     of ceil(now), the clock of the module rounded up (T, the clock of the
@@ -100,7 +118,11 @@ then holds every call.
 What executed does with a fact: in ledger_file, unless the tool_use_id is
 taken, the approval chosen for it is spent; when no approval was chosen for it,
 or the call was executed with another input than that of the chosen approval,
-every standing approval of the tool and the input of the fact is spent too.
+every standing approval of the tool and the input of the fact is spent too
+(for an approval with action_hash: whose action_hash is the digest of that
+input; an input that has no digest or is not an object spends none, since no
+approval with action_hash could be chosen for it, as the input None spends only
+the approval chosen).
 The ids spent and the tool_use_id are written in one replacement of the file.
 Then, in executions_file, the call with its time E, or, for a tool_use_id that
 is there, the time of the last fact. executed reads approvals_file, ledger_file
@@ -133,6 +155,7 @@ The earlier form, without the keys above:
 In both forms, a factor without MAX_AGE that is not in values has no value; a
 factor with MAX_AGE that is not in readings has no new reading.
 """
+import importlib.util
 import json
 import math
 import os
@@ -145,8 +168,10 @@ from triel_host import NO_NEW_READING, Reading, exact, iso, seconds
 DAY = 86400
 HEX = re.compile(r"0[xX][0-9a-fA-F]+")
 AMOUNT = re.compile(r"[0-9]+(\.[0-9]+)?")
-NEW_KEYS = ("approvals_file", "ledger_file", "executions_file", "approval_factors", "payment")
+NEW_KEYS = ("approvals_file", "ledger_file", "executions_file", "approval_factors", "payment",
+            "action_hash")
 APPROVAL = {"type", "id", "tool", "tool_input", "granted"}
+APPROVAL_HASH = {"type", "id", "tool", "action_hash", "granted"}
 REVOCATION = {"type", "id", "time"}
 EXECUTION = {"tool", "tool_input", "time"}
 # The arithmetic of the total of the day and of the age of an approval: exact, or no
@@ -219,11 +244,38 @@ def _executions(options):
     return x
 
 
-def _channel(options):
+def _hashing(options):
+    """None without the option action_hash; otherwise the module action_hash.py
+    that stands beside this file and the option checked. ValueError when the
+    option cannot be used or the module cannot be loaded."""
+    if "action_hash" not in options:
+        return None
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "action_hash.py")
+    try:
+        spec = importlib.util.spec_from_file_location("triel_action_hash", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+    except Exception as e:  # noqa: B902 - without the module no digest can be computed
+        raise ValueError(f"host_options: action_hash needs {path}: {type(e).__name__}") from None
+    return mod, mod.options(options["action_hash"])
+
+
+def _digest(hashing, tool, tool_input):
+    """The digest of the call, or None when its input has none."""
+    mod, opts = hashing
+    try:
+        return mod.action_hash(tool, tool_input, opts)
+    except mod.NoHash:
+        return None
+
+
+def _channel(options, hashing=None):
     """The approvals of approvals_file, and for each id the revocations of it, each
     True when it has the form of a revocation and False otherwise. A line that is
     not a JSON object with a string id and a type, or an approval not of its form,
-    makes the whole file unreadable (ValueError)."""
+    makes the whole file unreadable (ValueError). An approval with action_hash is
+    of its form only with the option action_hash (hashing) and a value of the form
+    of its encoding."""
     with open(options["approvals_file"], encoding="utf-8") as f:
         text = f.read()
     approvals, revocations = [], {}
@@ -236,8 +288,10 @@ def _channel(options):
             raise ValueError(f"{options['approvals_file']}: a line that is not an approval "
                              "or a revocation")
         if r["type"] == "approval":
-            if not (set(r) == APPROVAL and isinstance(r["tool"], str)
-                    and isinstance(r["tool_input"], dict)):
+            by_input = set(r) == APPROVAL and isinstance(r.get("tool_input"), dict)
+            by_hash = (set(r) == APPROVAL_HASH and hashing is not None
+                       and hashing[0].of_the_form(r["action_hash"], hashing[1]))
+            if not (isinstance(r.get("tool"), str) and (by_input or by_hash)):
                 raise ValueError(f"{options['approvals_file']}: an approval not of its form")
             approvals.append(r)
         else:
@@ -340,15 +394,16 @@ def _check(factors, options):
             and isinstance(pay["fields"], list) and {"to", "amount"} <= set(pay["fields"])):
         raise ValueError("host_options: payment names tool, fields (with to and amount), "
                          "day_total and payee_listed")
+    hashing = _hashing(options)
     named = list(af.values()) + [pay["day_total"], pay["payee_listed"]]
     for name in named:
         if name not in factors or factors[name]["stale"] != "none":
             raise ValueError(f"host_options: {name} is not a factor without MAX_AGE")
-    return af, pay
+    return af, pay, hashing
 
 
 def _answers(call, now, factors, options):
-    af, pay = _check(factors, options)
+    af, pay, hashing = _check(factors, options)
     data = _or_none(_data, options)
     computed = dict.fromkeys(list(af.values()) + [pay["day_total"], pay["payee_listed"]])
     if call is None:  # the activation
@@ -357,7 +412,7 @@ def _answers(call, now, factors, options):
         now_s = seconds(now)
         tool_input = call.get("tool_input")
         if call.get("tool_name") != pay["tool"] or _in_schema(tool_input, pay):
-            computed.update(_approval(call, now_s, options, af))
+            computed.update(_approval(call, now_s, options, af, hashing))
         if call.get("tool_name") == pay["tool"] and _in_schema(tool_input, pay):
             computed[pay["day_total"]] = _day_total(tool_input, now_s, options, pay)
             computed[pay["payee_listed"]] = _listed(tool_input, data)
@@ -408,24 +463,32 @@ def _in_schema(tool_input, pay):
     return isinstance(tool_input, dict) and set(tool_input) <= set(pay["fields"])
 
 
-def _approval(call, now_s, options, af):
+def _approval(call, now_s, options, af, hashing=None):
     """The three factors of the approval of the call, and the choice recorded."""
     unknown = dict.fromkeys(af.values())
     ledger = _or_none(_ledger, options)
-    channel = _or_none(_channel, options)
+    channel = _or_none(_channel, options, hashing)
     if ledger is None or channel is None:
         return unknown
     approvals, revocations = channel
-    found = [a for a in approvals if a["tool"] == call.get("tool_name")
+    tool = call.get("tool_name")
+    found = [a for a in approvals if a["tool"] == tool and "tool_input" in a
              and a["id"] not in ledger["spent"]
              and _same_input(a["tool_input"], call.get("tool_input"))]
-    chosen = found[0] if len(found) == 1 else None
+    hashed = [a for a in approvals if a["tool"] == tool and "action_hash" in a
+              and a["id"] not in ledger["spent"]]
+    if not isinstance(call.get("tool_input"), dict):
+        hashed = []  # only an object is matched by hash, as only an object by tool_input
+    digest = _digest(hashing, tool, call.get("tool_input")) if hashed else None
+    no_digest = bool(hashed) and digest is None  # unknown is not no
+    found += [a for a in hashed if a["action_hash"] == digest]
+    chosen = found[0] if len(found) == 1 and not no_digest else None
     ledger["selected"][call["tool_use_id"]] = chosen["id"] if chosen else None
     try:
         _write(options["ledger_file"], ledger)
     except Exception:  # noqa: B902 - the execution could not spend what was not recorded
         return unknown
-    if len(found) > 1:
+    if len(found) > 1 or no_digest:
         return unknown
     if not found:
         return {af["approved"]: False, af["age"]: None, af["revoked"]: None}
@@ -486,13 +549,21 @@ def _listed(tool_input, data):
 
 def _executed(fact, options):
     tid = fact["tool_use_id"]
+    hashing = _hashing(options)
     ledger = _ledger(options)
     if tid not in ledger["taken"]:
-        approvals, _ = _channel(options)
+        approvals, _ = _channel(options, hashing)
+        tool, done = fact["tool_name"], fact["tool_input"]
+        # Only an object has a digest here, as in _approval; an input without one
+        # spends no approval by hash, since none of them could be chosen for it.
+        digest = _digest(hashing, tool, done) if hashing and isinstance(done, dict) else None
 
         def of(a):  # an approval of the tool and the input that were executed
-            return a["tool"] == fact["tool_name"] and _same_input(a["tool_input"],
-                                                                  fact["tool_input"])
+            if a["tool"] != tool:
+                return False
+            if "tool_input" in a:
+                return _same_input(a["tool_input"], done)
+            return digest is not None and a["action_hash"] == digest
         chosen = ledger["selected"].get(tid)
         ids = [chosen] if chosen is not None else []
         if chosen is None or not any(a["id"] == chosen and of(a) for a in approvals):
