@@ -136,6 +136,10 @@ rm -rf "$TREE/CLA.md" "$TREE/signatures" "$TREE/.github/workflows/cla.yml" "$TRE
 rm -rf "$TREE/formal/mfotl" "$TREE/.github/workflows/mfotl.yml" \
        "$TREE/formal/evidence" "$TREE/.github/workflows/evidence.yml" \
        "$TREE/formal/status" "$TREE/.github/workflows/status.yml"
+# The workflow that builds the package for pip, and the acceptance script of the
+# stage that added it, which name the branches, the runs and the repository of CI
+# (packaging/README.md); the package itself stays.
+rm -f "$TREE/.github/workflows/release.yml" "$TREE/packaging/accept71.py"
 
 # The name of the author, from the places where the repository states it.
 author_lines() {

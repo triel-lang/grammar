@@ -1,0 +1,410 @@
+name: Package
+
+# The wheel of the package triel for Linux x86_64 (packaging/README.md): the
+# export of the evaluator from formal/core, as in evaluator.yml; the evaluator
+# built as one static binary in the pinned Alpine Linux image with the pinned
+# GHC bindist (no GMP, no glibc), with its link trace, the owners of its
+# libraries and the licence texts of its components in the log; the wheel
+# built from the commit and checked when installed with Python 3.12 and 3.10;
+# a summary posted on the commit; and the checks of the wheel and of the log by
+# packaging/accept71.py, in the job accept. Nothing is uploaded to PyPI.
+
+on:
+  push:
+    branches: [main, 'stage71*', 'release71-probe-*']
+    tags: ['v*']
+  workflow_dispatch:
+
+env:
+  GHC_BINDIST: ghc-9.6.7-x86_64-alpine3_12-linux-static-int_native.tar.xz
+  GHC_BINDIST_SHA256: "7c411cf5285f32c977bf1ed66e2cf7b54f59af2056ed1d125b93c62a724844be"
+  ALPINE_IMAGE: alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+
+permissions:
+  contents: read
+
+jobs:
+  # The three steps of the export of build-evaluator of evaluator.yml, one
+  # right after the other.
+  export:
+    runs-on: ubuntu-24.04
+    env:
+      ISABELLE_VERSION: Isabelle2025-2
+      ISABELLE_SHA256: a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c
+    outputs:
+      export_check: ${{ steps.export_check.outcome }}
+      exported_sha256: ${{ steps.exported_sha256.outputs.exported_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Cache the Isabelle distribution
+        id: cache-isabelle
+        uses: actions/cache@v6
+        with:
+          path: ~/isabelle/${{ env.ISABELLE_VERSION }}
+          key: ${{ env.ISABELLE_VERSION }}-linux-x86_64-${{ env.ISABELLE_SHA256 }}
+
+      - name: Download Isabelle
+        if: steps.cache-isabelle.outputs.cache-hit != 'true'
+        run: |
+          archive="${ISABELLE_VERSION}_linux.tar.gz"
+          for base in "https://isabelle.in.tum.de/website-${ISABELLE_VERSION}/dist" https://isabelle.in.tum.de/dist https://www.cl.cam.ac.uk/research/hvg/Isabelle/dist; do
+            rm -f "/tmp/$archive"
+            if curl -fL --connect-timeout 30 --retry 5 --retry-all-errors --retry-delay 10 -o "/tmp/$archive" "$base/$archive" \
+                && echo "$ISABELLE_SHA256  /tmp/$archive" | sha256sum -c -; then
+              break
+            fi
+          done
+          echo "$ISABELLE_SHA256  /tmp/$archive" | sha256sum -c -
+          mkdir -p ~/isabelle
+          tar -xzf "/tmp/$archive" -C ~/isabelle
+          rm "/tmp/$archive"
+
+      - name: Switch off the PDF document for this build
+        run: |
+          sed -i -E 's/options \[document = pdf, document_output = "output"\]/options [document = false]/' formal/core/ROOT
+          grep -q 'options \[document = false\]' formal/core/ROOT
+
+      - name: Remove the exported code before the export
+        run: |
+          rm -f evaluator/generated/*.hs
+          left=$(find evaluator/generated -name '*.hs')
+          if [ -n "$left" ]; then
+            echo "$left"
+            echo "error: evaluator/generated still holds .hs files"
+            exit 1
+          fi
+      - name: Build TRIEL_Core and export the evaluator
+        run: ~/isabelle/${ISABELLE_VERSION}/bin/isabelle build -e -v -D formal/core
+      - name: The committed code is the exported code
+        run: |
+          git diff --exit-code -- evaluator/generated
+          status=$(git status --porcelain --untracked-files=all --ignored -- evaluator/generated)
+          if [ -n "$status" ]; then
+            echo "$status"
+            echo "error: evaluator/generated holds files that are not committed"
+            exit 1
+          fi
+
+      # The outcome of the export check: success when every step above
+      # succeeded, the three of the export included.
+      - name: Outcome of the export check
+        id: export_check
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: test "$JOB_STATUS" = success
+
+      - name: The sha256 of the exported code
+        id: exported_sha256
+        run: |
+          sum=$(sha256sum evaluator/generated/TRIEL.hs)
+          echo "${sum%% *}  evaluator/generated/TRIEL.hs"
+          echo "exported_sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
+
+  # The evaluator in the pinned Alpine image. The first line of the script of
+  # each step is its own and holds no expression: the job accept reads the raw
+  # log of this job, whose steps are known only by that line.
+  evaluator-alpine:
+    needs: export
+    runs-on: ubuntu-24.04
+    outputs:
+      bindist: ${{ steps.bindist.outcome }}
+      export_sha_match: ${{ steps.export_sha_match.outcome }}
+      build: ${{ steps.build.outcome }}
+      static: ${{ steps.static.outcome }}
+      no_gmp: ${{ steps.no_gmp.outcome }}
+      no_glibc: ${{ steps.no_glibc.outcome }}
+      link_map: ${{ steps.link_map.outcome }}
+      licences: ${{ steps.licences.outcome }}
+      ghc_version: ${{ steps.ghc.outputs.ghc_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Download the GHC bindist
+        id: bindist
+        run: |
+          mkdir -p alpine-in
+          curl -fsSL --connect-timeout 30 --retry 5 --retry-all-errors --retry-delay 10 \
+            -o "alpine-in/$GHC_BINDIST" "https://downloads.haskell.org/~ghc/9.6.7/$GHC_BINDIST"
+          sum=$(sha256sum "alpine-in/$GHC_BINDIST")
+          echo "BINDIST_SHA256 ${sum%% *} $GHC_BINDIST"
+          printf 'GHC_BINDIST=%s\nGHC_BINDIST_SHA256=%s\nALPINE_IMAGE=%s\n' "$GHC_BINDIST" "$GHC_BINDIST_SHA256" "$ALPINE_IMAGE" > alpine-in/pins
+          test "${sum%% *}" = "$GHC_BINDIST_SHA256"
+
+      - name: The exported code is the code of the job export
+        id: export_sha_match
+        env:
+          EXPORTED_SHA256: ${{ needs.export.outputs.exported_sha256 }}
+        run: |
+          test -n "$EXPORTED_SHA256"
+          echo "$EXPORTED_SHA256  evaluator/generated/TRIEL.hs" | sha256sum -c -
+
+      - name: Build the evaluator in Alpine
+        id: build
+        env:
+          GHC_LINK_FLAGS: "-static -optl-static -optl-pthread"
+        run: |
+          docker run --rm -v "$PWD:/w" -e GHC_LINK_FLAGS "$ALPINE_IMAGE" sh /w/packaging/build_in_alpine.sh
+
+      - name: Link map of the evaluator
+        id: link_trace
+        if: ${{ !cancelled() }}
+        run: |
+          sed 's/^/LINKED /' alpine-out/trace.txt
+
+      - name: The evaluator is static
+        id: static
+        if: ${{ !cancelled() }}
+        run: |
+          python3 packaging/check_evaluator.py static evaluator/triel-eval
+
+      - name: The evaluator holds no GMP
+        id: no_gmp
+        if: ${{ !cancelled() }}
+        run: |
+          python3 packaging/check_evaluator.py no-gmp evaluator/triel-eval
+
+      - name: The evaluator holds no glibc
+        id: no_glibc
+        if: ${{ !cancelled() }}
+        run: |
+          python3 packaging/check_evaluator.py no-glibc evaluator/triel-eval
+
+      - name: The link map is the expected one
+        id: link_map
+        if: ${{ !cancelled() }}
+        run: |
+          python3 packaging/check_evaluator.py link-map alpine-out/trace.txt
+
+      - name: Owners and versions of the Alpine packages
+        id: owners
+        if: ${{ !cancelled() }}
+        run: |
+          python3 packaging/check_evaluator.py owners alpine-out/owners.txt alpine-out/apk.txt
+
+      - name: Licence texts of the components
+        id: licences
+        if: ${{ !cancelled() }}
+        run: |
+          python3 packaging/check_evaluator.py licences packaging/licence_sources.json alpine-out
+
+      - name: The GHC of the evaluator
+        id: ghc
+        if: ${{ !cancelled() }}
+        run: |
+          cat alpine-out/rts-info.txt
+          v=$(sed -n 's/.*("GHC version", *"\([^"]*\)").*/\1/p' alpine-out/rts-info.txt)
+          echo "ghc_version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: The sha256 of the evaluator
+        id: evaluator_sha256
+        if: ${{ !cancelled() }}
+        run: |
+          sum=$(sha256sum evaluator/triel-eval)
+          echo "EVALUATOR_SHA256 ${sum%% *}"
+
+      - name: Upload the evaluator and the licence texts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: evaluator-alpine
+          path: |
+            evaluator/triel-eval
+            alpine-out/pins
+            alpine-out/bindist.txt
+            alpine-out/apk.txt
+            alpine-out/licenses/
+          if-no-files-found: error
+          retention-days: 7
+
+  wheel-linux:
+    needs: evaluator-alpine
+    runs-on: ubuntu-24.04
+    outputs:
+      build_wheel: ${{ steps.build_wheel.outcome }}
+      wheel_name: ${{ steps.build_wheel.outputs.wheel_name }}
+      wheel_sha256: ${{ steps.build_wheel.outputs.wheel_sha256 }}
+      wheel_built: ${{ steps.upload_wheel.outcome == 'success' }}
+      install: ${{ steps.install.outputs.code }}
+      provenance_verify: ${{ steps.provenance_verify.outputs.code }}
+      tamper_changed: ${{ steps.tamper.outputs.tamper_changed }}
+      tamper_removed: ${{ steps.tamper.outputs.tamper_removed }}
+      tamper_added: ${{ steps.tamper.outputs.tamper_added }}
+      block: ${{ steps.block_allow.outputs.block }}
+      allow: ${{ steps.block_allow.outputs.allow }}
+      json_last_block: ${{ steps.block_allow.outputs.json_last_block }}
+      block_posix_locale: ${{ steps.posix.outputs.block_posix_locale }}
+      verdicts: ${{ steps.conformance.outputs.verdicts }}
+      monitor: ${{ steps.conformance.outputs.monitor }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Download the evaluator and the licence texts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: evaluator-alpine
+          path: ${{ runner.temp }}/evaluator-alpine
+
+      - name: Build the wheel
+        id: build_wheel
+        run: |
+          python3 packaging/build_wheel.py --from "$RUNNER_TEMP/evaluator-alpine" --out wheels > "$RUNNER_TEMP/built.txt"
+          cat "$RUNNER_TEMP/built.txt"
+          read -r path sum < "$RUNNER_TEMP/built.txt"
+          echo "wheel_name=$(basename "$path")" >> "$GITHUB_OUTPUT"
+          echo "wheel_sha256=$sum" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the wheel
+        id: upload_wheel
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wheels
+          path: wheels/*.whl
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Install the wheel in a new virtual environment
+        id: install
+        run: |
+          python3.12 --version
+          python3.12 -m venv "$RUNNER_TEMP/v"
+          rc=0
+          "$RUNNER_TEMP/v/bin/pip" install wheels/*.whl || rc=$?
+          echo "code=$rc" >> "$GITHUB_OUTPUT"
+          exit $rc
+
+      - name: triel provenance --verify
+        id: provenance_verify
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          "$RUNNER_TEMP/v/bin/triel" provenance --verify || rc=$?
+          echo "code=$rc" >> "$GITHUB_OUTPUT"
+          exit $rc
+
+      - name: triel provenance --verify finds changed, removed and added files
+        id: tamper
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          python3 packaging/test_package.py tamper --venv "$RUNNER_TEMP/v" | tee -a "$GITHUB_OUTPUT"
+
+      - name: "triel check --last: BLOCK and ALLOW"
+        id: block_allow
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          python3 packaging/test_package.py block-allow --venv "$RUNNER_TEMP/v" | tee -a "$GITHUB_OUTPUT"
+
+      - name: triel check under the POSIX locale
+        id: posix
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          python3 packaging/test_package.py block --venv "$RUNNER_TEMP/v" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Conformance suite with the installed triel
+        id: conformance
+        if: ${{ !cancelled() }}
+        run: |
+          rc=0
+          for level in verdicts monitor; do
+            python3 examples/core/conformance/run.py --level "$level" --impl "$RUNNER_TEMP/v/bin/triel check {spec} {trace}" > "$RUNNER_TEMP/$level.txt" || rc=1
+            grep -v '^PASS' "$RUNNER_TEMP/$level.txt" || true
+            echo "$level=$(tail -n 1 "$RUNNER_TEMP/$level.txt")" >> "$GITHUB_OUTPUT"
+          done
+          exit $rc
+
+  wheel-linux-py310:
+    needs: wheel-linux
+    if: ${{ !cancelled() && needs.wheel-linux.outputs.wheel_built == 'true' }}
+    runs-on: ubuntu-24.04
+    container: python:3.10-slim-bullseye
+    outputs:
+      install: ${{ steps.install.outputs.code }}
+      provenance_verify: ${{ steps.provenance_verify.outputs.code }}
+      block: ${{ steps.block_allow.outputs.block }}
+      allow: ${{ steps.block_allow.outputs.allow }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Download the wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wheels
+          path: wheels
+
+      - name: Install the wheel in a new virtual environment
+        id: install
+        shell: bash
+        run: |
+          python3 --version
+          python3 -m venv /tmp/v
+          rc=0
+          /tmp/v/bin/pip install wheels/*.whl || rc=$?
+          echo "code=$rc" >> "$GITHUB_OUTPUT"
+          exit $rc
+
+      - name: triel provenance --verify
+        id: provenance_verify
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          rc=0
+          /tmp/v/bin/triel provenance --verify || rc=$?
+          echo "code=$rc" >> "$GITHUB_OUTPUT"
+          exit $rc
+
+      - name: "triel check --last: BLOCK and ALLOW"
+        id: block_allow
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 packaging/test_package.py block-allow --venv /tmp/v | tee -a "$GITHUB_OUTPUT"
+
+  summary:
+    needs: [export, evaluator-alpine, wheel-linux, wheel-linux-py310]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Post the summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 packaging/summary.py --post
+
+  # The checks that need the wheel and the log of the job evaluator-alpine, run
+  # in CI from the committed copy of accept71.py (task71.md).
+  accept:
+    needs: [export, evaluator-alpine, wheel-linux, wheel-linux-py310, summary]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Download the wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wheels
+          path: wheels
+      - name: Acceptance in CI
+        id: accept
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIEL_PART: 71a
+        run: |
+          sha256sum packaging/accept71.py
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name == "evaluator-alpine") | .id')
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > evaluator.log
+          gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" > comments.json
+          rc=0
+          python3 -I packaging/accept71.py check-set wheels --repo . --sha "$GITHUB_SHA" --run-log evaluator.log --run-id "$GITHUB_RUN_ID" --part "$TRIEL_PART" || rc=1
+          python3 -I packaging/accept71.py check-summary comments.json --sha "$GITHUB_SHA" --repo . --run-id "$GITHUB_RUN_ID" --wheels wheels --part "$TRIEL_PART" || rc=1
+          exit $rc

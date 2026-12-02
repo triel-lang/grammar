@@ -1,0 +1,6 @@
+Components of triel_lang/evaluator/triel-eval:
+- TRIEL evaluator and parser: Apache-2.0: LICENSE-APACHE, NOTICE
+- GHC runtime system and libraries rts, ghc-prim, ghc-bignum, base: BSD-3-Clause: licenses/ghc-LICENSE.txt, licenses/ghc-base-LICENSE.txt, licenses/ghc-prim-LICENSE.txt, licenses/ghc-bignum-LICENSE.txt
+- libffi 3.4.6, bundled with GHC as libCffi: MIT: licenses/libffi-LICENSE.txt
+- musl libc 1.2.5: MIT: licenses/musl-COPYRIGHT.txt
+- GCC runtime library libgcc, libgcc_eh, crtbeginT.o, crtend.o: GPL-3.0-or-later WITH GCC-exception-3.1: licenses/gcc-COPYING3.txt, licenses/gcc-COPYING.RUNTIME.txt

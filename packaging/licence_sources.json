@@ -1,0 +1,42 @@
+{
+  "sources": {
+    "https://downloads.haskell.org/~ghc/9.6.7/ghc-9.6.7-src.tar.xz": "d053bf6ce1d588a75cfe8c9316269486e9d8fb89dcdf6fd92836fa2e3df61305",
+    "https://musl.libc.org/releases/musl-1.2.5.tar.gz": "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4",
+    "https://github.com/libffi/libffi/releases/download/v3.4.6/libffi-3.4.6.tar.gz": "b0dea9df23c863a7a50e825440f3ebffabd65df1497108e5d437747843895a4e",
+    "https://ftp.gnu.org/gnu/gcc/gcc-13.2.0/gcc-13.2.0.tar.xz": "e275e76442a6067341a27f04c5c6b83d8613144004c0413528863dc6b5c743da"
+  },
+  "texts": {
+    "licenses/ghc-LICENSE.txt": {
+      "member": "ghc-9.6.7/LICENSE",
+      "sha256": "e06c13b8a117652621781c15d622bd4c62c568307954f7136955b4b656d14ec1"
+    },
+    "licenses/ghc-base-LICENSE.txt": {
+      "member": "ghc-9.6.7/libraries/base/LICENSE",
+      "sha256": "768c070bd0b7d820d169ee8153d5487acfc262cbbc10dfce18d05c0bb2d2800d"
+    },
+    "licenses/ghc-prim-LICENSE.txt": {
+      "member": "ghc-9.6.7/libraries/ghc-prim/LICENSE",
+      "sha256": "e17dc2656f2bdc4b5715a6a35fa4cdfa403b0e95a8d63e97366818e067fe6f6e"
+    },
+    "licenses/ghc-bignum-LICENSE.txt": {
+      "member": "ghc-9.6.7/libraries/ghc-bignum/LICENSE",
+      "sha256": "e06de4065c35a04115f989bd4922ae9446a68c6cbd7f21a8c9703ad259e374ac"
+    },
+    "licenses/libffi-LICENSE.txt": {
+      "member": "libffi-3.4.6/LICENSE",
+      "sha256": "67894089811f93fca47a76f85e017da6f8582d4ba0905963c6e0f1ad6df7a195"
+    },
+    "licenses/musl-COPYRIGHT.txt": {
+      "member": "musl-1.2.5/COPYRIGHT",
+      "sha256": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af"
+    },
+    "licenses/gcc-COPYING3.txt": {
+      "member": "gcc-13.2.0/COPYING3",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    },
+    "licenses/gcc-COPYING.RUNTIME.txt": {
+      "member": "gcc-13.2.0/COPYING.RUNTIME",
+      "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+    }
+  }
+}

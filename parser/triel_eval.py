@@ -201,13 +201,21 @@ def scenario_input(scn):
     return spec[1], ["trace"] + entries
 
 
+def installed() -> bool:
+    """True when these programs run from the installed package (triel_lang),
+    whose PROVENANCE.json stands where a clone has its root files; a clone of
+    the repository has no such file."""
+    return (REPO / "PROVENANCE.json").is_file()
+
+
 def find_spec(path) -> Path:
     """The specification of (spec PATH): PATH is relative to the root of the
-    repository, whatever the current directory."""
+    repository, whatever the current directory; in the installed package,
+    which has no repository, relative to the current directory."""
     if not isinstance(path, Str):
         raise ScenarioError("expected (spec \"PATH\")")
     p = Path(path)
-    q = p if p.is_absolute() else REPO / p
+    q = p if p.is_absolute() else (Path.cwd() if installed() else REPO) / p
     if q.is_file():
         return q
     raise ScenarioError(f"specification not found: {path}")

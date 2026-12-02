@@ -53,7 +53,7 @@ from lark import UnexpectedInput
 sys.path.insert(0, str(Path(__file__).parent))
 from triel_eval import (ScenarioError, Sym, default_evaluator, find_spec,  # noqa: E402
                         read_sexp, scenario_input)
-from triel_to_core import Str, header, sexp, translate  # noqa: E402
+from triel_to_core import Str, actions_command, header, sexp, translate  # noqa: E402
 
 EVALUATED, ERROR, REJECTED, BLOCKED, TRACE_REJECTED, NO_DECISION, VIOLATION = \
     0, 1, 2, 3, 4, 5, 6
@@ -636,7 +636,12 @@ def main(argv=None) -> int:
     cp.add_argument("--last", action="store_true",
                     help="add the decisions of the monitors on the last entry")
     cp.add_argument("--evaluator", default=None, help="the evaluator binary")
+    ac = sub.add_parser("actions", help="the actions of the prohibitions and their monitors, "
+                                        "as triel_to_core.py --actions prints them")
+    ac.add_argument("spec", metavar="SPEC.triel")
     args = ap.parse_args(argv)
+    if args.command == "actions":
+        return actions_command(argparse.Namespace(classify=False, actions=True, paths=[args.spec]))
     code, lines = check(args.spec, args.trace, args.evaluator, args.last)
     if code == ERROR:
         return code

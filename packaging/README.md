@@ -1,0 +1,70 @@
+# The package triel
+
+`pip install triel` on Linux x86_64 installs:
+
+- the command `triel`:
+  - `triel check SPEC TRACE [--json] [--last] [--evaluator PATH]`, exactly as `python3 parser/triel.py check` ([`evaluator/README.md`](../evaluator/README.md#triel-check));
+  - `triel actions SPEC`, exactly as `python3 parser/triel_to_core.py --actions SPEC`;
+  - `triel provenance [--verify]`, the record of the build (below);
+- the library of a host, `triel_host` ([`parser/triel_host.py`](../parser/triel_host.py)): `import triel_lang` puts the folder of the programs of `parser/` on `sys.path`, so that `import triel_host` follows;
+- the evaluator: one static binary, compiled in CI from the code exported from `formal/core`.
+
+The distribution is `triel`, the import package `triel_lang`; Python 3.10 or later, and `lark==1.3.1`. Version 0.1.0. The wheel is built by [`.github/workflows/release.yml`](../.github/workflows/release.yml) and is tagged `py3-none-manylinux_2_17_x86_64`: the binary does not depend on the version of Python or of the C library of the machine. Nothing is uploaded to PyPI yet. On another platform, build the evaluator from a clone ([`evaluator/README.md`](../evaluator/README.md)) and set `TRIEL_EVALUATOR` or pass `--evaluator`.
+
+A trace names its specification by a path; in the installed package, which has no repository, a relative path is read against the current directory (in a clone, against the root of the repository).
+
+## The layout of the package
+
+```
+triel_lang/__init__.py           the launcher: packaging/triel_lang/__init__.py
+triel_lang/parser/               triel.py, triel_eval.py, triel_to_core.py, triel_host.py, triel.lark
+triel_lang/evaluator/triel-eval  the evaluator
+triel_lang/LICENSE-APACHE, NOTICE, THIRD_PARTY_NOTICES
+triel_lang/licenses/             the licence texts of the components of the evaluator
+triel_lang/PROVENANCE.json       the record of the build
+```
+
+The files of `parser/` are byte for byte those of the commit named in `PROVENANCE.json`. `PROVENANCE.json` holds the commit, the sha256 of `evaluator/generated/TRIEL.hs` and `evaluator/Main.hs` at that commit, the path and the sha256 of the binary, the GHC bindist and its sha256, the Alpine image, the versions of the Alpine packages `musl-dev`, `gcc` and `binutils` it was built with, the URL of the CI run, and the sha256 of every other file under `triel_lang/`.
+
+## What runs is what was proved: the chain
+
+1. The theorems of `formal/core` are checked by Isabelle (trusted: Isabelle/HOL).
+2. `evaluator/generated/TRIEL.hs` is exported from the theories (trusted: the code generator of Isabelle).
+3. The job `export` of `release.yml` repeats, in the run that builds the wheel, the three steps of `evaluator.yml` that export the code and check that the committed code is the exported code, one right after the other.
+4. GHC 9.6.7, from the bindist `ghc-9.6.7-x86_64-alpine3_12-linux-static-int_native.tar.xz` pinned by its sha256, compiles `TRIEL.hs` with `Main.hs` into one static binary, in the image `alpine:3.20` pinned by its digest ([`build_in_alpine.sh`](build_in_alpine.sh)). Its bignum backend is native, so the binary contains no GMP; it is linked against musl, so it contains no glibc, and it loads nothing at run time: no program interpreter, no shared library. Trusted: GHC, its runtime and its base libraries, libffi 3.4.6 as bundled with GHC, musl, the GCC runtime library, and the binutils and gcc of the Alpine packages of the day, whose versions the record names. `Main.hs` is tested, not proved.
+5. The log of the job `evaluator-alpine` shows: the line of docker that it pulled the pinned image; the sha256 of the bindist (`BINDIST_SHA256`); the link trace of `ld --trace`, every object and archive that went into the binary (`LINKED`); the owners of the libraries of musl and gcc (`OWNER`) and the versions of the packages (`APK`); the sha256 of each licence text (`LICENSE_SHA256`); the GHC version measured in the binary (`+RTS --info`); the sha256 of the binary (`EVALUATOR_SHA256`). Each of these lines is printed by its own step of the host, from a file that `build_in_alpine.sh` wrote; [`check_evaluator.py`](check_evaluator.py) checks that the binary is static, holds no mark of GMP or glibc, and that its link trace is the expected one: the 21 expected names, each in the folder of its component.
+6. [`build_wheel.py`](build_wheel.py) writes every file of the repository it ships from `git show HEAD:PATH`, refuses a working tree whose shipped files differ from HEAD, and takes the binary and the licence texts from the artifact of `evaluator-alpine`. The jobs `wheel-linux` (Python 3.12) and `wheel-linux-py310` (Python 3.10) install the wheel in a new virtual environment and check it ([`test_package.py`](test_package.py)): `triel provenance --verify`; that `--verify` finds a changed, a removed and an added file; `triel check --last` gives `BLOCK` (exit 3) and `ALLOW` (exit 0), also as JSON and under the POSIX locale; and the conformance suite of `examples/core/conformance` on both levels, with the installed `triel`.
+7. The job `summary` posts the values on the commit as a comment ([`summary.py`](summary.py)); the job `accept` runs `packaging/accept71.py check-set` (the wheel against the commit and against the log of `evaluator-alpine`) and `check-summary` in the same run.
+8. The user installs the wheel. Trusted: GitHub Actions, PyPI, pip. Until an artifact attestation of the public repository binds a wheel to its run, the URL of the run in `PROVENANCE.json` is a claim of the wheel.
+
+Not given: a reproducible build (the same commit gave the same binary in two runs, but nothing guarantees it); a proof of `Main.hs`, of the translator, of `triel_host`, or of what a host records. The pin of the bindist rests on the file `SHA256SUMS` of one host, whose signature is not checked.
+
+## triel provenance
+
+`triel provenance` prints `PROVENANCE.json` and the binary that `triel check` will run: the shipped one, or the one named by `TRIEL_EVALUATOR`; `triel check --evaluator PATH` runs another binary too. `triel provenance --verify` checks the installed files against the record and exits 1, naming each, on a changed file, a removed file, or a file under `triel_lang/` that the record does not list. The bytecode that Python writes (`__pycache__/*.pyc`) is not checked. The check is of the integrity of the installation, not a proof of how CI built the files: whoever can change the files can change the record too.
+
+## Licences
+
+The evaluator contains code of other projects; `THIRD_PARTY_NOTICES` names each component, its licence, and the files of its licence texts:
+
+- TRIEL (Apache-2.0);
+- the GHC runtime system and the libraries rts, ghc-prim, ghc-bignum and base (BSD-3-Clause);
+- libffi 3.4.6, bundled with GHC as libCffi (MIT);
+- musl 1.2.5 (MIT);
+- the GCC runtime library libgcc, libgcc_eh, crtbeginT.o and crtend.o (GPL-3.0-or-later WITH GCC-exception-3.1).
+
+The licence texts are fetched at build time from the pinned upstream archives of [`licence_sources.json`](licence_sources.json), each archive and each text checked by its sha256, and written into the wheel; they are never committed, since they name other people and `artifact/check_anonymous.sh` must not find them in the repository. The texts of GCC are those of the release 13.2.0; Alpine builds a snapshot of 13.2.1. The notices are a reading of the texts, not legal advice: they are checked before the first upload.
+
+## Build and check
+
+In CI, `release.yml` runs on every push to `main` and to the branches that it names, on tags `v*`, and by hand. Locally, a wheel can be built before CI with an evaluator built on the machine; its version is `0.1.0+local`, its record has no bindist, image, packages or run, it has no licence texts, and it is never a release:
+
+```bash
+python3 packaging/build_wheel.py --local --evaluator evaluator/triel-eval --out /tmp/wheels
+python3 -m venv /tmp/v && /tmp/v/bin/pip install /tmp/wheels/triel-0.1.0+local-py3-none-manylinux_2_17_x86_64.whl
+python3 packaging/test_package.py tamper --venv /tmp/v
+python3 packaging/test_package.py block-allow --venv /tmp/v
+python3 packaging/test_package.py block --venv /tmp/v
+```
+
+`packaging/accept71.py` is the acceptance script of the stage that introduced the package, committed unchanged; CI runs it in the job `accept`.

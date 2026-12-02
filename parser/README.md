@@ -25,8 +25,10 @@ A reference parser for TRIEL v2.5, built from the published grammar
 - `test_corpus.py`: the check of the corpus against the translator.
 - `triel.py`: the command `triel check`, which runs the translator and the
   evaluator on a specification and a trace, a scenario or the same scenario in
-  JSON, and prints the report as text or JSON (`evaluator/README.md`).
-- `test_triel_check.py`: the tests of `triel check`.
+  JSON, and prints the report as text or JSON (`evaluator/README.md`); and
+  `triel actions`, the output of `triel_to_core.py --actions`.
+- `test_triel_check.py`: the tests of `triel check` and `triel actions`, and
+  of the reading of a relative spec path in the installed package.
 - `triel_host.py`: the trace that a host, the system that runs an agent, builds
   from its own records for `triel check --last` before an action of the agent,
   and `judge`, which reads the answer of `triel check --last --json` (the exit
@@ -110,7 +112,10 @@ and 1 for a file that cannot be read or does not parse.
 
 `triel_eval.py` runs a scenario through the evaluator built from
 [`evaluator/`](../evaluator/README.md). The path in `(spec PATH)` is relative
-to the root of the repository. Strings are read with the escapes of
+to the root of the repository. In the installed package (`pip install triel`,
+[`packaging/README.md`](../packaging/README.md)), which has no repository, it is
+relative to the current directory: `find_spec` reads it so when `installed()` is
+true, that is, when `PROVENANCE.json` stands at the root above `parser/`. Strings are read with the escapes of
 `evaluator/Main.hs` (`\n`, `\t`, and `\c` for any other character c). The
 driver does not check the order of the times: the evaluator rejects a trace
 whose times decrease (`TIME ORDER REJECTED`). Exit codes: 0 accepted or
@@ -125,7 +130,13 @@ action blocked (with `--last`, the last one), then 6 without `--last` a violatio
 on record, or 5 with `--last` no decision on the last action, and 0 otherwise.
 See [`evaluator/README.md`](../evaluator/README.md#triel-check).
 
+`triel.py actions SPEC.triel` prints the actions of the prohibitions of the
+specification and their monitors: byte for byte the standard output, the
+standard error and the exit code of `triel_to_core.py --actions SPEC.triel`.
+Installed, the command is `triel actions SPEC.triel`.
+
 ```bash
+python3 parser/triel.py actions examples/core/merchant_mandate.triel
 python3 parser/triel.py check examples/core/merchant_mandate.triel examples/core/scenarios/mandate_price_over_limit.scn --last
 python3 -m pytest parser/test_triel_check.py
 ```

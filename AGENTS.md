@@ -7,6 +7,7 @@ This repository holds TRIEL: the grammar of the language, the semantics of its c
 - `formal/core/`: the theories of the core (session `TRIEL_Core`) and `formal/core/CORE.md`.
 - `formal/checks/`: the session `TRIEL_Core_Checks`, which checks the named theorems of `TRIEL_Core` for oracles.
 - `evaluator/`: the evaluator, `evaluator/generated/TRIEL.hs` exported from `formal/core/` and `evaluator/Main.hs`.
+- `packaging/`: the package `triel` for `pip install`: the wheel with the evaluator built as a static binary in Alpine Linux, built and checked by the CI workflow `release.yml` (`packaging/README.md`).
 - `parser/`: the reference parser, the translator to the core, the scenario driver, `triel check` and their tests (`parser/README.md`).
 - `examples/`: example specifications; `examples/core/` holds those inside the core, with scenarios, expected reports and the conformance suite.
 - `hosts/`: adapters that call `triel check` from the system that runs an agent; `hosts/claude-code/` holds the hooks for Claude Code (`hosts/claude-code/README.md`).

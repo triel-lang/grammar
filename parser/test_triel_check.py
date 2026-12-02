@@ -775,3 +775,49 @@ def test_readme_json_trace(tmp_path, capsys):
     trace.write_text(text, encoding="utf-8")
     code, out, _ = check(capsys, MANDATE, trace)
     assert out.splitlines() == expected(scn) and code == 3
+
+
+# --- The installed package and triel actions ------------------------------------
+
+FIND = ("import sys; sys.path.insert(0, sys.argv[1]); import triel_eval; "
+        "from triel_to_core import Str; print(triel_eval.installed(), triel_eval.find_spec(Str(sys.argv[2])))")
+
+
+def test_installed_reads_a_relative_spec_against_the_current_directory(tmp_path):
+    """In a copy of parser/ with PROVENANCE.json beside it (the layout of the installed
+    package triel_lang), a relative spec path is read against the current directory;
+    without the file, against the root of the repository above parser/."""
+    root = tmp_path / "root"
+    (root / "parser").mkdir(parents=True)
+    for f in ("triel_eval.py", "triel_to_core.py", "triel.py", "triel_host.py", "triel.lark"):
+        (root / "parser" / f).write_bytes((REPO / "parser" / f).read_bytes())
+    cwd = tmp_path / "cwd"
+    for d in (root, cwd):
+        (d / "sub").mkdir(parents=True)
+        (d / "sub" / "a.triel").write_text(f"-- {d.name}\n", encoding="utf-8")
+
+    def find():
+        r = subprocess.run([sys.executable, "-I", "-c", FIND, str(root / "parser"), "sub/a.triel"],
+                           capture_output=True, text=True, encoding="utf-8", cwd=cwd)
+        assert r.returncode == 0, r.stderr
+        return r.stdout.split()
+
+    assert find() == ["False", str(root / "sub" / "a.triel")]
+    (root / "PROVENANCE.json").write_text("{}", encoding="utf-8")
+    assert find() == ["True", str(cwd / "sub" / "a.triel")]
+    (cwd / "sub" / "a.triel").unlink()
+    r = subprocess.run([sys.executable, "-I", "-c", FIND, str(root / "parser"), "sub/a.triel"],
+                       capture_output=True, text=True, encoding="utf-8", cwd=cwd)
+    assert r.returncode != 0 and "specification not found: sub/a.triel" in r.stderr
+
+
+@pytest.mark.parametrize("spec", sorted(str(p.relative_to(REPO)) for p in (REPO / "examples/core").glob("*.triel"))
+                         + ["examples/core/no_such_file.triel"])
+def test_actions_is_the_actions_of_the_translator(spec):
+    """triel actions SPEC gives byte for byte the standard output, the standard error and
+    the exit code of triel_to_core.py --actions SPEC."""
+    a = subprocess.run([sys.executable, TRIEL, "actions", spec], capture_output=True, cwd=REPO)
+    b = subprocess.run([sys.executable, str(REPO / "parser" / "triel_to_core.py"), "--actions", spec],
+                       capture_output=True, cwd=REPO)
+    assert (a.returncode, a.stdout, a.stderr) == (b.returncode, b.stdout, b.stderr)
+    assert a.returncode == (1 if "no_such_file" in spec else a.returncode)
