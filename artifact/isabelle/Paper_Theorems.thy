@@ -2,6 +2,7 @@
     Purpose:    The theorems of formal/core cited in the paper, and further ones that
                 the artifact documents, by their full names; and the definitions that
                 the formal sections of the paper restate.
+    SPDX-License-Identifier: Apache-2.0
 
 Every name below is looked up by thm. A name that is not a theorem or definition of
 TRIEL_Core is an error, and so the build of the session TRIEL_Paper fails. The check at the end fails the

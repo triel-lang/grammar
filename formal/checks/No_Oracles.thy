@@ -2,6 +2,7 @@
     Purpose:    No named theorem of the theories of formal/core/ROOT depends on an
                 oracle, except the equations of the Quickcheck generators
                 (full_exhaustive, narrowing) that Isabelle/HOL generates for a datatype.
+    SPDX-License-Identifier: Apache-2.0
 
 The theory imports every theory of formal/core/ROOT. The ML block below takes the
 theories of TRIEL_Core among the ancestors of this theory (no list of names), and in each
