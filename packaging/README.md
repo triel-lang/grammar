@@ -1,6 +1,6 @@
 # The package triel
 
-`pip install triel` on Linux x86_64 installs:
+The wheel of the package `triel`, installed with pip on Linux x86_64 (`pip install` with the path of the wheel file), installs:
 
 - the command `triel`:
   - `triel check SPEC TRACE [--json] [--last] [--evaluator PATH]`, exactly as `python3 parser/triel.py check` ([`evaluator/README.md`](../evaluator/README.md#triel-check));
@@ -9,7 +9,7 @@
 - the library of a host, `triel_host` ([`parser/triel_host.py`](../parser/triel_host.py)): `import triel_lang` puts the folder of the programs of `parser/` on `sys.path`, so that `import triel_host` follows;
 - the evaluator: one static binary, compiled in CI from the code exported from `formal/core`.
 
-The distribution is `triel`, the import package `triel_lang`; Python 3.10 or later, and `lark==1.3.1`. Version 0.1.0. The wheel is built by [`.github/workflows/release.yml`](../.github/workflows/release.yml) and is tagged `py3-none-manylinux_2_17_x86_64`: the binary does not depend on the version of Python or of the C library of the machine. Nothing is uploaded to PyPI yet. On another platform, build the evaluator from a clone ([`evaluator/README.md`](../evaluator/README.md)) and set `TRIEL_EVALUATOR` or pass `--evaluator`.
+The distribution is `triel`, the import package `triel_lang`; Python 3.10 or later, and `lark==1.3.1`. Version 0.1.0. The wheel is built by [`.github/workflows/release.yml`](../.github/workflows/release.yml) and is tagged `py3-none-manylinux_2_17_x86_64`: the binary does not depend on the version of Python or of the C library of the machine. Nothing is uploaded to PyPI, and the name `triel` there does not belong to this project: install a wheel built by `release.yml`, never `pip install triel`. On another platform, build the evaluator from a clone ([`evaluator/README.md`](../evaluator/README.md)) and set `TRIEL_EVALUATOR` or pass `--evaluator`.
 
 A trace names its specification by a path; in the installed package, which has no repository, a relative path is read against the current directory (in a clone, against the root of the repository).
 
@@ -35,7 +35,7 @@ The files of `parser/` are byte for byte those of the commit named in `PROVENANC
 5. The log of the job `evaluator-alpine` shows: the line of docker that it pulled the pinned image; the sha256 of the bindist (`BINDIST_SHA256`); the link trace of `ld --trace`, every object and archive that went into the binary (`LINKED`); the owners of the libraries of musl and gcc (`OWNER`) and the versions of the packages (`APK`); the sha256 of each licence text (`LICENSE_SHA256`); the GHC version measured in the binary (`+RTS --info`); the sha256 of the binary (`EVALUATOR_SHA256`). Each of these lines is printed by its own step of the host, from a file that `build_in_alpine.sh` wrote; [`check_evaluator.py`](check_evaluator.py) checks that the binary is static, holds no mark of GMP or glibc, and that its link trace is the expected one: the 21 expected names, each in the folder of its component.
 6. [`build_wheel.py`](build_wheel.py) writes every file of the repository it ships from `git show HEAD:PATH`, refuses a working tree whose shipped files differ from HEAD, and takes the binary and the licence texts from the artifact of `evaluator-alpine`. The jobs `wheel-linux` (Python 3.12) and `wheel-linux-py310` (Python 3.10) install the wheel in a new virtual environment and check it ([`test_package.py`](test_package.py)): `triel provenance --verify`; that `--verify` finds a changed, a removed and an added file; `triel check --last` gives `BLOCK` (exit 3) and `ALLOW` (exit 0), also as JSON and under the POSIX locale; and the conformance suite of `examples/core/conformance` on both levels, with the installed `triel`.
 7. The job `summary` posts the values on the commit as a comment ([`summary.py`](summary.py)); the job `accept` runs `packaging/accept71.py check-set` (the wheel against the commit and against the log of `evaluator-alpine`) and `check-summary` in the same run.
-8. The user installs the wheel. Trusted: GitHub Actions, PyPI, pip. Until an artifact attestation of the public repository binds a wheel to its run, the URL of the run in `PROVENANCE.json` is a claim of the wheel.
+8. The user installs the wheel. Trusted: GitHub Actions and pip. Until an artifact attestation of the public repository binds a wheel to its run, the URL of the run in `PROVENANCE.json` is a claim of the wheel.
 
 Not given: a reproducible build (the same commit gave the same binary in two runs, but nothing guarantees it); a proof of `Main.hs`, of the translator, of `triel_host`, or of what a host records. The pin of the bindist rests on the file `SHA256SUMS` of one host, whose signature is not checked.
 

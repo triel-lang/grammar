@@ -112,7 +112,7 @@ and 1 for a file that cannot be read or does not parse.
 
 `triel_eval.py` runs a scenario through the evaluator built from
 [`evaluator/`](../evaluator/README.md). The path in `(spec PATH)` is relative
-to the root of the repository. In the installed package (`pip install triel`,
+to the root of the repository. In the installed package (the wheel of
 [`packaging/README.md`](../packaging/README.md)), which has no repository, it is
 relative to the current directory: `find_spec` reads it so when `installed()` is
 true, that is, when `PROVENANCE.json` stands at the root above `parser/`. Strings are read with the escapes of
