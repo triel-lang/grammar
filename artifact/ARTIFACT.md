@@ -19,9 +19,11 @@ behind the paper. It contains:
   the command `parser/triel.py` (`triel check`), which runs the translator and
   the evaluator on a trace and prints the report as text or JSON.
 - `examples/`: 34 TRIEL specifications and 127 scenarios (implementation traces
-  with hand-written expected reports).
-- `artifact/`: the Docker image (`Dockerfile`), the script that runs every check
-  (`run.sh`), and the Isabelle session `TRIEL_Paper`
+  with expected reports written by hand, except four that are the evaluator's
+  output, checked against a derivation by hand).
+- `artifact/`: the Docker image (`Dockerfile`), the script that runs the checks
+  of three CI workflows, with the exceptions listed below (`run.sh`), and the
+  Isabelle session `TRIEL_Paper`
   (`isabelle/Paper_Theorems.thy`), which lists by name 107 theorems, every theorem cited
   in the paper and more, the 21 definitions that the
   formal sections of the paper restate and the 5 functions of the evaluator that
@@ -45,6 +47,12 @@ trace of a host (`parser/test_host.py`) and of the adapter for Claude Code
 (`tools/test_ci61.sh`) and the check of the workflow files
 (`tools/check_workflows.py`). It then builds `TRIEL_Paper` and prints a
 summary whose numbers are all computed by the run.
+
+The artifact does not build the bridge from the core to MFOTL in
+`formal/mfotl` (the workflow `mfotl.yml` builds it, with sessions of the
+Archive of Formal Proofs), nor the theories in `formal/evidence` and
+`formal/status`; the anonymous archive (section "Anonymous archive") leaves
+all three folders out.
 
 ## Requirements
 
@@ -170,15 +178,17 @@ scenarios have been added (32 examples, 97 scenarios, 405 translator and
 driver tests); their runs are not in the table. In the runs #64 to #66 of drafts of this version, `run.sh` failed in
 the step pytest: the test that every name in backquotes in `CORE.md` is defined
 in the theories failed on the name of a file, since corrected; they are not in
-the table. Stage 43 added the theory `TRIEL_Signals.thy` (continuous signals between
-samples, section 11 of `formal/core/CORE.md`), 14 theories and 984 proved
-statements after the changes of its independent review; the runs #169 (the tree
+the table. In November 2026 the theory `TRIEL_Signals.thy` was added
+(continuous signals between samples, section 11 of `formal/core/CORE.md`), 14
+theories and 984 proved statements after the changes of its independent
+review; the runs #169 (the tree
 before the review, with 960 statements) and #176 (after it) of the job `artifact`
 are in the table. Since then the example `purpose_limitation_gate` with four
 scenarios has been added (33 examples, 101 scenarios, 413 translator and driver
-tests); its runs are not in the table. Stage 42 added the command `triel check`
-(`parser/triel.py`) with the 512 tests of `parser/test_triel_check.py`, which
-the step pytest runs with those of the translator (925 translator and driver
+tests); its runs are not in the table. In the same month the command
+`triel check` (`parser/triel.py`) was added with the 512 tests of
+`parser/test_triel_check.py`, which the step pytest runs with those of the
+translator (925 translator and driver
 tests); its runs are not in the table. Since then the translator rejects `==`
 and `!=` between values of different types and two invariants with one name,
 and the evaluator and the drivers read and write UTF-8 whatever the locale (483
@@ -187,7 +197,10 @@ tests of `parser/test_triel_to_core.py` and 514 of `parser/test_triel_check.py`,
 example `treasury_mandate` with 26 scenarios has been added (34 examples, 127
 scenarios, 536 tests of `parser/test_triel_to_core.py` and 618 of
 `parser/test_triel_check.py`, 1154 translator and driver tests); its runs are
-not in the table. The time on
+not in the table. In December 2026 the package `triel` (`packaging/`) was
+added, and with it 21 tests in `parser/test_triel_check.py` (536 tests of
+`parser/test_triel_to_core.py` and 639 of `parser/test_triel_check.py`, 1175
+translator and driver tests); their runs are not in the table. The time on
 a shared runner varies from run to run, and so does its CPU.
 
 ## Running
@@ -222,7 +235,7 @@ paper theorems found, without oracles        107 of 107
 named facts of TRIEL_Core without oracles    4160 (excluded: 55 Quickcheck generator facts with Pure.skip_proof)
 scenarios matching .expected                 127 of 127
 examples accepted by the core                32 of 34
-translator and driver tests (pytest)         1154 passed in ...
+translator and driver tests (pytest)         1175 passed in ...
 examples parsed with one derivation          34 of 34
 ambiguity regression checks passed           243
 document excerpts conforming to the grammar  15
@@ -307,9 +320,13 @@ docker run --rm -e RESULTS_DIR=/results -v "$PWD/bench-results:/results" \
   `bench-results` of the run.
 
 Results of the job `bench` in the ten runs #66 to #75 of the workflow
-(2026-10-27), on GitHub-hosted runners with 4 cores and 15.6 GiB: an AMD EPYC
+(2026-10-27), with the sources of that date, on GitHub-hosted runners with 4
+cores and 15.6 GiB: an AMD EPYC
 7763 in #66 and #71 to #75, an AMD EPYC 9V74 in #67 and #70, an AMD EPYC 9V45
-in #68 and #69; GHC 9.6.7, Python 3.12.3, lark 1.3.1. The runs #68 to #75
+in #68 and #69; GHC 9.6.7, Python 3.12.3, lark 1.3.1. The evaluator has since
+been exported again (with the `MONITOR` lines, 2026-10-30) and its `Main.hs`
+has changed, and so have `parser/triel_eval.py` and `parser/triel_to_core.py`;
+`bench.sh` has not been rerun on them. The runs #68 to #75
 printed the same `traces.sha256`; #66 and #67 ran the same `bench_trace.py`
 with the same seed, before `bench.sh` printed the hashes. For each point the
 table gives the median of its 5 runs as a range over the ten CI runs, the
@@ -342,7 +359,7 @@ What these measurements show, and nothing beyond them:
   than 689 times the largest median at 10^3. For `core_sequence`, from 10^2 to
   10^3 entries the median grew 403 to 675 times within each CI run, and 10^4
   entries did not finish within 120 s. So no trace of 10^5 or 10^6 entries was
-  run, and there is no time for them. The evaluator is not changed here.
+  run, and there is no time for them.
 - The peak memory of the evaluator stayed below 18 MiB up to 10^3 entries.
   `runs.csv` also records the memory a run had reached when it timed out.
 - The translation took 2.0 to 4.8 s per run at every length measured, 10^2 to
@@ -416,12 +433,14 @@ The results rest on the following, which are not proved here:
   of the 34 examples, and the 127 scenarios. The same holds for
   `parser/triel_eval.py`, which converts a scenario into the input of the
   evaluator, for `parser/triel.py`, which reads a trace as a scenario or in
-  JSON and converts the report to JSON, checked by the 618 tests of
+  JSON and converts the report to JSON, checked by the 639 tests of
   `parser/test_triel_check.py`, and for the grammar `parser/triel.lark` with the parser library
   lark 1.3.1.
 - **The expected outputs** (`examples/core/classification.expected` and the
-  `.expected` files of the scenarios) are written by hand. A scenario passes
-  when the evaluator agrees with them.
+  `.expected` files of the scenarios) are written by hand, except those of the
+  four scenarios `purpose_*`: these are the reports printed by the evaluator,
+  which agreed with a derivation by hand (`examples/core/README.md`). A
+  scenario passes when the evaluator agrees with them.
 - **The counting in the summary**: `artifact/count_statements.py` counts the
   statement commands syntactically. The number of theories is read from the
   build log of Isabelle.
@@ -460,8 +479,11 @@ from the Ubuntu 24.04 archive at build time and are not pinned.
 `artifact/anonymize.sh [-w WORDS_FILE] [OUTPUT.tar.gz]` writes a source archive
 of the current commit (or of the commit `REF`, e.g. `REF=v2.5.1`) for
 double-blind review. It leaves out `.git`, the contributor license agreement
-with its workflow, the script itself, `artifact/check_anonymous.sh`, and the
-theories that the artifact does not build, with their workflow. The
+with its workflow, the script itself, `artifact/check_anonymous.sh`, the
+theories that the artifact does not build (`formal/mfotl`, `formal/evidence`,
+`formal/status`) with their workflows, and the workflow `release.yml` and
+`packaging/accept71.py`, which name the branches, the runs and the repository
+of CI. The
 name of the author is found without a list of words: the script reads it from
 the places where the repository states it (`formal/core/document/root.tex`,
 `NOTICE`, `LICENSE.md`, the headers of both EBNF files and the Contact section
@@ -472,16 +494,21 @@ account of the maintainer and the surname of the author, and every word listed
 in the optional `WORDS_FILE`, which is kept outside the repository. Text that
 points to the history of the project is rewritten as well: the commit hashes of
 the tags v2.5.1 and v2.5 and of the commit archived are removed (`LICENSE.md`
-of v2.5.1 cites the hash of v2.5), and where `formal/core/CORE.md` names a
-review or a revision by the number of its stage of the development, the text
+of v2.5.1 cites the hash of v2.5), and where a file names a review or a
+revision by the number of its stage of the development, the text
 becomes "an independent review" or "an earlier revision". The name of the
 language is kept. The script fails, and writes nothing, if any of these words,
 a hash of a commit of the repository, an e-mail address or a stage is left in a
-file or a file name, if a replacement is joined to letters (`ANONYMOUS` or
+file (the words also in a file name), if a replacement is joined to letters
+(`ANONYMOUS` or
 `ANONYMIZED` followed by a letter of any alphabet, or such a letter followed by
 `ANONYM`: a word was replaced inside a longer word, such as the name of someone
 else), if a name of another person that it keeps is joined directly to a
-replacement, or if `root.tex` or `NOTICE` names no author.
+replacement, or if `root.tex` or `NOTICE` names no author. `README.md`,
+`AGENTS.md` and other texts that the archive keeps still name the parts that
+it leaves out, and so does `tools/test_ci61.sh`, which reads `mfotl.yml` and
+`evidence.yml`: it is not meant to run on the archive, and it is not a step of
+`run.sh`.
 
 The archive is reproducible: the same commit gives the same bytes, whoever
 writes it, with GNU tar and GNU gzip. The files are listed sorted by name, with

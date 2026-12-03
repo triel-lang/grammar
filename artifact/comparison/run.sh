@@ -120,7 +120,7 @@ for p in guard_and guard_or guard_if; do
   cmd cedar authorize -p "$p.cedar" -s s_opt.cedarschema --entities entities.json --request-json req_empty.json -v -f plain
 done
 
-# --- TRIEL: three further traces of the running example ------------------------
+# --- TRIEL: four further traces of the running example -------------------------
 
 cd "$ROOT"
 EVAL=${TRIEL_EVAL:-}

@@ -2,7 +2,8 @@
 #
 # Build from the repository root:
 #   docker build -f artifact/Dockerfile -t triel-artifact .
-# Run everything that CI checks:
+# Run the checks of isabelle.yml, evaluator.yml and parse-examples.yml, with
+# the exceptions listed in artifact/ARTIFACT.md:
 #   docker run --rm triel-artifact
 #
 # Both base images are pinned by digest.
