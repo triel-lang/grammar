@@ -47,7 +47,7 @@ A reference parser for TRIEL v2.5, built from the published grammar
 
 - A faithful translation of the EBNF into a runnable grammar, used to check
   that files under `examples/` actually conform to the grammar they're meant
-  to demonstrate (audit finding A-01).
+  to demonstrate.
 - A diagnostic tool: `--check-ambiguity` reports when the grammar admits more
   than one parse tree for a given input. Every example and every probe input
   of `test_ambiguity.py` has exactly one; `TECHNICAL_REPORT.md` §2.12 states
@@ -67,23 +67,25 @@ A reference parser for TRIEL v2.5, built from the published grammar
   well-formedness of a `TERMS` block) are checked by `triel_to_core.py`.
   Nothing here produces or checks a zero-knowledge proof.
 - **Not a validator of well-formedness beyond syntax.** A file can parse
-  successfully and still, for example, read a `WITHOUT REVEALING`-marked
-  field directly in an invariant (see audit finding B-08) — the grammar as
+  successfully and still, for example, read a hidden `ZK<T>` field (one
+  without `WITHOUT REVEALING ALL`) directly in an invariant — the grammar as
   published does not forbid this, and neither does this parser. The
-  translator `triel_to_core.py` rejects it.
+  translator `triel_to_core.py` rejects it (`ZK flow rule`).
 
 ## Usage
 
 ```bash
 pip install lark==1.3.1 pytest
-python3 parser/triel_parser.py examples/*.triel examples/eudi/*.triel
+python3 parser/triel_parser.py --check-ambiguity examples/*.triel examples/eudi/*.triel examples/semantics/*.triel examples/core/*.triel
 python3 parser/triel_parser.py --check-ambiguity examples/hello_triel.triel
 python3 parser/test_ambiguity.py
 python3 parser/test_documents.py
 ```
 
-Exit code is non-zero if any file fails to parse. This is what
-`.github/workflows/parse-examples.yml` runs on every push and pull request.
+Exit code is non-zero if any file fails to parse. The second, fourth and
+fifth commands are those of `.github/workflows/parse-examples.yml`, which runs
+on every push to `main` and every pull request to `main`; the third checks one
+file for ambiguity.
 
 ## Translation to the formal core and the evaluator
 
@@ -119,15 +121,27 @@ true, that is, when `PROVENANCE.json` stands at the root above `parser/`. String
 `evaluator/Main.hs` (`\n`, `\t`, and `\c` for any other character c). The
 driver does not check the order of the times: the evaluator rejects a trace
 whose times decrease (`TIME ORDER REJECTED`). Exit codes: 0 accepted or
-evaluated, 2 rejected, 1 parse or input error.
+evaluated, 2 rejected, 1 parse or input error; 2 also for a usage error (a
+missing argument, an unknown option), with a usage message on standard error
+and no `REJECTED:` line.
 
-`triel.py check SPEC.triel TRACE [--json] [--last]` does the same for a trace
-of `SPEC.triel`, given as a scenario or in JSON, and prints the report as text
-(the output of `triel_eval.py`) or as JSON; `--last` adds the decisions of the
-monitors on the last entry. Exit codes, in the order they are checked: 2 the
-specification is rejected, 1 any other error, 4 the trace is rejected, 3 an
+`triel.py check SPEC.triel TRACE [--json] [--last] [--evaluator PATH]` does
+the same for a trace of `SPEC.triel`, given as a scenario or in JSON, and
+prints the report as text (the output of `triel_eval.py`) or as JSON; `--last`
+adds the decisions of the monitors on the last entry; `--evaluator PATH` names
+the evaluator binary, which is otherwise taken from the environment variable
+`TRIEL_EVALUATOR`, else `evaluator/triel-eval` (`triel-eval.exe` on
+Windows). Exit codes, in the order they
+are checked: 1 an error in the input (a file that cannot be read, a trace that
+is not well formed or names another specification, a specification that does
+not parse), 2 the specification is rejected, 1 any other error (the evaluator
+cannot be run or fails, or its report is not recognised), 4 the trace is
+rejected, 3 an
 action blocked (with `--last`, the last one), then 6 without `--last` a violation
 on record, or 5 with `--last` no decision on the last action, and 0 otherwise.
+A usage error of the command (a missing argument, an unknown option) comes
+before all of these and exits 2, with a usage message on standard error and no
+`REJECTED:` line.
 See [`evaluator/README.md`](../evaluator/README.md#triel-check).
 
 `triel.py actions SPEC.triel` prints the actions of the prohibitions of the

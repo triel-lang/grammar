@@ -54,7 +54,7 @@ MUSL = "musl libc 1.2.5"
 GCC = "GCC runtime library libgcc, libgcc_eh, crtbeginT.o, crtend.o"
 TRIEL = "TRIEL evaluator and parser"
 # The normalised names of the link trace of the evaluator, and the component of
-# each (the link trace measured on the branch probe71-alpine of grammar-ci).
+# each (the link trace measured in CI, in the pinned Alpine image).
 EXPECTED = {"libHSrts-1.0.2.a": GHC, "libHSghc-prim-0.10.0.a": GHC, "libHSghc-bignum-1.3.a": GHC,
             "libHSbase-4.18.3.0.a": GHC, "libCffi.a": LIBFFI,
             "libc.a": MUSL, "libm.a": MUSL, "libpthread.a": MUSL, "librt.a": MUSL, "libdl.a": MUSL,

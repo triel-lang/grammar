@@ -9,8 +9,7 @@ Usage:
 
 Exit code is 0 iff every given file parses successfully. This is meant to be
 run in CI against examples/*.triel so a grammar change or a new example that
-doesn't actually conform can never be merged silently again (see audit
-finding A-01).
+doesn't actually conform can never be merged silently again.
 """
 import sys
 import argparse

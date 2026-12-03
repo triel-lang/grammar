@@ -10,8 +10,8 @@ its input (README.md, "Approvals by hash"). Standard library only.
       write exactly: a float that is not finite, an integer outside the range
       -(2**53 - 1) to 2**53 - 1 of I-JSON (RFC 7493, section 2.2), which RFC 8785
       writes only by rounding it to the nearest double, so that two integers
-      could share a digest (refused here, a departure from RFC 8785 on the safe
-      side: such a call is held, never approved), a string or a key with a lone
+      could share a digest (refused here, a departure from RFC 8785:
+      such a call is held, never approved), a string or a key with a lone
       surrogate, a key that is not a string, a value that is not JSON (anything
       but dict, list, str, int, float, bool and None), or a value nested too deep.
   options(x)

@@ -8,7 +8,7 @@ Build with GHC (checked with 9.6.7; only `base` is needed):
 ghc -O1 -ievaluator/generated -outputdir evaluator/build -o evaluator/triel-eval evaluator/Main.hs
 ```
 
-Run a scenario through the translator and the evaluator:
+The Python programs of `parser/` need the library lark (`pip install lark==1.3.1`). Run a scenario through the translator and the evaluator:
 
 ```bash
 python3 parser/triel_eval.py examples/core/scenarios/deadline_cure_ok.scn
@@ -20,7 +20,7 @@ The input format is described at the top of `Main.hs`, the scenario and report f
 
 ## triel check
 
-`triel check` is one command for a developer: given a specification and a recorded trace, it prints the verdicts of the norms and the decisions of the fail-closed monitor of each prohibition.
+`triel check` is one command for a developer: given a specification and a recorded trace, it prints the verdicts of the norms and the decisions of the fail-closed monitor of each top-level prohibition.
 
 ```bash
 python3 parser/triel.py check SPEC.triel TRACE [--json] [--last] [--evaluator PATH]
@@ -82,7 +82,7 @@ LAST ENTRY J : NO DECISION | (MONITOR I (BLOCK | ALLOW))+
 
 with the decision, at the last entry J, of the monitor of every top-level prohibition `TERM I` whose action it is. The decisions are the ones the evaluator prints in the `MONITOR` lines: they are computed by the exported function `run`, through `monitor_decisions` of `formal/core/TRIEL_Breach.thy`, which reads the condition of the prohibition in the blocked state of entry J − 1 with `blocks`, the function exported as `check_action`. A decision is `BLOCK` exactly when `enforce` replaces the action by a tick (`monitor_decisions_enforce`), and it does not change when entries are appended later, unless the longer trace is rejected for its time order or its types (`run_final`). `Main.hs` only selects the decisions at entry J and prints them. Since the decision reads the state of entry J − 1, and the freshness of a factor with `MAX_AGE` is counted at the time of that entry, entry J − 1 must give the data at the time of the action: if the last entry recorded is earlier, add a `tick` entry with the same time as the action before it, which the example above can do without because nothing changed between its last two entries and none of the factors in its data has a `MAX_AGE`.
 
-`NO DECISION` means that no monitor decided on the last entry: it is not the action of the subject of a top-level prohibition, or it is the activation entry, or the report has no `MONITOR` line (a rejected trace, or no top-level prohibition). It is not a permission, and its exit code is 5, not 0.
+`NO DECISION` means that no monitor decided on the last entry: it is not the action of the subject of a top-level prohibition, or it is the activation entry, or the report has no `MONITOR` line (no top-level prohibition, or a rejected trace). It is not a permission: its exit code is 5, or 4 when the trace is rejected (the `LAST` line then also reads `NO DECISION`).
 
 ### Exit codes
 
@@ -90,13 +90,16 @@ The exit code is read from the words of the lines of the report, through their J
 
 | Order | Code | When |
 |---|---|---|
-| 1 | 2 | The translator rejects the specification: the report ends with the line `REJECTED: ...`. |
-| 2 | 1 | Any other error: a file that cannot be read, a trace that is not well formed or names another specification, a specification that does not parse, an evaluator that cannot be run or fails, a report that is not recognised (a line that is not one of the lines of `examples/core/README.md`, Output), or with `--last` no `LAST` line of one of its forms at the end (an evaluator built before the option ignores it). The message is on standard error, and nothing is printed on standard output. |
-| 3 | 4 | The evaluator rejects the trace, with or without `--last`: a line that begins with `TIME ORDER REJECTED`, `ACTIVATION REJECTED`, `BLOCK REJECTED` or `TYPES ILL-TYPED`. Nothing is decided on a rejected trace. |
-| 4 | 3 | A monitor blocks an action: a `MONITOR` line has `BLOCK`; with `--last`, the `LAST` line has `BLOCK`. |
-| 5 | 6 | Without `--last` only: the report records a violation and no monitor blocks: a `TERM` line whose verdict, the word after its colon, is `BREACHED` or `ELSE BREACHED` (also when a continuation follows, `CURE FULFILLED` or `ESCALATED S FULFILLED`: a breach cured or handled in time stays a breach on record), a composite line with `STATUS VIOLATED`, or an invariant `F`. The words `VIOLATED YES` and `VIOLATED NO` of a composite line, before `STATUS`, are not a violation. |
-| 5 | 5 | With `--last` only: `LAST ENTRY J : NO DECISION`, the monitor made no decision on the last action. |
-| 6 | 0 | Without `--last`: none of the above, so the report is computed, no monitor blocks and no violation is recorded. With `--last`: the `LAST` line has `ALLOW` and no `BLOCK`. |
+| 1 | 1 | An error in the input: a file that cannot be read, a trace that is not well formed or names another specification, a specification that does not parse. The message is on standard error, and nothing is printed on standard output. |
+| 2 | 2 | The translator rejects the specification: the report ends with the line `REJECTED: ...`. |
+| 3 | 1 | Any other error: an evaluator that cannot be run or fails, a report that is not recognised (a line that is not one of the lines of `examples/core/README.md`, Output), or with `--last` no `LAST` line of one of its forms at the end (an evaluator built before the option ignores it). The message is on standard error, and nothing is printed on standard output. |
+| 4 | 4 | The evaluator rejects the trace, with or without `--last`: a line that begins with `TIME ORDER REJECTED`, `ACTIVATION REJECTED`, `BLOCK REJECTED` or `TYPES ILL-TYPED`. Nothing is decided on a rejected trace. |
+| 5 | 3 | A monitor blocks an action: a `MONITOR` line has `BLOCK`; with `--last`, the `LAST` line has `BLOCK`. |
+| 6 | 6 | Without `--last` only: the report records a violation and no monitor blocks: a `TERM` line whose verdict, the word after its colon, is `BREACHED` or `ELSE BREACHED` (also when a continuation follows, `CURE FULFILLED` or `ESCALATED S FULFILLED`: a breach cured or handled in time stays a breach on record), a composite line with `STATUS VIOLATED`, or an invariant `F`. The words `VIOLATED YES` and `VIOLATED NO` of a composite line, before `STATUS`, are not a violation. |
+| 6 | 5 | With `--last` only: `LAST ENTRY J : NO DECISION`, the monitor made no decision on the last action. |
+| 7 | 0 | Without `--last`: none of the above, so the report is computed, no monitor blocks and no violation is recorded. With `--last`: the `LAST` line has `ALLOW` and no `BLOCK`. |
+
+A usage error of the command (a missing argument, an unknown option, an option without its value) comes before all of these: its code is 2, as for a rejected specification, but standard error has a usage message, and there is no `REJECTED:` line.
 
 With `--last` the code answers only the question about the last action: 0 means that the last action is `ALLOW`, and a violation earlier in the trace does not change the code. Without `--last`, 0 means that the report is computed, no monitor blocked anything, and no violation is on record.
 
@@ -134,7 +137,7 @@ The library `parser/triel_host.py` and the adapter below are not covered by the 
 
 ### The trace in JSON
 
-A trace in JSON is a scenario of [`examples/core/README.md`](../examples/core/README.md#scenarios), written one to one: the same entries, times as ISO-8601 strings in UTC, and the same events, actions and values. Nothing else may appear: an unknown key, a key given twice or a missing key is an error. A file whose first character other than white space is `{` is read as JSON, any other as a `.scn` file. The JSON is converted to the scenario and checked by the same code, so both forms give the same evaluator input and the same report.
+A trace in JSON is a scenario of [`examples/core/README.md`](../examples/core/README.md#scenarios), written one to one: the same entries, times as ISO-8601 strings in UTC, and the same events, actions and values. Nothing else may appear: an unknown key, a key given twice or a missing key is an error. A file whose first character other than white space is `{` is read as JSON, any other as a `.scn` file. The JSON is converted to the scenario and checked by the same code, so both forms give the same evaluator input and the same report. This JSON, and the JSON of the report, is for now an internal format without a version number; a JSON Schema with a version of the format is planned ([`PLANNED.md`](../PLANNED.md)).
 
 | `.scn` | JSON |
 |---|---|
@@ -152,7 +155,7 @@ A trace in JSON is a scenario of [`examples/core/README.md`](../examples/core/RE
 | `(time "TIME")` | `{"time": "TIME"}` |
 | `(record (FIELD VALUE) ...)` | `{"record": {"FIELD": VALUE, ...}}` |
 
-`PATH` is relative to the root of the repository, as in a `.scn` file. A name (`NAME`, `FACTOR`, `SUBJECT`, `FIELD`, `X`, the polarity) is one word, without white space, parentheses, `"` or `;`; a `.scn` file also accepts a name in quotes, such as `(act "agent x" ...)`, which has no form in JSON; the order of the keys of `data` and `record` is the order of the fields. The scenario `mandate_price_over_limit.scn` in JSON:
+`PATH` is read as in a `.scn` file: in a clone, relative to the root of the repository; with the package installed, relative to the current directory (section "Installed with pip"). A name (`NAME`, `FACTOR`, `SUBJECT`, `FIELD`, `X`, the polarity) is one word, without white space, parentheses, `"` or `;`; a `.scn` file also accepts a name in quotes, such as `(act "agent x" ...)`, which has no form in JSON; the order of the keys of `data` and `record` is the order of the fields. The scenario `mandate_price_over_limit.scn` in JSON:
 
 ```json
 {"scenario": "mandate_price_over_limit",

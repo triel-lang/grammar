@@ -25,9 +25,12 @@ The evaluator binary is taken from --evaluator, else from the environment
 variable TRIEL_EVALUATOR, else evaluator/triel-eval (triel-eval.exe on Windows).
 
 Exit codes, read from the words of the report lines, checked in this order:
+  1  an error in the input: a file that cannot be read, a trace that is not
+     well formed or names another specification, a specification that does
+     not parse;
   2  the translator rejects the specification (the line REJECTED: ...);
-  1  any other error, including a report that is missing or not recognised,
-     or with --last no LAST line;
+  1  any other error: the evaluator cannot be run or fails, a report that is
+     missing or not recognised, or with --last no LAST line;
   4  the evaluator rejects the trace (TIME ORDER REJECTED, ACTIVATION
      REJECTED, BLOCK REJECTED or TYPES ILL-TYPED);
   3  a monitor blocks an action: BLOCK in a MONITOR line; with --last, BLOCK
@@ -38,7 +41,9 @@ Exit codes, read from the words of the report lines, checked in this order:
      action;
   0  without --last: none of these; with --last: the LAST line has ALLOW.
 With --last the code answers only the question about the last action: a
-violation earlier in the trace does not change it.
+violation earlier in the trace does not change it. A usage error of the
+command (a missing argument, an unknown option) comes before all of these and
+exits 2, with a usage message on standard error and no REJECTED: line.
 """
 import argparse
 import json
