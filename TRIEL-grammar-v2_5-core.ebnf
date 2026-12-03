@@ -54,7 +54,7 @@ hash_literal       ::= string_literal
                        (* MUST match the pattern "sha256:" followed by 64
                           lowercase hex digits — the content hash of the
                           imported specification at the referenced path.
-                          See SEMANTIC RULES below (C-18). *)
+                          See SEMANTIC RULES below. *)
 
 anchor_mode_val    ::= "NETWORK"
                      | "LOCAL"
@@ -110,7 +110,7 @@ matched_term        ::= matched_condition
 
 term_ref            ::= "REF" identifier
 
-(* NOTE ON named_term_decl AND term_ref (D-26): identifier ":=" term_stmt
+(* NOTE ON named_term_decl AND term_ref: identifier ":=" term_stmt
    names a term, and REF identifier refers back to it from any
    matched_term position. Which named_term_decl a given REF points to
    is a semantic-analysis binding, not something the grammar's
@@ -146,7 +146,7 @@ matched_condition    ::= "IF" expr "THEN" matched_term
    unmatched. This is the only place a "dangling" IF can occur, and it
    can only ever occur once per chain.
 
-   NOTE (D-34): the last ELIF branch of the second alternative was an
+   NOTE: the last ELIF branch of the second alternative was an
    unmatched_term, so a chain with no ELSE whose last branch is closed,
    "IF a THEN x ELIF b THEN y", did not parse, although it is an
    IF/ELIF chain with no ELSE as described above. That branch is now a
@@ -176,7 +176,7 @@ obligation_stmt    ::= identifier "MUST" action_expr
 permission_stmt    ::= identifier "MAY" action_expr
                        ["WHEN" expr]
 
-(* NOTE ON WITHIN (D-19): permission_stmt previously carried its own
+(* NOTE ON WITHIN: permission_stmt previously carried its own
    optional WITHIN clause, alongside timeout_expr's WITHIN wrapping any
    base_term (§4) — including a permission_stmt. "alice MAY act WITHIN
    5 DAYS" had two distinct parses under the pre-fix grammar: the
@@ -193,7 +193,7 @@ trigger_stmt       ::= "ON" event_expr "DO" matched_term
 
 unmatched_trigger  ::= "ON" event_expr "DO" unmatched_term
 
-(* NOTE ON DO (D-20): trigger_stmt's body was term_stmt — the loosest
+(* NOTE ON DO: trigger_stmt's body was term_stmt — the loosest
    production in the term grammar, including THEN/AND/OR — while
    trigger_stmt itself sits at base_term, the tightest level. That
    asymmetry made "ON e DO a THEN b" ambiguous: DO's greedy body could
@@ -220,11 +220,11 @@ breach_action      ::= "PENALTY" expr ["CAP" literal]
                      | "CURE_BY" deadline_expr
                      | "ESCALATE_TO" identifier
 
-(* NOTE ON PENALTY (C-16): expr still evaluates to a bare number — there
+(* NOTE ON PENALTY: expr still evaluates to a bare number — there
    is no dedicated monetary type in v2.5, and currency-typed values are
    future work; numbers themselves are exact (§11, NOTE ON NUMBERS). Two
    things ARE fixed here: (1) CAP literal sets a hard upper bound on the
-   computed amount, closing the "no upper bound" half of C-16; (2) a
+   computed amount, closing the "no upper bound" half of the problem; (2) a
    semantic-analysis rule (see SEMANTIC RULES below) requires CURRENCY
    to be declared (§2) whenever any breach_action in the specification
    is a PENALTY, and requires the computed amount to be non-negative.
@@ -234,7 +234,7 @@ contract_ref_stmt  ::= "EXECUTE" identifier
                        ["HASH" hash_literal]
                        ["WITH" "{" binding {"," binding} "}"]
 
-(* NOTE ON IMPORT/EXECUTE/REPLACES PINNING (C-18): none of these three
+(* NOTE ON IMPORT/EXECUTE/REPLACES PINNING: none of these three
    references — an IMPORT of another spec's content, an EXECUTE call
    into one, or a REPLACES chain to a prior version — had a way to
    pin exactly what they point at; a path or version number alone can
@@ -266,7 +266,7 @@ stale_action       ::= "BLOCK"
                      | "USE_LAST"
                      | "ESCALATE_TO" identifier
 
-(* NOTE ON ORACLE TRUST (C-15): a factor's MAX_AGE says how old data is
+(* NOTE ON ORACLE TRUST: a factor's MAX_AGE says how old data is
    allowed to get before it counts as stale, but v2.4 as first
    published had no grammar for what happens AT that point — this
    closes that gap.
@@ -342,7 +342,7 @@ signed_literal     ::= signed_numeric_literal
                      | duration_literal
 
 (* signed_literal exists for the same reason signed_numeric_literal
-   does (D-24, see the note under §11): a zk_constraint's comparisons
+   does (see the note under §11): a zk_constraint's comparisons
    are bare literal positions, not expr positions, so they need their
    own signed numeric alternative rather than sharing literal (§11),
    which stays unsigned to avoid reopening the expr-context ambiguity
@@ -352,7 +352,7 @@ signed_literal     ::= signed_numeric_literal
 
 salt_ref           ::= identifier
 
-(* NOTE ON HASH SALTING (B-10): a HASH(self) constraint over a
+(* NOTE ON HASH SALTING: a HASH(self) constraint over a
    low-entropy field (age, category, a small enumerated range) is
    brute-forceable by hashing every candidate value and comparing —
    there is no way to add a salt after the fact, so the grammar
@@ -360,7 +360,7 @@ salt_ref           ::= identifier
    is unique per specification instance and never reused across
    instances; a compiler MUST reject a HASH constraint whose salt_ref
    points to a METADATA factor with a fixed, specification-wide
-   literal default, since that is not a salt, just a constant. *)
+   literal default, since that is a constant, not a salt. *)
 
 zk_visibility      ::= "self" | "ALL"
 
@@ -372,7 +372,7 @@ zk_visibility      ::= "self" | "ALL"
    grammar makes that opt-out visible in the source rather than implicit.
    See TECHNICAL_REPORT.md §2.7 for the enforcement rule this supports. *)
 
-(* NOTE ON BOUND_TO (B-11): a ZK proof with no binding to who presented
+(* NOTE ON BOUND_TO: a ZK proof with no binding to who presented
    it or when can be replayed verbatim by anyone who observes it once.
    ["BOUND_TO" "(" identifier "," identifier ")"] takes two references:
    the first MUST be a subject_decl carrying a DID (§3); the second
@@ -390,17 +390,18 @@ zk_visibility      ::= "self" | "ALL"
 cross_modal_block  ::= "CROSS_MODAL"
                        "{" cross_modal_decl {"," cross_modal_decl} [","] "}"
 
-(* NOTE ON D-31: the comma-delimited blocks above (SUBJECTS, FACTORS,
+(* NOTE ON TRAILING SEPARATORS: the comma-delimited blocks above
+   (SUBJECTS, FACTORS,
    MODALITIES, CROSS_MODAL) and the semicolon-delimited ones (TERMS,
    INVARIANTS) now each accept one optional trailing separator before
    their closing brace — adding a member no longer requires touching
-   the line above it just to move a delimiter. What this note does NOT
+   the line above it only to move a delimiter. What this note does NOT
    claim to fix: the two delimiter families (comma vs. semicolon)
    remain genuinely different across block kinds, exactly as the
    audit's finding described. Unifying them would mean changing which
    character every existing TRIEL specification uses in two of its six
    blocks — a breaking change to every file that currently uses this
-   grammar, not just to this repository's examples — and is left
+   grammar, not only to this repository's examples — and is left
    as an open question for a future major version rather than forced
    through here. *)
 
@@ -426,7 +427,7 @@ invariant_decl     ::= identifier [":" invariant_type] ":" temporal_expr
 
 invariant_type     ::= "SAFETY" | "LIVENESS" | "FAIRNESS"
 
-(* NOTE ON invariant_type (D-30): this label is optional and, at the
+(* NOTE ON invariant_type: this label is optional and, at the
    grammar level, purely declarative — nothing here checks that a
    formula tagged SAFETY doesn't actually express a liveness property
    (e.g. EVENTUALLY(p), a textbook liveness shape) or vice versa.
@@ -482,14 +483,14 @@ ltl_op_expr        ::= ltl_or "->" ltl_implication
    formulas accepted are the same as with "(" ltl_expr ")" in
    ltl_atom, and each has one derivation. *)
 
-(* NOTE ON LTL PRECEDENCE AND ASSOCIATIVITY (D-22, D-23): two defects
-   in one restructuring. First (D-22), -> and U were left-associative
+(* NOTE ON LTL PRECEDENCE AND ASSOCIATIVITY: two defects
+   in one restructuring. First, -> and U were left-associative
    under repetition ({"->" ltl_until}, similarly for U); both are
    conventionally right-associative, so "a -> b -> c" and "a U b U c"
    parsed as (a->b)->c and (a U b) U c instead of the intended
    a->(b->c) and a U (b U c). Both now recurse on the right (["op"
    ltl_x] wrapping the same-level production) instead of repeating on
-   the left. Second (D-23), U/R/W bound looser than || (ltl_until
+   the left. Second, U/R/W bound looser than || (ltl_until
    wrapped ltl_or), so "a || b U c" parsed as (a||b) U c against the
    usual convention that until binds tighter than disjunction — a ||
    (b U c). U/R/W now sit between || and &&, binding tighter than
@@ -506,8 +507,8 @@ ctl_inner          ::= ctl_expr | state_expr
 ctl_op             ::= "AX" | "AF" | "AG" | "AU" | "AR"
                      | "EX" | "EF" | "EG" | "EU" | "ER"
 
-(* NOTE ON CTL (D-21, D-32, F-6): D-21 identified a real defect and
-   fixed half of it. ctl_atom previously admitted a bare state_expr
+(* NOTE ON CTL: a first fix identified a real defect and fixed half
+   of it. ctl_atom previously admitted a bare state_expr
    directly — the same base case ltl_atom uses — so a formula with no
    temporal operator at all, like "age >= 18", derived as both a valid
    ltl_expr and a valid ctl_expr, with nothing in the grammar to say
@@ -516,14 +517,15 @@ ctl_op             ::= "AX" | "AF" | "AG" | "AU" | "AR"
    ctl_path_formula removed that: every ctl_expr derivation now
    contains at least one path quantifier, which LTL never uses.
 
-   What D-21's note claimed, and what was not true until F-6: that
+   What the note of the first fix claimed, and what was not true before
+   ctl_op (below): that
    this made the two logics "syntactically distinguishable at any
    depth." It did so at the level of the production rules, but not at
    the level of the tokens. ("A"|"E") ctl_temporal_op was two adjacent
    tokens, while identifier (§11) admits "EF" as an ordinary name —
    only "A" and "E" were reserved, not "EF". So "EF(a)" was lexable
    two ways: as a CTL formula, and as a call to a function named EF.
-   "!EF(bad_state)" — D-32's own showcase example — had two
+   "!EF(bad_state)" — the showcase example of CTL negation — had two
    derivations in the published grammar, and "AG(EF(a))" had three.
    The rule-level fix could not reach this, because the collision
    happens before the rules apply.
@@ -539,14 +541,14 @@ ctl_op             ::= "AX" | "AF" | "AG" | "AU" | "AR"
    bare state_expr — EF(bad_state) — or a further nested ctl_expr, for
    formulas like AG(EF(p)). What it cannot be is a bare state_expr
    with no CTL operator anywhere in the formula, which is exactly the
-   ambiguous case D-21 identified. This does cost CTL its ability to
+   ambiguous case the first fix identified. This does cost CTL its ability to
    express a bare propositional formula outside any path quantifier;
    real CTL allows that. Specifications needing a bare state check
-   should use state_invariant (§8) or LTL instead. D-32: ctl_negation
+   should use state_invariant (§8) or LTL instead. ctl_negation
    and ctl_implication add unary negation and binary implication,
    neither of which the pre-fix grammar had. *)
 
-(* NOTE ON ctl_op TOKENISATION (F-6): a conforming lexer MUST treat
+(* NOTE ON ctl_op TOKENISATION: a conforming lexer MUST treat
    each of the ten ctl_op forms as a single token, not as an "A"/"E"
    token followed by a temporal-operator token. "EF" is therefore a
    reserved keyword (§11a) and not an identifier, and a specification
@@ -559,7 +561,7 @@ state_invariant    ::= "ALWAYS"     "(" expr ")"
                      | "EVENTUALLY" "(" expr ")" ["WITHIN" deadline_expr]
                      | "NEXT"       "(" expr ")"
 
-(* NOTE ON DAG (D-27): the pre-fix grammar included a fourth
+(* NOTE ON DAG: the pre-fix grammar included a fourth
    state_invariant form, "DAG" "(" identifier ")", with no semantics
    defined anywhere — not in this grammar, not in the semantic-rules
    section below, not in TECHNICAL_REPORT.md. A construct that parses
@@ -614,7 +616,7 @@ primary            ::= literal
 presence_expr      ::= "PRESENT" "(" factor_ref ")"
 default_expr       ::= "DEFAULT" "(" factor_ref "," expr ")"
 
-(* NOTE ON MISSING VALUES (D-29): Optional<T> (§6) had no operators —
+(* NOTE ON MISSING VALUES: Optional<T> (§6) had no operators —
    nothing in v2.4 as first published could ask whether an Optional
    factor holds a value, or supply a fallback when it doesn't, so an invariant reading one
    was undefined the moment the factor was empty. PRESENT(f) evaluates
@@ -673,7 +675,7 @@ numeric_literal    ::= integer_literal | decimal_literal
 
 signed_numeric_literal ::= ["-"] (integer_literal | decimal_literal)
 
-(* NOTE ON SIGNED LITERALS (D-24): integer_literal and decimal_literal
+(* NOTE ON SIGNED LITERALS: integer_literal and decimal_literal
    were unsigned; the only way to write a negative value anywhere was
    the general subtractive unary_expr ("-" unary_expr | primary, §10),
    not available wherever a bare literal (not a full expression) is
@@ -693,7 +695,7 @@ signed_numeric_literal ::= ["-"] (integer_literal | decimal_literal)
    being pre-signed — a new ambiguity introduced by fixing this one.
    Keeping numeric_literal unsigned and adding signed_numeric_literal
    only at the bare, non-expression positions listed above closes the
-   original gap without reopening D-19's kind of problem. *)
+   original gap without adding an ambiguity. *)
 
 integer_literal    ::= digit+
 decimal_literal    ::= digit+ "." digit+
@@ -794,13 +796,13 @@ character          ::= ? any Unicode code point except unescaped double-quote,
 escape_sequence    ::= "\" ( '"' | "\" | "n" | "t" | "u" hex_digit hex_digit hex_digit hex_digit )
 hex_digit          ::= "0".."9" | "a".."f" | "A".."F"
 
-(* NOTE ON STRING CONTENT (D-28): character was restricted to ASCII
+(* NOTE ON STRING CONTENT: character was restricted to ASCII
    with no escape mechanism at all — a string_literal (§11) could not
    contain a literal double-quote, and could not represent any name
    with diacritics, non-Latin script, or other non-ASCII text. That is
    disqualifying for a language whose own examples target the EU and
    eIDAS: a party's legal name in German, French, Greek, or Cyrillic
-   script was simply not writable. character now admits any Unicode
+   script was not writable. character now admits any Unicode
    code point directly, plus a small, conventional escape set (\",
    \\, \n, \t, \uXXXX) for the double-quote itself and other
    non-printable content. identifier (§11) is unchanged and remains
@@ -847,8 +849,8 @@ hex_digit          ::= "0".."9" | "a".."f" | "A".."F"
                                MODALITIES is present) is a compile
                                error at semantic analysis phase.
 
-   (* NOTE ON D-25: the pre-fix text stated a default of 5 alongside an
-      unconditional constraint 1 ≤ QUORUM_THRESHOLD ≤ n where n came
+   (* NOTE ON QUORUM_THRESHOLD: the pre-fix text stated a default of 5
+      alongside an unconditional constraint 1 ≤ QUORUM_THRESHOLD ≤ n where n came
       from an OPTIONAL MODALITIES block — meaning n was 0 whenever that
       block was absent, and the stated default of 5 would violate the
       stated constraint on every specification that omitted MODALITIES,
@@ -862,7 +864,7 @@ hex_digit          ::= "0".."9" | "a".."f" | "A".."F"
 
    =========================================================================
 
-   ZK CRYPTOGRAPHIC PARAMETERIZATION AND BINDING (v2.5, B-10/B-11/B-12)
+   ZK CRYPTOGRAPHIC PARAMETERIZATION AND BINDING (v2.5)
 
    PROOF_SYSTEM and CURVE (declaration_block, §2) are optional in the
    grammar but REQUIRED at semantic analysis whenever a specification's
@@ -889,7 +891,7 @@ hex_digit          ::= "0".."9" | "a".."f" | "A".."F"
 
    =========================================================================
 
-   ORACLE TRUST, MONETARY VALUES, AND MISSING DATA (v2.5, C-15/C-16/D-29)
+   ORACLE TRUST, MONETARY VALUES, AND MISSING DATA (v2.5)
 
    ON_STALE (factor_decl, §5) is optional in the grammar but REQUIRED
    at semantic analysis whenever the same factor declares MAX_AGE: a
@@ -911,7 +913,7 @@ hex_digit          ::= "0".."9" | "a".."f" | "A".."F"
    CURRENCY (declaration_block, §2) is optional in the grammar but
    REQUIRED at semantic analysis whenever any breach_action in the
    specification is a PENALTY: an amount with no declared currency is
-   not a monetary value, just a number. The amount a PENALTY expr
+   a number, not a monetary value. The amount a PENALTY expr
    computes at breach time MUST be non-negative; CAP (breach_action,
    §4) sets its upper bound where the specification author chooses to
    declare one. Every numeric literal is exact (§11, NOTE ON NUMBERS):
@@ -922,7 +924,7 @@ hex_digit          ::= "0".."9" | "a".."f" | "A".."F"
 
    PRESENT(f) and DEFAULT(f, fallback) (primary, §10) are ordinary
    grammar productions, not semantic-rule-gated like the fields above:
-   they are simply new expression forms usable wherever expr is valid.
+   they are new expression forms, usable wherever expr is valid.
    No additional semantic rule makes them mandatory, since not every
    Optional<T> factor needs a fallback to be well-formed — omitting
    them is only a problem if the specification's INVARIANTS block goes
@@ -935,7 +937,7 @@ hex_digit          ::= "0".."9" | "a".."f" | "A".."F"
 
    =========================================================================
 
-   IMPORT, EXECUTE, AND REPLACES CONTENT PINNING (v2.5, C-18)
+   IMPORT, EXECUTE, AND REPLACES CONTENT PINNING (v2.5)
 
    HASH (import_decl §2, contract_ref_stmt §4, and REPLACES §2) is
    optional in the grammar but REQUIRED at semantic analysis wherever
@@ -950,8 +952,8 @@ hex_digit          ::= "0".."9" | "a".."f" | "A".."F"
    compiler MUST reject a HASH value in any other format.
 
    REPLACES additionally now requires an identifier naming which
-   specification's version it replaces, not just a bare version
-   number — "REPLACES 1.0.0" from the pre-C-18 grammar never answered
+   specification's version it replaces, not only a bare version
+   number — "REPLACES 1.0.0" from the v2.4 grammar never answered
    "1.0.0 of what," and a specification importing several others could
    not tell which one a REPLACES clause was even about. This is a
    breaking syntax change from the grammar published before this
@@ -995,14 +997,15 @@ hex_digit          ::= "0".."9" | "a".."f" | "A".."F"
 
    USAGE EXAMPLES
 
-   NOTE ON SCOPE (D-33): the examples below illustrate field syntax
+   NOTE ON SCOPE: the examples below illustrate field syntax
    across several domains at once — patient_consent (healthcare,
    referencing HL7-FHIR), probe_patch and satellite_fw (aerospace) —
    but exist only as the short inline snippets shown here. Unlike
    age_verification.triel and eudi_driving_license.triel in this
-   repository's examples/ directory, they have never been run through
-   the reference parser and are not validated end-to-end
-   specifications. They show that certain fields parse in that
+   repository's examples/ directory, they are not validated end-to-end
+   specifications: they are parsed against the grammar by
+   parser/test_documents.py in CI (parse-examples.yml), but not
+   translated or run. They show that certain fields parse in that
    context, nothing more; they are not a claim that TRIEL has been
    exercised against healthcare or aerospace compliance requirements.
    See TECHNICAL_REPORT.md §4 for the fuller scope statement this
@@ -1051,7 +1054,7 @@ hex_digit          ::= "0".."9" | "a".."f" | "A".."F"
    -- Modality names are placeholders here and are resolved by the
    -- compiler. The grammar accepts any identifier in this position.
 
-   Example 6: REPLACES for version chaining (v2.4; syntax updated in v2.5 for C-18)
+   Example 6: REPLACES for version chaining (v2.4; syntax updated in v2.5)
    -----------------------------------------------------------
    SPECIFICATION project_task_distribution VERSION 2.0.0
        REPLACES project_task_distribution 1.0.0
