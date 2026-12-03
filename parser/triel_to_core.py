@@ -13,11 +13,8 @@ Usage:
     python3 triel_to_core.py --classify PATH ...   # ACCEPTED / REJECTED per file
     python3 triel_to_core.py --actions FILE.triel  # the actions of the prohibitions, as JSON
 
-Exit codes: 0 accepted; 2 rejected, and also a usage error that argparse
-reports (no file, two files without --classify, an unknown option), with a
-usage message and no REJECTED: line; 1 a file that cannot be read or does not
-parse, or --actions misused (with more than one file or with --classify).
-With --classify the exit code is 0 whenever every file parses.
+Exit codes: 0 accepted; 2 rejected, or an argparse usage error (a usage message, no REJECTED: line);
+1 a file that cannot be read or parsed, or --actions misused. With --classify, 0 if every file parses.
 
 Conventions of the translation (formal/core/CORE.md, section on the evaluator):
   * DATETIME("YYYY-MM-DDThh:mm:ssZ") is the number of seconds since
