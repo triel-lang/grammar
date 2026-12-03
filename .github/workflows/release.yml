@@ -379,7 +379,7 @@ jobs:
         run: python3 packaging/summary.py --post
 
   # The checks that need the wheel and the log of the job evaluator-alpine, run
-  # in CI from the committed copy of accept71.py (task71.md).
+  # in CI from the committed copy of accept71.py.
   accept:
     needs: [export, evaluator-alpine, wheel-linux, wheel-linux-py310, summary]
     if: always()

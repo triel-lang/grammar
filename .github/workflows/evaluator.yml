@@ -78,13 +78,14 @@ jobs:
       - name: Build TRIEL_Core and export the evaluator
         run: ~/isabelle/${ISABELLE_VERSION}/bin/isabelle build -e -v -D formal/core
 
-      # A cloud session cannot run Isabelle and cannot read the artifacts of
-      # this job. When the committed code differs from the exported code on a
-      # stage branch, or the export wrote a file that is not committed, the
-      # exported file is posted on the commit, gzip-compressed and
-      # base64-encoded, in parts of at most 60 000 characters, so that the
-      # session can commit it. An export that wrote no TRIEL.hs posts nothing;
-      # the check of the exported code below fails on it.
+      # For someone who cannot run Isabelle locally and cannot read the
+      # artifacts of this job: when the committed code differs from the
+      # exported code on a branch whose name begins with "stage", or the export
+      # wrote a file that is not committed, the exported file is posted on the
+      # commit, gzip-compressed and base64-encoded, in parts of at most 60 000
+      # characters, so that it can be committed from there. An export that
+      # wrote no TRIEL.hs posts nothing; the check of the exported code below
+      # fails on it.
       - name: Post the exported code as commit comments when it differs
         if: startsWith(github.ref_name, 'stage')
         shell: bash
