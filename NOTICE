@@ -1,4 +1,4 @@
-TRIEL open code: formal core, evaluator, parser, examples and CI
+TRIEL open code: formal core, evaluator, parser, examples, hosts, packaging, tools, artifact and CI
 Copyright 2026 Dmitri Chistyakov
 
 This product includes software from https://github.com/triel-lang/grammar,

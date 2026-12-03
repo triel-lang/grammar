@@ -6,8 +6,9 @@ This repository holds TRIEL: the grammar of the language, the semantics of its c
 
 - `formal/core/`: the theories of the core (session `TRIEL_Core`) and `formal/core/CORE.md`.
 - `formal/checks/`: the session `TRIEL_Core_Checks`, which checks the named theorems of `TRIEL_Core` for oracles.
+- `formal/mfotl/`, `formal/evidence/`, `formal/status/`: three developments that build on the session `TRIEL_Core`, each with its README and its workflow (`mfotl.yml`, `evidence.yml`, `status.yml`), which also runs when a push to `main` changes `formal/core/` or `formal/checks/`: the bridge from the core to MFOTL (sessions `TRIEL_MFOTL` and `TRIEL_MFOTL_Accept`), the evidence of the value of a condition (`TRIEL_Evidence`, `TRIEL_Evidence_Accept`, `TRIEL_Evidence_Lex`), and the statuses of facts (`TRIEL_Status`, `TRIEL_Status2` and their checks).
 - `evaluator/`: the evaluator, `evaluator/generated/TRIEL.hs` exported from `formal/core/` and `evaluator/Main.hs`.
-- `packaging/`: the package `triel` for `pip install`: the wheel with the evaluator built as a static binary in Alpine Linux, built and checked by the CI workflow `release.yml` (`packaging/README.md`).
+- `packaging/`: the package `triel`, installed with `pip install` and the path of the wheel file: the wheel with the evaluator built as a static binary in Alpine Linux, built and checked by the CI workflow `release.yml` (`packaging/README.md`).
 - `parser/`: the reference parser, the translator to the core, the scenario driver, `triel check` and their tests (`parser/README.md`).
 - `examples/`: example specifications; `examples/core/` holds those inside the core, with scenarios, expected reports and the conformance suite.
 - `hosts/`: adapters that call `triel check` from the system that runs an agent; `hosts/claude-code/` holds the hooks for Claude Code (`hosts/claude-code/README.md`).
@@ -15,7 +16,7 @@ This repository holds TRIEL: the grammar of the language, the semantics of its c
 - `tools/`: helper scripts.
 - `.github/workflows/`: the CI workflows.
 - `.agents/skills/triel/`: the skill for agents that use TRIEL; `.claude/skills/triel` is a link to it.
-- At the root: the grammar `TRIEL-grammar-v2_5-core.ebnf`, `TECHNICAL_REPORT.md`, `FOUNDATIONS.md`, `RELATED_WORK.md`, `PLANNED.md` (what is planned for version 2.6), `WHERE_TO_USE.md` (the areas with worked examples), and the license files.
+- At the root: the grammar `TRIEL-grammar-v2_5-core.ebnf`, `TECHNICAL_REPORT.md`, `FOUNDATIONS.md`, `RELATED_WORK.md`, `PLANNED.md` (what is planned for version 2.6), `OPEN_PROBLEMS.md` (open problems about the formal core), `WHERE_TO_USE.md` (the areas with worked examples), and the license files.
 
 ## Build and check
 
@@ -62,6 +63,6 @@ isabelle build -e -v -d formal/core -D formal/checks
 
 - `evaluator/generated/TRIEL.hs` is exported by Isabelle from `formal/core/TRIEL_Exec.thy` and is never edited by hand. Change the theories and export it again; CI checks that the committed file is exactly what Isabelle exports.
 - `parser/triel.lark` and `TRIEL-grammar-v2_5-core.ebnf` are kept in step by hand: change both.
-- The expected reports `examples/core/scenarios/*.expected` and the expected classification `examples/core/classification.expected` were written by hand from the text of the specifications, so that the evaluator is not checked against its own output. The exception is the four scenarios `examples/core/scenarios/purpose_*.scn`: their reports were derived by hand and then run before they were committed, and their expected outputs are the reports printed by the evaluator, which agreed with the derivation by hand (`examples/core/README.md`). Do not write an expected report from the output of the evaluator.
-- The three files of the Specification are listed in `LICENSE.md`, section 1. Apart from errata, the grammar and the semantics of the formal core change only in a new version (`README.md`, section "Status").
+- The expected reports `examples/core/scenarios/*.expected` and the expected classification `examples/core/classification.expected` were written by hand from the text of the specifications, so that the evaluator is not checked against its own output. The exceptions, and which expected reports were committed before the evaluator was run on them, are listed in `examples/core/README.md`, in the paragraph that begins "The expected outputs": among them are the scenarios added after the independent reviews of `sensor_overheat` and of the merchant examples, the 26 scenarios `examples/core/scenarios/treasury_*.scn`, and the four scenarios `examples/core/scenarios/purpose_*.scn`, whose expected outputs are the reports printed by the evaluator, which agreed with the derivation by hand. Do not write an expected report from the output of the evaluator.
+- The three files of the Specification are listed in `LICENSE.md`, section 1. Version 2.5.1 is these files at tag v2.5.1: a change of the grammar or of the semantics of the formal core on `main` is not part of it and is not covered by its OWFa 1.0 statement (`README.md`, section "Status").
 - Contributions are accepted under the Contributor License Agreement (`CLA.md`); `CONTRIBUTING.md` says how to sign it.

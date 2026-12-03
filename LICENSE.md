@@ -40,6 +40,10 @@ All other code is licensed under the Apache License, Version 2.0:
 - `parser/`: the reference parser, the translator to the core and their tests.
 - `examples/`: example specifications, scenarios and expected results.
 - `hosts/`: the adapters that call `triel check` from the system that runs an agent, and their tests.
+- `packaging/`: the scripts that build and check the wheel of the package `triel`, and the files of this folder that the wheel ships.
+- `tools/`: helper scripts.
+- `artifact/`: the Docker image of the artifact, its scripts, and the theory that names the theorems cited in the paper.
+- `formal/checks/`: the session `TRIEL_Core_Checks`, which checks the named theorems of `formal/core/` for oracles.
 - `.github/`: the CI workflows.
 
 The full text of the Apache License 2.0 is in `LICENSE-APACHE`; the notice to keep when redistributing under it is in `NOTICE`. The full text of the BSD 3-Clause License is in `LICENSE-BSD`.
