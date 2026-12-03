@@ -1,9 +1,7 @@
 -- TRIEL example: deadline with no ELSE branch
--- Known gap, not a demonstration. Reading the term as simply finished
--- once the deadline passes makes MUST indistinguishable from MAY, which
--- removes the deontic distinction the language exists for. The remaining
--- consistent reading is a default verdict of Violated, which in turn is
--- what should trigger the ON_BREACH handler.
+-- Settled in version 2.5 (TECHNICAL_REPORT.md §2.6): once an entry past the
+-- deadline is observed without the action, the obligation is breached at the
+-- deadline and its ON_BREACH handler fires.
 
 SPECIFICATION sem_deadline_without_else VERSION 1.0.0
     CURRENCY: "USD"

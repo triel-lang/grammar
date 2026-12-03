@@ -47,3 +47,7 @@ This part is not decided; it is listed so that comments can come early. Today a 
 ## Under study: a missing value in a prohibition
 
 A specification can guard a prohibition with `NOT PRESENT(x) OR …` so that the action is blocked while `x` is missing. The guard is not needed for that when the rest of the condition is undefined without `x`, since an undefined condition already blocks, and it changes the verdict: an action taken without the value is recorded as a breach (`.agents/skills/triel/SKILL.md`, part 4). Whether the language or the translator should warn about this form is under study.
+
+## Also planned
+
+A JSON Schema of the trace and of the report of `triel check`, with a version number of the format, is planned for version 2.6 at the latest.

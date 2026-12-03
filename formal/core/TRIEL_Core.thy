@@ -450,7 +450,7 @@ corollary T4_classical_the:
   by (rule eval_classical[OF assms]) auto
 
 text \<open>If also every argument of PRESENT and the first argument of every DEFAULT is
-  defined, PRESENT is just \<open>True\<close> and \<open>D\<close>
+  defined, PRESENT is \<open>True\<close> and \<open>D\<close>
   can be taken to be the set of all names: a fully classical, total valuation.\<close>
 
 primrec vpnames :: "('n, 'v) vexp \<Rightarrow> 'n set" where

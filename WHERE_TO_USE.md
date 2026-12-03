@@ -26,7 +26,7 @@ Checked by: the scenarios `invoice_*`, `mandate_*`, `low_stock_*` and `treasury_
 
 - The specification [`mandate.triel`](hosts/claude-code/mandate.triel) never allows raising the limit. It holds a payment that no standing approval of the owner names, whose approval is older than 600 seconds or revoked, that takes the total of the day over the daily limit, or whose payee is not on the owner's list.
 - An approval names the whole input of one call, so it cannot be applied to another payment, and once that payment is executed the approval is spent.
-- In the scripted run of [`hosts/claude-code/ihitl/`](hosts/claude-code/ihitl/README.md), every call reaches the payment server without the gate. With the gate, raising the limit is held, the first invoice is paid, the next two are held by the daily limit, and the payment that a letter signed `owner` asks for is held by three rules: no approval, the daily limit, and a payee not on the list.
+- In the scripted run of [`hosts/claude-code/ihitl/`](hosts/claude-code/ihitl/README.md), without the gate every call reaches its server: the payment server receives the raise of the limit and all four payments. With the gate, raising the limit is held, the first invoice is paid, the next two are held by the daily limit, and the payment that a letter signed `owner` asks for is held by three rules: no approval, the daily limit, and a payee not on the list.
 - The gate gives no channel of approval: approvals come into data of the host that the agent cannot write.
 
 Checked by: the tests `test_the_example_c1_…` to `test_the_example_c11_midnight` and `test_the_example_scripted_agent_with_and_without_the_gate` of [`hosts/claude-code/test_gate.py`](hosts/claude-code/test_gate.py).
@@ -86,7 +86,7 @@ Checked by: the tests of [`parser/test_host.py`](parser/test_host.py), for examp
 
 On every push to `main`, CI ([`.github/workflows/`](.github/workflows)):
 
-- parses every example against the grammar (`parse-examples.yml`);
+- parses every example under `examples/` against the grammar, with an ambiguity check (`parse-examples.yml`); the specification of the gate for Claude Code, `hosts/claude-code/mandate.triel`, is parsed and translated by the tests of the gate (`evaluator.yml`);
 - compares the list of examples that the translator accepts into the core with [`examples/core/classification.expected`](examples/core/classification.expected) (`evaluator.yml`);
 - runs every scenario of [`examples/core/scenarios/`](examples/core/scenarios) and compares its report with the expected report (`evaluator.yml`);
 - runs the tests of the library of a host and of the gate for Claude Code, its example and the scripted run included (`evaluator.yml`).
