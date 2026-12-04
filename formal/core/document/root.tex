@@ -18,8 +18,10 @@
 This document is a core of the semantics of the TRIEL specification language,
 formalised and checked in Isabelle/HOL. It is based only on the public description of
 the language (\texttt{TECHNICAL\_REPORT.md}, Sections 2.5--2.9, and
-\texttt{FOUNDATIONS.md}), in version 2.5.1, the errata to version 2.5. All proofs are complete: there are no unproved lemmas and no
-axioms beyond those of Isabelle/HOL.
+\texttt{FOUNDATIONS.md}), in version 2.5.1, the errata to version 2.5. All proofs are complete: the theories contain no \texttt{sorry} and no axiomatization, and no
+named theorem depends on an oracle, except the equations of the Quickcheck generators, which
+Isabelle/HOL generates for every datatype and asserts without proof, and on which no other
+theorem depends.
 \end{abstract}
 
 \section*{What is formalised}
@@ -63,9 +65,11 @@ counterexample showing that distributivity over \texttt{THEN} fails without tota
 inequality of nested \texttt{UNLESS} and \texttt{UNLESS} with a disjunctive guard.
 
 \paragraph{Terms (theory \texttt{TRIEL\_Terms}).}
-Terms form an inductive type with a compositional denotation. Proved: every term is total
-(\texttt{den\_total}), and therefore all four laws of \texttt{UNLESS}, including
-distributivity over \texttt{THEN}, hold for every term without side conditions. Two
+Terms form an inductive type with a compositional denotation. Proved, under the assumption
+on the interleaving of \texttt{AND} (the locale \texttt{interleaving}, which is satisfiable,
+\texttt{interleaving\_satisfiable}): every term is total (\texttt{den\_total}), and therefore
+all four laws of \texttt{UNLESS}, including distributivity over \texttt{THEN}, hold for every
+term without a side condition on the term. Two
 obligations in sequence need two actions, and a prohibition inside a composite term can
 end it \texttt{Violated}; the evaluator reports the status of a composite term, read on
 the first prefix of the trace that violates the term, or that completes it by an executed
@@ -149,17 +153,17 @@ values.
 \paragraph{Invariants (theory \texttt{TRIEL\_Invariants}).}
 \texttt{ALWAYS}, \texttt{EVENTUALLY} and \texttt{NEXT} are evaluated on finite prefixes of
 implementation traces with three-valued verdicts in the style of LTL3 (Bauer, Leucker and
-Schallhart~\cite{BauerLeuckerSchallhart2011}): true, false, or undefined. Correspondence
+Schallhart~\cite{BauerLeuckerSchallhart2011}): true, false, or inconclusive. Correspondence
 with LTL3 is not proved, and the verdicts differ: for a formula true in every state, such
 as the literal \texttt{true}, LTL3 gives \texttt{ALWAYS} the verdict true on every prefix,
-while here it stays undefined.
+while here it stays inconclusive.
 Proved: on a prefix \texttt{ALWAYS} is never true and \texttt{EVENTUALLY} never false; a
 definite verdict is final under extension; an entry where the formula is undefined for
 lack of data neither violates \texttt{ALWAYS} nor fulfils \texttt{EVENTUALLY}; for a
 formula without \texttt{PRESENT} and \texttt{DEFAULT}, definite verdicts survive more data.
 \texttt{EVENTUALLY \dots\ WITHIN} a deadline is evaluated on the entries up to the
 deadline: it is true as soon as the formula is true at one of them, false once the trace
-has passed the deadline with the formula false at every one of them, and undefined
+has passed the deadline with the formula false at every one of them, and inconclusive
 otherwise. Proved: before the deadline it is never false; an entry up to the deadline
 where the formula is undefined for lack of data prevents a false verdict; a definite
 verdict is final when the trace is extended with timestamps that do not decrease, and,
@@ -190,10 +194,11 @@ equitone P-predicates are closed under all base compositions (negation, disjunct
 renomination, the quantifier and $\downarrow z$), as stated by Shkilniak (2024)~\cite{Shkilniak2024}; $E_z$ is
 the negation of the variable unassignment predicate of Nikitchenko and
 Shkilniak~\cite{NikitchenkoShkilniak2017}.
-Formulas of the language are terms of the composition algebra, interpreted by the
-compositions. Every condition of \texttt{TRIEL\_Indicators} translates to such a term,
+Formulas of the language, with one added constructor for $E_z$, are terms of the composition
+algebra, interpreted by the compositions. Every condition of \texttt{TRIEL\_Indicators} translates to such a term,
 with \texttt{AND} expressed by negation and disjunction, and the value of the condition is
-the value of the term. The stability of definite verdicts follows again, from the closure.
+the value of the term. For conditions without $E_p$ and \texttt{DEFAULT} the stability of
+definite verdicts follows again, from the closure.
 The expressions of \texttt{TRIEL\_Core}, with their literals and \texttt{IMPLIES}, are
 translated as well, to conditions over nominative data and to formulas over flat states,
 with the literal true written $\downarrow[]$ on nominative data and $\exists x \downarrow x$
@@ -286,14 +291,15 @@ observations a decided verdict of its report stays the same when observations ar
 appended, unless the longer list is rejected for the order of its times or for the types
 of its data (\texttt{run\_final}); and when the same observations are read with more
 data, for a specification whose conditions are without \texttt{PRESENT} and
-\texttt{DEFAULT}, if the observations were accepted, the report has the same lines and every verdict of a norm or an invariant in it is refined, not
-withdrawn: the status of an obligation is unchanged, a reported breach of a prohibition
+\texttt{DEFAULT}, if the observations were accepted, the report has the same number of lines, each line refines the line of the original report
+(\texttt{run\_data\_mono}, \texttt{line\_refines}), and every verdict of a norm or an invariant in it is
+refined, not withdrawn: the status of an obligation is unchanged, a reported breach of a prohibition
 stays reported at the same or an earlier time, and a pending prohibition on the richer
 data was pending before, unless the richer data fails the type check
 (\texttt{run\_data\_mono}). A breached prohibition is reported with the informational actions of the handler
 bound to it; a continuation in such a handler is rejected, since Section~2.6 defines
 continuations only for obligations. For every top-level prohibition the report also lists
-the decisions of its monitor, one per action of the subject (\texttt{monitor\_decisions});
+the decisions of its monitor, one per occurrence of the prohibited action of its subject (\texttt{monitor\_decisions});
 a decision is final, and \texttt{run\_final} covers these lines. The monitor is
 exported with \texttt{run}: \texttt{enforce}, and \texttt{check\_action}, the decision on
 one action, executed by a code equation.

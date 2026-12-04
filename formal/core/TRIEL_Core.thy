@@ -17,7 +17,7 @@ section \<open>States and the information order\<close>
 
 text \<open>Names and values are arbitrary types, represented by the type variables
   \<^typ>\<open>'n\<close> and \<^typ>\<open>'v\<close>. A state is a partial map from names to values;
-  a name outside the domain is absent (empty or stale).\<close>
+  a name outside the domain is absent (empty, or stale under ON_STALE BLOCK).\<close>
 
 type_synonym ('n, 'v) state = "'n \<rightharpoonup> 'v"
 

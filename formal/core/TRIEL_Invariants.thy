@@ -16,7 +16,7 @@ section \<open>Invariants on finite prefixes\<close>
 text \<open>An invariant is \<open>ALWAYS \<phi>\<close>, \<open>EVENTUALLY \<phi>\<close> or \<open>NEXT \<phi>\<close> for a state formula \<open>\<phi>\<close>, read at
   the activation entry of an implementation trace (TECHNICAL_REPORT.md sections 2.4 and
   2.5). On a finite prefix the verdict is three-valued, in the style of LTL3: T, F, or
-  \<open>\<bottom>\<close> (undefined). A definite verdict is final: it does not change when the trace is
+  \<open>\<bottom>\<close> (inconclusive). A definite verdict is final: it does not change when the trace is
   extended (\<open>inv_final\<close>). Correspondence with LTL3 is not proved, and the verdicts
   differ: for a state formula \<open>\<phi>\<close> that is true in every state, such as the literal
   \<open>true\<close>, LTL3 gives \<open>ALWAYS \<phi>\<close> the verdict T on every prefix, while here it stays
