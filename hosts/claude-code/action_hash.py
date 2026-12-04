@@ -168,7 +168,7 @@ def options(x):
     if not all(isinstance(v, str) for k, v in x.items() if k != "tool_name"):
         raise ValueError("host_options: the values of action_hash are strings")
     if x["over"] not in OVER:
-        raise ValueError("host_options: action_hash.over is input or tool_and_input")
+        raise ValueError("host_options: action_hash.over is input, tool_and_input or input_with_tool")
     if x["encoding"] not in ENCODINGS:
         raise ValueError("host_options: action_hash.encoding is hex, base64url or sha256:hex")
     if "tool_name" in x and (x["over"] == "input" or not _tool_names(x["tool_name"])):

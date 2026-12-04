@@ -62,7 +62,7 @@ The example of README.md (config.example.json, mandate.triel):
                     the payee
   action_hash       optional: {"over": "input" | "tool_and_input" | "input_with_tool",
                      "encoding": "hex" | "base64url" | "sha256:hex",
-                     "prefix": TEXT, "tool_name": "full" | "mcp",
+                     "prefix": TEXT, "tool_name": "full" | "mcp" | {TOOL: NAME},
                      "nfc": "require" (the last three optional)}:
                     how an approval with action_hash names its action, computed
                     by action_hash.py, which must stand beside this module (its
