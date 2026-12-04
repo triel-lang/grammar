@@ -19,7 +19,7 @@ env:
   # (https://isabelle.in.tum.de/website-Isabelle2025-2/dist/); it is also part
   # of the key of the cache, so that only a checked archive is cached.
   ISABELLE_SHA256: a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c
-  # AFP release afp-2025-2 for Isabelle2025-2, from the mirror isabelle-prover/mirror-afp-2025-2.
+  # The AFP for Isabelle2025-2, this commit of the mirror isabelle-prover/mirror-afp-2025-2.
   AFP_COMMIT: fa30b560ab754bfbb7a721ee45a921d4b3c04358
   # The sessions that TRIEL_MFOTL needs: MFOTL_Checker and everything it builds on.
   # CAVA_Automata is not built: the ROOT of Collections also defines Collections_Examples,
@@ -28,10 +28,10 @@ env:
     MFOTL_Checker MFOTL_Monitor Containers Deriving Collections Refine_Monadic
     Automatic_Refinement Finger-Trees Regular-Sets Binomial-Heaps Native_Word Trie Word_Lib
     CAVA_Automata
-  ACCEPT_THY_SHA256: bb960f54ee75b1ee4c23420ed322deb88d2aad1abb24a8ffd50340c43660b9d2
-  ACCEPT2_THY_SHA256: b0715455b1addab8315b94c386cb6bf6bfdda1ba3fc8d9786166d1aac0969885
-  ACCEPT_ROOT_SHA256: 2e708e0367ace480c0a55bc863d23c91aee56debd7805d709b1cc285cad32afd
-  MFOTL_ROOT_SHA256: 53aaead91e4a28cc4336a31ee5c63de7e341e969a456536b585f85aa699be394
+  ACCEPT_THY_SHA256: 10e0052ea5a3ebba2d134c7c7d6ddc9a72dfa51dba7a122dbf835c3878eca62f
+  ACCEPT2_THY_SHA256: 910c59719f247ad2a7710b6089833b416261c9183d91fd619a6bd86f87c86a5e
+  ACCEPT_ROOT_SHA256: 80441fd1fea54c38039faf239ae08fe7845bf5d84394942d03c98589e2f5b6b5
+  MFOTL_ROOT_SHA256: c5e38a7f61d978062e630e0f13e4db3e1bfa009f884b16b3af8a6e87502cff78
 
 # Every check runs even when an earlier one fails, so that a run shows which of
 # them fail; the job fails if any does.
@@ -39,8 +39,9 @@ jobs:
   bridge:
     runs-on: ubuntu-24.04
     steps:
-      # The token of the job is passed only to the step that posts the comment; the steps
-      # that build the theories of the branch do not get it.
+      # The token of the job goes to actions/checkout, which does not keep it
+      # (persist-credentials: false), and to the step that posts the comment; the steps that
+      # build the theories of the branch do not get it.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -290,7 +291,7 @@ jobs:
       # (5) The build is sensitive to the formulas of part 2. Each of the five mutations M1-M5
       # replaces one piece of a definition in a copy of formal/mfotl, and the build of the two
       # sessions of the bridge on the copy must fail. The pieces are given literally: the
-      # definitions of the stage are the ones that Accept_MFOTL2.thy writes out; a piece that is
+      # definitions of the bridge are the ones that Accept_MFOTL2.thy writes out; a piece that is
       # not in its theory exactly once is an error of this step.
       # The AFP sessions and TRIEL_Core are not built again: their heaps are those of the steps
       # above. A build that starts another session than the two of the bridge, that is stopped

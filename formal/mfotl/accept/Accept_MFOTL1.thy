@@ -1,21 +1,22 @@
 (*  Title:      Accept_MFOTL1.thy
     Acceptance of part 1 of the bridge from the TRIEL core to MFOTL. Written by the
-    maintainers, not by the stage; the stage may not change this file (its SHA-256 is
-    checked in CI). Each lemma restates a theorem of the session TRIEL_MFOTL exactly and
-    proves it by that theorem alone. Every type variable carries its sort, so a bridge
-    whose constants need a narrower type or a further class does not parse here. The ML block at the end fails if a lemma uses a
-    constant that is neither of the core, of the AFP entry MFOTL_Checker (with HOL) nor
-    one of the nine constants of the bridge named below; if a lemma does not use the
-    constants of the core it is about; or if a lemma depends on an oracle (an unfinished
-    proof is one). The satisfaction relation is written Formula.sat, without notation:
-    the AFP switches its notation off at the end of the theory Formula.
+    maintainers; a change of the theories of the bridge may not change this file (its
+    SHA-256 is checked in CI). Each lemma restates a theorem of the session TRIEL_MFOTL
+    exactly and proves it by that theorem alone. Every type variable carries its sort, so
+    a bridge whose constants need a narrower type or a further class does not parse here.
+    The ML block at the end fails if a lemma uses a constant that is neither of the core,
+    of the AFP theory Formula (with its ancestors) nor one of the nine constants of the
+    bridge named below; if a lemma does not use the constants of the core it is about; or
+    if a lemma depends on an oracle (an unfinished proof is one). The satisfaction
+    relation is written Formula.sat, without notation: the AFP switches its notation off
+    at the end of the theory Formula.
 *)
 
 theory Accept_MFOTL1
   imports TRIEL_Core.TRIEL_Breach TRIEL_MFOTL.TRIEL_MFOTL_Cond
 begin
 
-text \<open>The encoding is exactly the one of the evaluation of the bridge (3.1).\<close>
+text \<open>The encoding is exactly the one of the evaluation of the bridge.\<close>
 
 lemma accept_db:
   "enc_db C (\<pi> :: ('n :: type, 'v :: value_order, 's :: type, 'a :: type) TRIEL_Breach.itrace) j =

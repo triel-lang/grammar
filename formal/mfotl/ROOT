@@ -1,6 +1,6 @@
 (* The bridge from the TRIEL core to MFOTL: part 1, conditions, and part 2, norms and
-   deadlines. Written by the maintainers; the stage may not change this file (its
-   SHA-256 is checked in .github/workflows/mfotl.yml). *)
+   deadlines. Written by the maintainers; a change of the theories of the bridge may not
+   change this file (its SHA-256 is checked in .github/workflows/mfotl.yml). *)
 
 session TRIEL_MFOTL = MFOTL_Checker +
   options [document = false]

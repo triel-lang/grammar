@@ -1,22 +1,23 @@
 (*  Title:      Accept_MFOTL2.thy
     Acceptance of part 2 of the bridge from the TRIEL core to MFOTL: norms and deadlines.
-    Written by the maintainers, not by the stage; the stage may not change this file (its
-    SHA-256 is checked in CI). It has four parts.
+    Written by the maintainers; a change of the theories of the bridge may not change this
+    file (its SHA-256 is checked in CI). It has four parts.
     (1) The formulas. For each constant of the bridge that is a formula (and for rel_lo,
     the lower bound of a window) a lemma writes it out in the constructors of the AFP
     theory Formula, the constants of part 1 and the constants written out before it, and
-    proves it by the definition of the stage alone. A formula is built from the parameters
-    of the norm and the activation time, an integer: no constant takes a trace.
+    proves it by its definition alone. A formula is built from the parameters of the norm
+    and the activation time, an integer: no constant takes a trace.
     (2) The theorems. Each lemma restates a theorem of the session TRIEL_MFOTL exactly and
     proves it by that theorem alone. Every type variable carries its sort, so a bridge
     whose constants or theorems need a narrower type or a further class does not parse or
     is not proved here.
     (3) Probes. What the formulas of (1) say at an entry is derived from the satisfaction
-    relation of MFOTL alone, without a lemma or theorem of the bridge, and checked on
-    concrete entries: an action exactly at the deadline fulfils, one time unit later the
-    obligation is breached; FROM is inclusive; a condition is read at the entry before the
-    action; an undefined condition blocks and is not a breach. The probes are about the
-    formulas as (1) writes them out: (1) ties the definitions of the stage to them.
+    relation of MFOTL alone, without naming a lemma of the bridge (its simp rules are in
+    the simp set), and checked on concrete entries: an action exactly at the deadline
+    fulfils, one time unit later the obligation is breached; FROM is inclusive; a
+    condition is read at the entry before the action; an undefined condition blocks and is
+    not a breach. The probes are about the formulas as (1) writes them out: (1) ties the
+    definitions of the bridge to them.
     (4) The ML block at the end fails if a lemma uses a constant that is neither of the
     core, of the AFP theory Formula (with its ancestors) nor one of the constants of the
     bridge named there; if a lemma does not use the constants it is about; or if a lemma
@@ -425,7 +426,7 @@ proof -
 qed
 
 text \<open>What each formula says at an entry, from the lemmas of section 1 and the facts above
-  alone; no lemma of the stage is used, and no proof below searches: a formula written out
+  alone; no lemma of the bridge is named, and no proof below searches: a formula written out
   wrongly in section 1 fails here at once. Time: \<open>First\<close> holds at entry 0 only, and
   \<open>At I\<close> where the timestamp, counted from entry 0, is in \<open>I\<close>.\<close>
 
