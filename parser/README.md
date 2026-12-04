@@ -131,13 +131,11 @@ prints the report as text (the output of `triel_eval.py`) or as JSON; `--last`
 adds the decisions of the monitors on the last entry; `--evaluator PATH` names
 the evaluator binary, which is otherwise taken from the environment variable
 `TRIEL_EVALUATOR`, else `evaluator/triel-eval` (`triel-eval.exe` on
-Windows). Exit codes, in the order they
-are checked: 1 an error in the input (a file that cannot be read, a trace that
-is not well formed or names another specification, a specification that does
-not parse), 2 the specification is rejected, 1 any other error (the evaluator
-cannot be run or fails, or its report is not recognised), 4 the trace is
-rejected, 3 an
-action blocked (with `--last`, the last one), then 6 without `--last` a violation
+Windows). Exit codes, in the order they are checked: 1 an error in the input (a
+file that cannot be read, a trace that is not well formed or names another
+specification, a specification that does not parse), 2 the specification is
+rejected, 1 any other error (the evaluator cannot be run or fails, or its report
+is not recognised), 4 the trace is rejected, 3 an action blocked (with `--last`, the last one), then 6 without `--last` a violation
 on record, or 5 with `--last` no decision on the last action, and 0 otherwise.
 A usage error of the command (a missing argument, an unknown option) comes
 before all of these and exits 2, with a usage message on standard error and no

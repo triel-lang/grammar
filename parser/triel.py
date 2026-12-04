@@ -2,7 +2,7 @@
 """
 triel check: the report of the evaluator exported from formal/core on a trace,
 with the verdicts of the norms and the decisions of the fail-closed monitor of
-each prohibition.
+each top-level prohibition.
 
 Usage:
     python3 parser/triel.py check SPEC.triel TRACE [--json] [--last] [--evaluator PATH]

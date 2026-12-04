@@ -106,7 +106,7 @@ added, with steps 01 to 11.
 ### Times on GitHub-hosted runners
 
 The job `artifact` of `.github/workflows/artifact.yml` builds the image and
-runs `run.sh` on every push, on a GitHub-hosted runner (the label
+runs `run.sh` on every push to `main`, on a GitHub-hosted runner (the label
 `ubuntu-latest` in #56 to #59, `ubuntu-24.04` from #60), and reads the memory
 peak of the container. The nineteen runs
 below are those, from the first run that read the memory peak (#56) to the
@@ -316,7 +316,7 @@ docker run --rm -e RESULTS_DIR=/results -v "$PWD/bench-results:/results" \
   table), `runs.csv` (every run), `machine.txt` (CPU, cores, memory, kernel,
   GHC, Python, lark), `traces.sha256` and the reports of the evaluator. The job
   `bench` of `.github/workflows/artifact.yml` runs it in the same image on every
-  push, on a runner of its own, and keeps the results as the artifact
+  push to `main`, on a runner of its own, and keeps the results as the artifact
   `bench-results` of the run.
 
 Results of the job `bench` in the ten runs #66 to #75 of the workflow
@@ -325,8 +325,10 @@ cores and 15.6 GiB: an AMD EPYC
 7763 in #66 and #71 to #75, an AMD EPYC 9V74 in #67 and #70, an AMD EPYC 9V45
 in #68 and #69; GHC 9.6.7, Python 3.12.3, lark 1.3.1. The evaluator has since
 been exported again (with the `MONITOR` lines, 2026-10-30) and its `Main.hs`
-has changed, and so have `parser/triel_eval.py` and `parser/triel_to_core.py`;
-`bench.sh` has not been rerun on them. The runs #68 to #75
+has changed, and so have `parser/triel_eval.py` and `parser/triel_to_core.py`.
+The table has not been updated since: the job `bench` runs `bench.sh` on the
+current sources on every push to `main`, and its results are in the artifact
+`bench-results` of each run, not in this table. The runs #68 to #75
 printed the same `traces.sha256`; #66 and #67 ran the same `bench_trace.py`
 with the same seed, before `bench.sh` printed the hashes. For each point the
 table gives the median of its 5 runs as a range over the ten CI runs, the
@@ -482,7 +484,7 @@ double-blind review. It leaves out `.git`, the contributor license agreement
 with its workflow, the script itself, `artifact/check_anonymous.sh`, the
 theories that the artifact does not build (`formal/mfotl`, `formal/evidence`,
 `formal/status`) with their workflows, and the workflow `release.yml` and
-`packaging/accept71.py`, which name the branches, the runs and the repository
+`packaging/accept71.py`, which name branches and runs
 of CI. The
 name of the author is found without a list of words: the script reads it from
 the places where the repository states it (`formal/core/document/root.tex`,
@@ -527,7 +529,7 @@ the author, the account of the maintainer, the address of the repository, the
 sites of the project, e-mail addresses and replacements joined to letters of
 any alphabet or to the name of another person that the archive keeps, in
 the file names, the tar headers and the contents of every file. The workflow `.github/workflows/artifact.yml`
-writes the archive of the commit pushed on every push, searches it, and keeps it
+writes the archive of the commit pushed on every push to `main`, searches it, and keeps it
 as the artifact `triel-artifact-anonymous` of the run; the result of the search
 is the separate artifact `anonymous-archive-check`. The archive is not
 committed.

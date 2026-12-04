@@ -1,6 +1,6 @@
 -- TRIEL example: obligation with an explicit activation moment and a deadline
--- Semantics question: the verdict is three-valued (Fulfilled / Violated /
--- Pending) and must be causal — at time t it may depend only on the prefix
+-- The verdict is three-valued (FULFILLED / BREACHED / PENDING) and is
+-- causal — at time t it may depend only on the prefix
 -- of the trace up to t. FROM fixes the start of the window explicitly;
 -- without FROM a duration in BY counts from the activation time
 -- (TECHNICAL_REPORT.md §2.6).

@@ -42,7 +42,7 @@ All other code is licensed under the Apache License, Version 2.0:
 - `hosts/`: the adapters that call `triel check` from the system that runs an agent, and their tests.
 - `packaging/`: the scripts that build and check the wheel of the package `triel`, and the files of this folder that the wheel ships.
 - `tools/`: helper scripts.
-- `artifact/`: the Docker image of the artifact, its scripts, and the theory that names the theorems cited in the paper.
+- `artifact/`: the Dockerfile of the artifact image, its scripts, the comparison with other tools and its recorded outputs, and the theory that names the theorems cited in the paper.
 - `formal/checks/`: the session `TRIEL_Core_Checks`, which checks the named theorems of `formal/core/` for oracles.
 - `.github/`: the CI workflows.
 

@@ -14,7 +14,7 @@ evaluator's lines. --input prints the evaluator input instead of running it.
 The evaluator binary is taken from --evaluator, else from the environment
 variable TRIEL_EVALUATOR, else evaluator/triel-eval (triel-eval.exe on Windows).
 
-Exit codes: 0 evaluated, 2 the specification is rejected, 1 any other error.
+Exit codes: 0 evaluated, 2 the specification is rejected or a usage error, 1 any other error.
 """
 import argparse
 import os

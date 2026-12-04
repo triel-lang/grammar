@@ -224,7 +224,7 @@ breach_action      ::= "PENALTY" expr ["CAP" literal]
    is no dedicated monetary type in v2.5, and currency-typed values are
    future work; numbers themselves are exact (§11, NOTE ON NUMBERS). Two
    things ARE fixed here: (1) CAP literal sets a hard upper bound on the
-   computed amount, closing the "no upper bound" half of the problem; (2) a
+   computed amount, so a penalty has an upper bound; (2) a
    semantic-analysis rule (see SEMANTIC RULES below) requires CURRENCY
    to be declared (§2) whenever any breach_action in the specification
    is a PENALTY, and requires the computed amount to be non-negative.
@@ -391,8 +391,7 @@ cross_modal_block  ::= "CROSS_MODAL"
                        "{" cross_modal_decl {"," cross_modal_decl} [","] "}"
 
 (* NOTE ON TRAILING SEPARATORS: the comma-delimited blocks above
-   (SUBJECTS, FACTORS,
-   MODALITIES, CROSS_MODAL) and the semicolon-delimited ones (TERMS,
+   (SUBJECTS, FACTORS, MODALITIES, CROSS_MODAL) and the semicolon-delimited ones (TERMS,
    INVARIANTS) now each accept one optional trailing separator before
    their closing brace — adding a member no longer requires touching
    the line above it only to move a delimiter. What this note does NOT
@@ -517,15 +516,14 @@ ctl_op             ::= "AX" | "AF" | "AG" | "AU" | "AR"
    ctl_path_formula removed that: every ctl_expr derivation now
    contains at least one path quantifier, which LTL never uses.
 
-   What the note of the first fix claimed, and what was not true before
-   ctl_op (below): that
-   this made the two logics "syntactically distinguishable at any
+   What the note of the first fix claimed, and what was not true until
+   ctl_op was introduced (see below): that this made the two logics "syntactically distinguishable at any
    depth." It did so at the level of the production rules, but not at
    the level of the tokens. ("A"|"E") ctl_temporal_op was two adjacent
    tokens, while identifier (§11) admits "EF" as an ordinary name —
    only "A" and "E" were reserved, not "EF". So "EF(a)" was lexable
    two ways: as a CTL formula, and as a call to a function named EF.
-   "!EF(bad_state)" — the showcase example of CTL negation — had two
+   "!EF(bad_state)" — the example of CTL negation — had two
    derivations in the published grammar, and "AG(EF(a))" had three.
    The rule-level fix could not reach this, because the collision
    happens before the rules apply.
@@ -850,9 +848,9 @@ hex_digit          ::= "0".."9" | "a".."f" | "A".."F"
                                error at semantic analysis phase.
 
    (* NOTE ON QUORUM_THRESHOLD: the pre-fix text stated a default of 5
-      alongside an unconditional constraint 1 ≤ QUORUM_THRESHOLD ≤ n where n came
-      from an OPTIONAL MODALITIES block — meaning n was 0 whenever that
-      block was absent, and the stated default of 5 would violate the
+      alongside an unconditional constraint 1 ≤ QUORUM_THRESHOLD ≤ n, where
+      n came from an OPTIONAL MODALITIES block — meaning n was 0 whenever
+      that block was absent, and the stated default of 5 would violate the
       stated constraint on every specification that omitted MODALITIES,
       which is most of them. The constraint is now explicitly scoped to specifications
       that declare MODALITIES at all, removing the self-contradiction. *)
