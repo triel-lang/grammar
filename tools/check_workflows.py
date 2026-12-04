@@ -135,7 +135,7 @@ RUN_STEPS = [("01-no-sorry", "no_sorry"), ("02-isabelle-build", "isabelle_build"
 # The functions of run.sh that the order pins: step and those of RUN_STEPS.
 RUN_FUNCTIONS = ["step"] + [fn for _, fn in RUN_STEPS]
 # The sha256 of the lines of run.sh outside the functions of RUN_FUNCTIONS.
-RUN_OUTSIDE = "05807f0b364fa4384392e03cada6a9c4bfff2848ebdcff87f8fdb5485cb94bea"
+RUN_OUTSIDE = "5cb8511785e952464b03d5169e437a0a0c5a04c2d7bb0451990f86282b7c3913"
 
 
 class Repeated(Exception):

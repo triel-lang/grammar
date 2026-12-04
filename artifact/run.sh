@@ -3,7 +3,8 @@
 # parse-examples.yml with one command, except: in isabelle.yml, the jobs
 # build-log (the build with the PDF document), afp, afp-2026 and afp-2026-lint
 # (the build and the lint of the copy for the Archive of Formal Proofs that
-# tools/make_afp_copy.sh writes); in evaluator.yml, the check of the corpus of
+# tools/make_afp_copy.sh writes); in evaluator.yml, the tests of the command
+# line of the parser (parser/test_parser_cli.py), the check of the corpus of
 # the translator (parser/test_corpus.py), the test of the documentation for
 # AI agents (parser/test_skill.py), the tests of the trace of a host
 # (parser/test_host.py) and of the adapter for Claude Code

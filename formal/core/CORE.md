@@ -41,7 +41,7 @@ Value constants, names and `DEFAULT` can only appear as operands of the comparis
 
 **Truth values.** 𝔹⊥ = {T, F, ⊥}, represented as `bool option` with ⊥ = `None`.
 
-**Words for the third value and its neighbours.** The texts of this repository use each of these words in one meaning:
+**Words for the third value and its neighbours.** This file, the theories of `formal/core` and their document use each of these words in one meaning:
 
 | Word | Meaning | Where the theories define it |
 |---|---|---|
