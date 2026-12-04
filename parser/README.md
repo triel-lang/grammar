@@ -51,8 +51,9 @@ A reference parser for TRIEL v2.5, built from the published grammar
   to demonstrate.
 - A diagnostic tool: `--check-ambiguity` reports when the grammar admits more
   than one parse tree for a given input, and then exits with 1. Every example
-  and every probe input of `test_ambiguity.py` has exactly one; `TECHNICAL_REPORT.md` §2.12 states
-  what this establishes and what it does not.
+  and every probe input of `test_ambiguity.py` has exactly one;
+  `TECHNICAL_REPORT.md` §2.12 states what this establishes and what it does
+  not.
 
 ## What the parser is not
 

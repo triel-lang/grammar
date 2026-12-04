@@ -19,30 +19,29 @@ jobs   No two jobs of all the files of .github/workflows whose name ends in
        job, its name:, without one its key, is the name of its check run. Each
        such name is reported with every job that has it (file and key). Each
        check in REQUIRED is the name of exactly one job of these files. That
-       job runs on every push to main and stage*: the branches of on.push
-       hold main and stage* and no pattern that starts with !, and on.push
-       has no paths, paths-ignore,
-       branches-ignore, tags or tags-ignore; on.pull_request, if there is one,
-       has no paths or paths-ignore. The job has no if other than always(), no
-       continue-on-error, no strategy and no uses. The needs of the job
-       evaluate of evaluator.yml are exactly the other jobs of that file, as
-       the file lists them. Every job of every file has, if it has name:, a
-       string that is not empty and holds no ${{; no job has a name that
-       differs from a check of REQUIRED only in case or in blanks at its ends.
-       A file whose name ends in .yml or .yaml with a capital letter is a
-       problem, and is read as the others; so is a file with both the key on
-       and the key "on" (YAML 1.1 reads the key on as true).
-       Further, for each check of REQUIRED: its on.pull_request, if there is
-       one with a value, is a mapping; a pattern of the branches of on.push
-       that starts with ! is a problem unless it is exactly FINAL_ONLY (the
-       image of the artifact is built on main and on the branches whose
+       job runs on every push to main and stage*: the branches of on.push hold
+       main and stage* and no pattern that starts with !, and on.push has no
+       paths, paths-ignore, branches-ignore, tags or tags-ignore;
+       on.pull_request, if there is one, has no paths or paths-ignore. The job
+       has no if other than always(), no continue-on-error, no strategy and no
+       uses. The needs of the job evaluate of evaluator.yml are exactly the
+       other jobs of that file, as the file lists them. Every job of every
+       file has, if it has name:, a string that is not empty and holds no ${{;
+       no job has a name that differs from a check of REQUIRED only in case or
+       in blanks at its ends. A file whose name ends in .yml or .yaml with a
+       capital letter is a problem, and is read as the others; so is a file
+       with both the key on and the key "on" (YAML 1.1 reads the key on as
+       true). Further, for each check of REQUIRED: its on.pull_request, if
+       there is one with a value, is a mapping; a pattern of the branches of
+       on.push that starts with ! is a problem unless it is exactly FINAL_ONLY
+       (the image of the artifact is built on main and on the branches whose
        names begin with stage, except those with a dash after stage: the
-       pattern !stage*-*); its job, unless it is evaluate,
-       has no needs (a job it waits for could be skipped, and the check with
-       it). A key that differs from one of CASE_KEYS only in the case of its
-       letters is a problem at the top level of every file, and in on,
-       on.push, on.pull_request and the job of each check of REQUIRED: GitHub
-       does not read it as that key.
+       pattern !stage*-*); its job, unless it is evaluate, has no needs (a job
+       it waits for could be skipped, and the check with it). A key that
+       differs from one of CASE_KEYS only in the case of its letters is a
+       problem at the top level of every file, and in on, on.push,
+       on.pull_request and the job of each check of REQUIRED: GitHub does not
+       read it as that key.
 order  In the job build-evaluator of evaluator.yml each of the steps of ORDER
        is there exactly once, in the order of ORDER (other steps may stand
        between them). The steps of EXPORT are there exactly once each, one
