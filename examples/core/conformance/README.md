@@ -42,7 +42,7 @@ No other line is compared on either level; in particular `SPEC`, `METADATA`, `RE
 
 `verdicts`: the `.scn` files of the 47 scenarios of tag `v2.5.1` have not changed since the tag, and neither have the `verdicts` lines of their `.expected` files: 14 of these files have gained one `MONITOR` line each, and the other 33 are unchanged. The exported code `evaluator/generated/TRIEL.hs` differs from that of the tag only in what the monitor adds: its functions, the constructor of the `MONITOR` line in the type `Line`, the monitor lines appended to the report by `evaluate_trace`, and the export of `enforce`, `check_action` and `Value_order`. Apart from that line of `evaluate_trace`, no function that existed at the tag has changed; `map_filter`, `does` and `evt` have only moved within the file.
 
-`monitor`: additional. The `MONITOR` lines follow decision 37 of [`formal/core/CORE.md`](../../../formal/core/CORE.md#9-design-decisions-forced-by-the-theory), section 9, which was made after tag `v2.5.1`.
+`monitor`: additional. The `MONITOR` lines follow decision 37 of [`formal/core/CORE.md`](../../../formal/core/CORE.md#9-design-decisions), section 9, which was made after tag `v2.5.1`.
 
 ## Passing
 

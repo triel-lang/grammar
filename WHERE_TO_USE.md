@@ -98,7 +98,7 @@ The expected reports were derived by hand from the text of the specifications; [
 **Proved.**
 
 - The semantics of the core of TRIEL is formalised in Isabelle/HOL ([`formal/core`](formal/core/CORE.md)).
-- Every verdict and every decision of a monitor in a report is computed by code that Isabelle exports from these theories (`evaluator/generated/TRIEL.hs`), and CI checks that the committed code is exactly the exported code. Trusted beyond the proofs: Isabelle's code generator and GHC (`formal/core/CORE.md`, section 10.6).
+- Every verdict and every decision of a monitor in a report is computed by code that Isabelle exports from these theories (`evaluator/generated/TRIEL.hs`), and CI checks that the committed code is exactly the exported code. Trusted beyond the proofs (`formal/core/CORE.md`, section 10.6): Isabelle's code generator and GHC. The theorems are about strings of ASCII characters: a string or a name with another character, in a trace or in a specification, is outside the type they are proved for.
 - Among the proved properties: on the trace in which every action that the monitor of a prohibition blocks is replaced by an entry without an action, that prohibition is not breached (`enforce_sound`); and a decision once made does not change when entries are added to the trace, unless the longer trace is rejected.
 - The number of proved statements is printed by `python3 artifact/count_statements.py formal/core/*.thy`.
 
