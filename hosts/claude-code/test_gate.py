@@ -4427,3 +4427,47 @@ def test_help_with_any_other_argument_holds(tmp_path, line):
     r = subprocess.run([sys.executable, "-I", GATE] + args, input=stdin, capture_output=True,
                        text=True, encoding="utf-8", cwd=tmp_path)
     assert (r.returncode, r.stdout) == (2, ""), (r.returncode, r.stdout[:200], r.stderr[:200])
+
+
+def test_status_with_a_missing_state_directory_creates_nothing(tmp_path):
+    """gate.py status with a state directory that does not exist, where the hooks would
+    create it, prints what it prints for an existing empty one and exits 0, and the
+    directory, its missing parent and the lock file are still not there afterwards."""
+    missing = tmp_path / "missing"
+    x = Mandate(tmp_path / "a", config={"state_dir": str(missing / "state")})
+    y = Mandate(tmp_path / "b")
+    y.state_dir.mkdir()
+    r, e = x.run(["status"], now=T0), y.run(["status"], now=T0)
+    assert (e.returncode, json.loads(e.stdout)) == (0, {"activation": None, "unrecorded": []}), e.stderr
+    assert (r.returncode, r.stdout, r.stderr) == (0, e.stdout, "")
+    assert not os.path.lexists(missing)
+
+
+@pytest.mark.parametrize("place", ["file", "dangling", "dangling/", "dangling parent"])
+def test_status_with_no_directory_in_the_place_of_the_state_directory_exits_2(tmp_path, place):
+    """A regular file, a link that leads nowhere (also written with a trailing slash), or such
+    a link as the parent of the state directory: status exits 2 with nothing on standard
+    output, and does not report a mandate never activated."""
+    where = tmp_path / "place"
+    if place == "file":
+        where.write_text("")
+    else:
+        where.symlink_to(tmp_path / "nowhere")
+    sd = {"file": str(where), "dangling": str(where), "dangling/": str(where) + "/",
+          "dangling parent": str(where / "state")}[place]
+    x = Mandate(tmp_path / "m", config={"state_dir": sd})
+    r = x.run(["status"], now=T0)
+    assert (r.returncode, r.stdout) == (2, ""), (r.returncode, r.stdout, r.stderr)
+
+
+def test_status_reads_a_state_directory_named_through_dotdot(tmp_path):
+    """A mandate activated, then state_dir written as <a folder that does not exist>/../<the
+    state directory>: status exits 0 and shows the activation, since the hooks reach the
+    activated state through that path."""
+    x = Mandate(tmp_path, data={"approvals": []})
+    x.activate()
+    x.config["state_dir"] = str(tmp_path / "nowhere") + "/../" + x.state_dir.name
+    x.write_config()
+    r = x.run(["status"], now=T0)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout)["activation"] == x.state()["activation"] is not None

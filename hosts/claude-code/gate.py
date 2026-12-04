@@ -1311,6 +1311,32 @@ def history_input(ks, rec):
     return f["tool_input"]
 
 
+def state_missing(cfg) -> bool:
+    """Whether the state directory is missing exactly where state_dir would create it:
+    no part of the path is .., os.lstat finds neither it nor its parents up to the first
+    one that it finds, and that one is a directory (a link to a directory included).
+    Any other case (a file or a link that leads nowhere on the way, .., another error
+    of os.lstat) is not missing: status then reads as the hooks do, and fails as they
+    would."""
+    import os
+    from pathlib import Path
+    d = Path(cfg["state_dir"])
+    if ".." in d.parts:
+        return False
+    p = d
+    while True:
+        try:
+            os.lstat(p)
+        except FileNotFoundError:
+            if p.parent == p:
+                return False
+            p = p.parent
+            continue
+        except OSError:
+            return False
+        return p != d and os.path.isdir(p)
+
+
 def status(cfg, h) -> int:
     """The state at the host clock h, without changing it: the age of each
     pending call and the seconds until its outcome becomes unknown; a pending
@@ -1318,9 +1344,12 @@ def status(cfg, h) -> int:
     that were not recorded, read under the same lock as the state."""
     import json
     from decimal import Decimal
-    with locked(cfg):
-        st = load_state(cfg)
-        ks = marks(cfg)
+    if state_missing(cfg):  # nothing to read, and nothing is created
+        st, ks = None, []
+    else:
+        with locked(cfg):
+            st = load_state(cfg)
+            ks = marks(cfg)
     ids = set()
     if st is not None:
         for where in ("pending", "unknown", "not_executed", "conflicts"):
