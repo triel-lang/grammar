@@ -360,7 +360,9 @@ salt_ref           ::= identifier
    is unique per specification instance and never reused across
    instances; a compiler MUST reject a HASH constraint whose salt_ref
    points to a METADATA factor with a fixed, specification-wide
-   literal default, since that is a constant, not a salt. *)
+   literal default, since that is a constant, not a salt. A salt known
+   to the verifier does not prevent this search; it prevents
+   precomputed tables and correlation across instances. *)
 
 zk_visibility      ::= "self" | "ALL"
 
