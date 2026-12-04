@@ -359,7 +359,7 @@ jobs:
           mutate M3 TRIEL_MFOTL_Norm.thy \
             '"Forb s a c = formula.And (Act s a) (formula.Prev Interval.all (Pc c))"' \
             '"Forb s a c = formula.And (Act s a) (Pc c)"'
-          # M4: the monitor blocks only when the condition is true, not when it is unknown.
+          # M4: the monitor blocks only when the condition is true, not when it is undefined.
           mutate M4 TRIEL_MFOTL_Norm.thy \
             '"Blk s a c = formula.And (Act s a) (formula.Prev Interval.all (formula.Neg (Nc c)))"' \
             '"Blk s a c = formula.And (Act s a) (formula.Prev Interval.all (Pc c))"'

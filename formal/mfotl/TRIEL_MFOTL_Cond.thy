@@ -252,7 +252,7 @@ theorem bridge_false:
   shows "eval c (st \<pi> j) = Some False \<longleftrightarrow> Formula.sat \<sigma> v j (Nc c)"
   using bridge_cond[OF assms(2-4)] by blast
 
-text \<open>Unknown blocks: a prohibition blocks unless its condition is known to be false.\<close>
+text \<open>An undefined condition blocks: a prohibition blocks unless its condition is false.\<close>
 
 theorem bridge_blocks_cond:
   assumes "is_trace \<pi>" and "enc_pre C \<pi> \<sigma>" and "j < length \<pi>" and "econsts c \<subseteq> C"
