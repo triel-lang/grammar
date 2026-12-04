@@ -4393,3 +4393,37 @@ def test_hash_approve_round_trip(tmp_path):
         r = run_approve(*[s for kv in args.items() for s in kv], cwd=tmp_path)
         assert (r.returncode, r.stdout) == (2, ""), bad
         assert r.stderr.startswith("approve.py: "), r.stderr
+
+
+@pytest.mark.parametrize("flag", ["--help", "-h"])
+def test_help_alone_prints_the_docstring_and_exits_0(flag):
+    """gate.py --help or -h as the only argument, run as a program: the usage with the
+    docstring of the module on standard output, nothing on standard error, exit 0."""
+    r = subprocess.run([sys.executable, "-I", GATE, flag], capture_output=True, text=True,
+                       encoding="utf-8")
+    head = next(line.strip() for line in gate.__doc__.splitlines() if line.strip())
+    assert (r.returncode, r.stderr) == (0, ""), (r.returncode, r.stderr)
+    assert r.stdout.startswith("usage: gate.py") and head in r.stdout, r.stdout[:300]
+
+
+@pytest.mark.parametrize("line", [
+    ["pre", "--help", "--config", "CFG"],
+    ["post", "--help", "--config", "CFG"],
+    ["--config", "CFG", "--help"],
+    ["--help", "--config", "CFG"],
+    ["--now", "pre", "--help", "--config", "CFG"],
+    ["--hel"],
+    ["--help", "--help"],
+    ["-h", "pre", "--config", "CFG"]])
+def test_help_with_any_other_argument_holds(tmp_path, line):
+    """--help or -h with any other argument, or an abbreviation of --help, is not help: the
+    command exits 2 with nothing on standard output, so that a hook pre with --help holds
+    the call and a hook after a call leaves its event not recorded. Each line gets the input
+    of a PostToolUse on standard input."""
+    x = Mandate(tmp_path)
+    args = [str(x.config_path) if a == "CFG" else a for a in line]
+    stdin = json.dumps({"hook_event_name": "PostToolUse", "tool_name": PAY, "tool_input": {},
+                        "tool_use_id": "t1", "tool_response": {"ok": True}})
+    r = subprocess.run([sys.executable, "-I", GATE] + args, input=stdin, capture_output=True,
+                       text=True, encoding="utf-8", cwd=tmp_path)
+    assert (r.returncode, r.stdout) == (2, ""), (r.returncode, r.stdout[:200], r.stderr[:200])

@@ -179,6 +179,12 @@ def run(argv, ctx) -> int:
     ap.add_argument("--not-executed", action="store_true")
     ap.add_argument("--drop-mark", action="store_true")
     ap.add_argument("--at")
+    if argv == ["-h"] or argv == ["--help"]:
+        # Help only as the only argument: with any other, argparse's help would exit 0 and
+        # let the call of a hook go on. A help that cannot be written is a failure: 2.
+        ap.print_help()
+        sys.stdout.flush()
+        return 0
     args = ap.parse_args(argv)
     ctx["command"] = args.command
     if args.command in HOOKS:

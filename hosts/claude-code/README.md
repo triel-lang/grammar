@@ -117,7 +117,7 @@ While the outcome of any call is unknown, every action the specification decides
 
 ## Commands of the operator
 
-The operator of the host runs them; the agent has no access to them (section "What the agent must not be able to change"). They take `--config` like the hooks.
+The operator of the host runs them; the agent has no access to them (section "What the agent must not be able to change"). They take `--config` like the hooks. `gate.py --help` (or `-h`) as the only argument prints the usage, the docstring of `gate.py`, and exits 0; with any other argument `--help` is not help: the command exits 2, so a hook `pre` with `--help` holds the call and a hook after a call leaves its event not recorded.
 
 - `gate.py activate` records the activation: the host clock that the gate gives the host module, and the answers of the module. The gate reads the clock again once the module has answered, and a reading later than that clock is from the future; a reading stamped while the module answered is accepted and is later than the activation, and, for a factor under `ON_STALE BLOCK`, has its `arrive` entry after entry 0. It is recorded once per mandate: the state (history, pending, unknown and conflicts) belongs to the mandate, not to a session of Claude Code, and survives sessions; a second activation while a state exists is refused and keeps the history.
 - `gate.py resolve ID --executed --at TIME`: the call ID was executed at TIME, not earlier than T and not later than the host clock. `gate.py resolve ID --not-executed`: it was not executed. A conflict is ended with `--executed --at TIME`, which gives the fact to the host module again.
