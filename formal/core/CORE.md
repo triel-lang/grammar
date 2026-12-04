@@ -230,7 +230,7 @@ In seven places the text of §2.5 of version 2.5 was incomplete; this formalisat
 
 ### 4.4 Not formalised
 
-These term forms have no denotation in §2.5 and are outside this theory: `ON … DO`, `WITHIN … ELSE`, `EXECUTE` and `ON_BREACH`. (`WITHIN … ELSE` at the top level of a block has a verdict semantics in section 8, and in the trace semantics it is read as the choice of its two obligations, section 10.3.) `IF`, `WHEN` and the one-entry term are in section 6; `REF` is resolved by substitution in section 10.3. The breach and deadline semantics of §2.6 are formalised in section 8, and the satisfaction of `INVARIANTS` in section 10.1.
+These term forms have no denotation in §2.5 and are outside this theory: `ON … DO`, `WITHIN … ELSE`, `EXECUTE` and `ON_BREACH`. (`WITHIN … ELSE` at the top level of a block has a verdict semantics in section 8, and in the trace semantics it is read as the choice of its two obligations, section 10.6, rule 12.) `IF`, `WHEN` and the one-entry term are in section 6; `REF` is resolved by substitution in section 10.3. The breach and deadline semantics of §2.6 are formalised in section 8, and the satisfaction of `INVARIANTS` in section 10.1.
 
 ## 5. The indicator predicate *Ex* (`TRIEL_Ex.thy`)
 
@@ -546,7 +546,7 @@ Points 1–14 are the points where §2.6 of version 2.5 was ambiguous or contrad
 17. **No deadline.** An obligation without a deadline is never breached. This is semantically sound, but a future analyser of specifications should warn about it: no verdict can hold such an obligation to account.
 18. **CURE_BY** takes a duration.
 19. **Activation entry.** Entry 0 of an implementation trace is the activation entry; actions are the events of later entries.
-20. **Scope of verdicts.** Verdicts are given to the top-level elements of a TERMS block. Deadlines inside composite terms are resolved at activation (and can reject it), but have no verdict of their own.
+20. **Scope of verdicts.** Verdicts are given to the top-level elements of a TERMS block. Deadlines inside composite terms are resolved at activation (and can reject it), but have no verdict of their own; the translator rejects them (section 10.6).
 21. **Handlers of prohibitions.** §2.6 defines continuations only for obligations. A handler bound to a prohibition may have only informational actions; the evaluator and the translator reject a continuation there (section 10.6, rule 4).
 
 ### 8.4 The amount of a penalty (`TRIEL_Penalty.thy`)
