@@ -197,6 +197,11 @@ jobs:
       - name: Tests of the translator and the driver
         run: python3 -m pytest -q parser/test_triel_to_core.py
 
+      # The exit code and the last line of triel_parser.py --check-ambiguity
+      # when a file has more than one parse tree.
+      - name: Tests of the command line of the parser
+        run: python3 -m pytest -q parser/test_parser_cli.py
+
   # The classification of the examples, the conformance suite, its manifest and
   # the self-check of run.py, and the tests of the trace of a host.
   check-conformance:

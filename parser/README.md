@@ -11,6 +11,9 @@ A reference parser for TRIEL v2.5, built from the published grammar
 - `triel_parser.py`: parses specifications; with `--check-ambiguity` it also
   reports the ambiguous nodes of each parse tree, and fails when a file has one
   (the derivations are counted in `test_ambiguity.py`).
+- `test_parser_cli.py`: the tests of the command line of `triel_parser.py`
+  with `--check-ambiguity`, its exit code and its last line when a file has
+  more than one parse tree.
 - `test_ambiguity.py`: the ambiguity regression tests and the check of the
   LALR(1) table (`TECHNICAL_REPORT.md` §2.12).
 - `test_documents.py`: every TRIEL excerpt of the documents, every grammar
