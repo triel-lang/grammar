@@ -54,7 +54,14 @@ def main(argv=None):
                 raise ValueError(f"{name} is not printable text")
         if a.config is not None:
             with open(a.config, encoding="utf-8") as f:
-                opts = json.load(f)["host_options"]["action_hash"]
+                cfg = json.load(f)
+            host = cfg.get("host_options") if isinstance(cfg, dict) else None
+            if isinstance(cfg, dict) and (host is None or isinstance(host, dict)) \
+                    and "action_hash" not in (host or {}):
+                print(f"approve.py: host_options of {a.config} has no key action_hash",
+                      file=sys.stderr)
+                return 2
+            opts = cfg["host_options"]["action_hash"]
         else:
             opts = json.loads(a.options)
         opts = action_hash.options(opts)

@@ -4471,3 +4471,18 @@ def test_status_reads_a_state_directory_named_through_dotdot(tmp_path):
     r = x.run(["status"], now=T0)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout)["activation"] == x.state()["activation"] is not None
+
+
+@pytest.mark.parametrize("config", [
+    {"host_options": {"approval": "approved"}},
+    {"repo": "/r"}])
+def test_approve_without_action_hash_names_the_key(tmp_path, config):
+    """approve.py --config with a configuration whose host_options has no key action_hash,
+    or that has no host_options, exits 2 and says so on standard error, with the path as
+    given, instead of printing a KeyError."""
+    path = tmp_path / "gate.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    r = run_approve("--config", str(path), "--id", "A1", "--tool", PAY, "--input", "{}",
+                    cwd=tmp_path)
+    assert (r.returncode, r.stdout) == (2, "")
+    assert r.stderr == f"approve.py: host_options of {path} has no key action_hash\n", r.stderr
