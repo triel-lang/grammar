@@ -3,8 +3,10 @@ name: Statuses of facts
 # The workflow runs when a push changes the core, its checks, formal/status or this file: on
 # main, on the branches stage* and status*, and on a pull request into main. It builds the
 # sessions of formal/status on the core: TRIEL_Status and TRIEL_Status2, then the checks of
-# their named facts, TRIEL_Status_Checks and TRIEL_Status2_Checks. Every check runs even when
-# an earlier one fails, so that a run shows which of them fail; the job fails if any does.
+# their named facts, TRIEL_Status_Checks and TRIEL_Status2_Checks. Every check of steps (1) to
+# (5) runs even when an earlier one fails, so that a run shows which of them fail; the checks
+# of the named facts (6) need the heaps of (5) and run only if (5) passes. The job fails if any
+# step fails.
 on:
   push:
     branches: [main, 'stage*', 'status*']
@@ -29,19 +31,20 @@ env:
   # workflow too.
   STATUS_DEFS_SHA256: 22fd9db879132c86c719cbacffb1e26c34c9f3d82ff2b2e70ee00d8363976daf
   STATUS_STATEMENTS_SHA256: eb1f3b1fedc9ed2f67a5e465afc816ed3947517eb35d397a2780b9307a2eb3a4
-  STATUS_ROOT_SHA256: e22a25e1005fd958aee548f21ef2f19b4c56ffbb366e4c55bd48cc15bc2bc0a5
+  STATUS_ROOT_SHA256: 229287dc9ef24983b00bb51c6c8e92a9f266c1ee15bb4a37671307ae34a309c8
   STATUS_CHECKS_SHA256: 44dc6616f2b427dec4670a45255066e4e638aceaf19dabe23ac994eeab5a5ef8
   STATUS2_DEFS_SHA256: 2c86bf2b4d60562b15437fe55074d91079a8d9accddc4f58c0124dd3a22ec8f6
   STATUS2_STATEMENTS_SHA256: da37c3148e054453e25657561ee00eff3ec25433fb16c960f05879e939109531
-  STATUS2_ROOT_SHA256: 7d1cc0927f0ecfb655676ea30234f28b5f00cbbe03a63c9efc5bff8e72344f06
+  STATUS2_ROOT_SHA256: 2406565457da70f958bbc656c138616bb2401103ba2cc41845830a8fb0b4529c
   STATUS2_CHECKS_SHA256: feec084fae4b2225e7f5b819a9cfe8e1f15bb7a555eb299c567217b6a3cc2a00
 
 jobs:
   status:
     runs-on: ubuntu-24.04
     steps:
-      # The token of the job is passed only to the step that posts the comment; the steps
-      # that build the theories of the branch do not get it.
+      # The token of the job goes to actions/checkout, which does not keep it
+      # (persist-credentials: false), and to the step that posts the comment; the steps that
+      # build the theories of the branch do not get it.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0

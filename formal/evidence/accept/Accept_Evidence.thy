@@ -1,7 +1,8 @@
 (*  Title:      Accept_Evidence.thy
-    Acceptance of the evidence of the value of a condition. Written by the maintainers, not by
-    the stage; the stage may not change this file (its SHA-256 is checked). Each lemma restates a
-    theorem of the session TRIEL_Evidence with every type variable carrying its sort, the
+    Acceptance of the evidence of the value of a condition. Written by the maintainers; a
+    change of the proofs (TRIEL_Evidence.thy) may not change this file (its SHA-256 is
+    checked in .github/workflows/evidence.yml). Each lemma restates a theorem of the session
+    TRIEL_Evidence with every type variable carrying its sort, the
     classes named in full (HOL.type, TRIEL_Core.value_order), and proves it by that theorem
     alone. The ML block at the end fails if a lemma uses a constant that is neither of the
     core (with HOL) nor one of the three constants of TRIEL_Evidence_Def named below; if a
@@ -102,8 +103,8 @@ ML \<open>
   fun consts_of th = Term.add_const_names (Thm.prop_of th) []
 
   (* (a) Every constant of a lemma is declared in the core (with HOL) or is one of the
-     three constants of TRIEL_Evidence_Def. A constant that the stage declares under a
-     name of the core is in neither. *)
+     three constants of TRIEL_Evidence_Def. A constant that TRIEL_Evidence.thy declares
+     under a name of the core is in neither. *)
   val core = @{theory TRIEL_Completions}
   val evid =
     ["TRIEL_Evidence_Def.evidence", "TRIEL_Evidence_Def.supports",

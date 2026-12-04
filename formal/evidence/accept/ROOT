@@ -1,5 +1,6 @@
 (* The acceptance of the evidence of the value of a condition. Written by the maintainers;
-   the stage may not change this file or Accept_Evidence.thy (their SHA-256 are checked). *)
+   a change of the proofs (TRIEL_Evidence.thy) may not change this file or Accept_Evidence.thy
+   (their SHA-256 are checked in .github/workflows/evidence.yml). *)
 
 session TRIEL_Evidence_Accept = TRIEL_Evidence +
   options [document = false]

@@ -1,6 +1,7 @@
 (*  Title:      Lex_Evidence.thy
-    The lexical check of TRIEL_Evidence.thy. Written by the maintainers, not by the stage;
-    the stage may not change this file (its SHA-256 is checked). The ML block reads the
+    The lexical check of TRIEL_Evidence.thy. Written by the maintainers; a change of
+    TRIEL_Evidence.thy may not change this file (its SHA-256 is checked in
+    .github/workflows/evidence.yml). The ML block reads the
     text of ../TRIEL_Evidence.thy and splits it into tokens with the lexer of Isabelle and
     the keywords that TRIEL_Evidence.thy sees: its header may import only
     TRIEL_Evidence_Def, which imports TRIEL_Core.TRIEL_Completions, as this theory does,
@@ -10,7 +11,7 @@
     cartouches and comments alike, holds a denied word (also inside a word, so that a
     method named in quotes or nested in a cartouche is found), an antiquotation, a control
     symbol or an escaped character; or if there is a lexical error. The session does not
-    import TRIEL_Evidence, so no code of the stage runs before or during this check.
+    import TRIEL_Evidence, so no code of TRIEL_Evidence.thy runs before or during this check.
 *)
 
 theory Lex_Evidence

@@ -14,6 +14,17 @@ and the theories of `accept/` and `lex/` by their SHA-256.
 Neither `eval`, nor the verdicts, nor the reported actions of the core (`ob_report`,
 `pr_report`) change.
 
+## Build
+
+From the root of the repository, with the PDF document of `TRIEL_Core` switched off in
+`formal/core/ROOT` (`options [document = false]`, as [`AGENTS.md`](../../AGENTS.md) says),
+the commands of the workflow, the second only if the first passes:
+
+```bash
+isabelle build -b -v -d formal/core -d formal/evidence -d formal/evidence/accept -d formal/evidence/lex TRIEL_Evidence_Lex
+isabelle build -v -d formal/core -d formal/evidence -d formal/evidence/accept -d formal/evidence/lex TRIEL_Evidence TRIEL_Evidence_Accept
+```
+
 ## Definition
 
 The evidence `evidence c σ` of a condition `c` in a state `σ` is a triple of lists of
@@ -61,8 +72,9 @@ part:
 | `PRESENT(x)` | `x` has a value | `([x], [], [])` |
 | | `x` has no value | `([], [x], [])` |
 
-The comparisons `==` and `>` of the grammar are `=` and `<` here, the latter with the
-operands exchanged. A part that decides the connective on its own is taken alone, even when the other part is
+The comparisons `==`, `!=`, `>` and `>=` of the grammar are `a = b`, `NOT (a = b)`,
+`b < a` and `b <= a` here ([`../core/CORE.md`](../core/CORE.md), section 3): `a != b` has
+the evidence of `a = b`, and `a > b` and `a >= b` have that of `b < a` and `b <= a`. A part that decides the connective on its own is taken alone, even when the other part is
 undefined; when both parts decide (`F AND F`, `T OR T`), the left one is taken. A
 comparison is undefined exactly when its joined evidence has a non-empty `U`.
 `PRESENT(x) = T` puts `x` into `X` with its value, although only its presence was read:

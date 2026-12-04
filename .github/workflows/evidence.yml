@@ -26,18 +26,19 @@ env:
   # The files of the maintainers: the definitions, the sessions and their acceptance. A change
   # of one of them is a change of this workflow too.
   EVIDENCE_DEF_SHA256: 441c880ccc80187229c5b1f0c3ba86db4fd6a630359a9a98a5888a467513e0f3
-  EVIDENCE_ROOT_SHA256: 0e984ed9483203d47a3caa8a4accf25de75516a4021f2515fe278b1530f90ab5
-  ACCEPT_ROOT_SHA256: 724e090cfd1c1eb682ff38f74fc92835e05f408d33e4351965dc2d6484deb7ab
-  ACCEPT_THY_SHA256: dd2498ca5bca7093c30cf1c5980012cbeee3ce119958ca1cce2177bad9e21bb4
-  LEX_ROOT_SHA256: c4f608ff0492f2a96967f3726d5daa0b72fda66c25201afe2838cadd97c1a7c0
-  LEX_THY_SHA256: a325fb14d3e439b8d6c48b416fe4b3eb01f0cef60d66b0236b26c492c66decb0
+  EVIDENCE_ROOT_SHA256: ac34e8584204771b0ecd4093da508f86f9dd229406cf22986b6a0d5287ce4d75
+  ACCEPT_ROOT_SHA256: f286b1644d91771b29fb4bda4b2e25980f025d0cdba52fc1a2b8fc70c75e2812
+  ACCEPT_THY_SHA256: 490882794cbd586e2a54bd4472694c40f096e3468a41be1950a28a8a5004f130
+  LEX_ROOT_SHA256: be2c173d3df5389f0554f6c45ac1b78924a72f64e1e6a641cf1db9988e877d34
+  LEX_THY_SHA256: a6c8a148535a998104c75054f9db1c33d57e505d9d0ac1aa7d3e1e7304c290e0
 
 jobs:
   evidence:
     runs-on: ubuntu-24.04
     steps:
-      # The token of the job is passed only to the step that posts the comment; the steps
-      # that build the theories of the branch do not get it.
+      # The token of the job goes to actions/checkout, which does not keep it
+      # (persist-credentials: false), and to the step that posts the comment; the steps that
+      # build the theories of the branch do not get it.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0

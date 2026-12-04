@@ -1,5 +1,6 @@
-(* The lexical check of TRIEL_Evidence.thy. Written by the maintainers; the stage may not
-   change this file or Lex_Evidence.thy (their SHA-256 are checked). The session reads
+(* The lexical check of TRIEL_Evidence.thy. Written by the maintainers; a change of the
+   proofs (TRIEL_Evidence.thy) may not change this file or Lex_Evidence.thy (their SHA-256
+   are checked in .github/workflows/evidence.yml). The session reads
    ../TRIEL_Evidence.thy as text and does not build it. *)
 
 session TRIEL_Evidence_Lex = TRIEL_Core +

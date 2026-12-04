@@ -1,5 +1,6 @@
-(* The evidence of the value of a condition. Written by the maintainers; the stage may not
-   change this file (its SHA-256 is checked). *)
+(* The evidence of the value of a condition. Written by the maintainers; a change of the
+   proofs (TRIEL_Evidence.thy) may not change this file (its SHA-256 is checked in
+   .github/workflows/evidence.yml). *)
 
 session TRIEL_Evidence = TRIEL_Core +
   options [document = false]

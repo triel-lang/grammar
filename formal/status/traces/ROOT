@@ -1,8 +1,9 @@
 (* Statuses of facts, part 2: statuses beside a trace, the verdicts and the monitor that read
    them, statuses that become known, and the value that a decision under ON_STALE BLOCK reads.
-   Written by the maintainers; the stage may not change this file (its SHA-256 is checked in
-   .github/workflows/status.yml). formal/status/README.md says what is proved. Built by that
-   workflow, from the root of the repository, with the PDF document of TRIEL_Core switched off:
+   Written by the maintainers; a change of the proofs may not change this file (its SHA-256 is
+   checked in .github/workflows/status.yml). formal/status/README.md says what is proved, and
+   how the workflow builds it. It can also be built, from the root of the repository, with the
+   PDF document of TRIEL_Core switched off, by:
 
      isabelle build -e -v -d formal/core -d formal/status -d formal/status/traces \
        TRIEL_Status2 TRIEL_Status2_Checks

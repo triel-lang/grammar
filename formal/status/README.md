@@ -24,6 +24,18 @@ theories of statements, the ROOT files and the theories of the checks by their S
 refuses in the four theories of proofs the commands and words that the workflow of the
 bridge to MFOTL refuses, and builds the four sessions anew.
 
+## Build
+
+The workflow [`.github/workflows/status.yml`](../../.github/workflows/status.yml) builds the
+two sessions, then the checks of their named facts on their heaps. From the root of the
+repository, with the PDF document of `TRIEL_Core` switched off in `formal/core/ROOT`
+(`options [document = false]`, as [`AGENTS.md`](../../AGENTS.md) says), its two commands are:
+
+```bash
+isabelle build -b -v -d formal/core -d formal/status -d formal/status/traces TRIEL_Status TRIEL_Status2
+isabelle build -e -v -d formal/core -d formal/status -d formal/status/traces TRIEL_Status_Checks TRIEL_Status2_Checks
+```
+
 ## Definitions
 
 Part 1 (`TRIEL_Status_Defs.thy`):

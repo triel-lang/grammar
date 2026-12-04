@@ -1,8 +1,9 @@
 (* Statuses of facts, part 1: a status kept beside a value, on one state, and the freshness of
    a factor under MAX_AGE and ON_STALE BLOCK read as such a status. Written by the maintainers;
-   the stage may not change this file (its SHA-256 is checked in .github/workflows/status.yml).
-   formal/status/README.md says what is proved. Built by that workflow, from the root of the
-   repository, with the PDF document of TRIEL_Core switched off:
+   a change of the proofs may not change this file (its SHA-256 is checked in
+   .github/workflows/status.yml). formal/status/README.md says what is proved, and how the
+   workflow builds it. It can also be built, from the root of the repository, with the PDF
+   document of TRIEL_Core switched off, by:
 
      isabelle build -e -v -d formal/core -d formal/status -d formal/status/traces \
        TRIEL_Status TRIEL_Status_Checks
