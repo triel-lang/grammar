@@ -94,9 +94,13 @@
 #          [main]" replaced by "    - paths: ['formal/**']"); at the end of
 #          parse-examples.yml the line Name: extra, and the line true: or on:
 #          with the same events as its first on (YAML 1.1 reads on and true as
-#          one key, so the file repeats a key and nothing else is wrong). The
-#          check must exit with 1 and name each check concerned as a word of
-#          its own (no letter, digit, _ or - next to it), or the file.
+#          one key, so the file repeats a key and nothing else is wrong).
+#          Further, two jobs of one name that is not a required check: a
+#          second job cla in a new extra.yml (cla, extra.yml and cla.yml
+#          named), and name: accept at the job summary of release.yml (accept
+#          and summary named). The check must exit with 1 and name each check
+#          concerned as a word of its own (no letter, digit, _ or - next to
+#          it), or the file.
 #   digit  the search for sorry, oops and axiomatization in three places, each
 #          run as CI or its script runs it, in a copy of HEAD: the step "Check
 #          for sorry, oops and axiomatization" of the job build of
@@ -991,6 +995,10 @@ test_jobs() {
     edit_wf "$c/$w/parse-examples.yml" append "true: {push: {branches: [main, 'stage*']}, pull_request: {branches: [main]}}"
   jobs_case "a second key on at the end of parse-examples.yml, unquoted" parse-examples.yml \
     edit_wf "$c/$w/parse-examples.yml" append "on: {push: {branches: [main, 'stage*']}, pull_request: {branches: [main]}}"
+  jobs_case "a second job cla in a new extra.yml" "cla extra.yml cla.yml" \
+    extra extra.yml cla ""
+  jobs_case "name: accept at the job summary of release.yml" "accept summary" \
+    edit_wf "$c/$w/release.yml" job-key summary "name: accept"
   wf_copy "$c" || { miss "no copy of .github/workflows"; return; }
   printf 'jobs: [\n' > "$c/$w/broken.yml"
   run_check jobs "$c"

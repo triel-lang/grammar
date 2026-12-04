@@ -14,10 +14,12 @@ steps  In evaluator.yml no job and no step has the key continue-on-error, with
        name:; a step without name: may not have if. No two steps of a job have
        the same name:, and no job or step has a key that differs from
        continue-on-error or if only in the case of its letters.
-jobs   Each check in REQUIRED is the name of exactly one job of all the files
-       of .github/workflows whose name ends in .yml or .yaml; the name of a job
-       is its name:, without one its key. That job runs on every push to main
-       and stage*: the branches of on.push hold main and stage* and no pattern
+jobs   No two jobs of all the files of .github/workflows whose name ends in
+       .yml or .yaml have the same name, in two files or in one: the name of a
+       job, its name:, without one its key, is the name of its check run. Each
+       such name is reported with every job that has it (file and key). Each
+       check in REQUIRED is the name of exactly one job of these files. That
+       job runs on every push to main and stage*: the branches of on.push hold main and stage* and no pattern
        that starts with !, and on.push has no paths, paths-ignore,
        branches-ignore, tags or tags-ignore; on.pull_request, if there is one,
        has no paths or paths-ignore. The job has no if other than always(), no
@@ -328,6 +330,13 @@ def jobs():
                     problems.append("%s: job %s: the name %r differs from a required check only in case or "
                                     "in blanks at its ends" % (f, key, name))
             found.setdefault(name, []).append((f, key, j, w))
+    # The name of a job is the name of its check run: one name, one job, required or not
+    # (a repeated required check is reported below, with its jobs).
+    for name, fs in found.items():
+        if len(fs) > 1 and name not in REQUIRED:
+            problems.append("%s: %d jobs have this name: %s; the name of a job is the name of its check run, "
+                            "and one name is that of one job"
+                            % (name, len(fs), ", ".join("%s job %s" % (f.name, k) for f, k, _, _ in fs)))
     for r in REQUIRED:
         fs = found.get(r, [])
         if not fs:
@@ -520,8 +529,9 @@ def main(argv):
         print("%s: no continue-on-error; if: at the %d jobs and steps of the list only, each with its value"
               % (EVALUATOR, len(IF)))
     elif argv[0] == "jobs":
-        print("each of the %d required checks is one job that runs on every push to main and stage* (a branch of "
-              "%s left out only by %r)" % (len(REQUIRED), "stage*", FINAL_ONLY))
+        print("no two jobs have one name; each of the %d required checks is one job that runs on "
+              "every push to main and stage* (a branch of %s left out only by %r)"
+              % (len(REQUIRED), "stage*", FINAL_ONLY))
     else:
         print("%s: the %d steps of the export in order, one after the other, each as pinned; %s: the %d steps in "
               "order, one after the other, each function defined once, the lines outside them as pinned"
