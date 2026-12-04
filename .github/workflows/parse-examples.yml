@@ -30,7 +30,8 @@ jobs:
             examples/core/*.triel
 
       # The examples corpus cannot detect ambiguity: every example is
-      # unambiguous, and --check-ambiguity above only warns.
+      # unambiguous, so --check-ambiguity above, which fails on an
+      # ambiguous node, passes on them.
       # These fragments are chosen to be ambiguous under the pre-fix
       # grammar and must each have exactly one derivation now.
       # The same script checks the LALR(1) table of the grammar (four

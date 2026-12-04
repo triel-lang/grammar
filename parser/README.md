@@ -8,8 +8,9 @@ A reference parser for TRIEL v2.5, built from the published grammar
 
 - `triel.lark`: the grammar, a rule-for-rule translation of the EBNF. The two
   are kept in step by hand.
-- `triel_parser.py`: parses specifications; `--check-ambiguity` counts their
-  derivations.
+- `triel_parser.py`: parses specifications; with `--check-ambiguity` it also
+  reports the ambiguous nodes of each parse tree, and fails when a file has one
+  (the derivations are counted in `test_ambiguity.py`).
 - `test_ambiguity.py`: the ambiguity regression tests and the check of the
   LALR(1) table (`TECHNICAL_REPORT.md` §2.12).
 - `test_documents.py`: every TRIEL excerpt of the documents, every grammar
@@ -49,7 +50,7 @@ A reference parser for TRIEL v2.5, built from the published grammar
   that files under `examples/` actually conform to the grammar they're meant
   to demonstrate.
 - A diagnostic tool: `--check-ambiguity` reports when the grammar admits more
-  than one parse tree for a given input. Every example and every probe input
+  than one parse tree for a given input, and then exits with 1. Every example and every probe input
   of `test_ambiguity.py` has exactly one; `TECHNICAL_REPORT.md` §2.12 states
   what this establishes and what it does not.
 
@@ -82,7 +83,8 @@ python3 parser/test_ambiguity.py
 python3 parser/test_documents.py
 ```
 
-Exit code is non-zero if any file fails to parse. The second, fourth and
+Exit code is non-zero if any file fails to parse or, with `--check-ambiguity`,
+has an ambiguous node in its parse tree. The second, fourth and
 fifth commands are those of `.github/workflows/parse-examples.yml`, which runs
 on every push to `main` and every pull request to `main`; the third checks one
 file for ambiguity.

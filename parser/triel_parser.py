@@ -5,11 +5,16 @@ Reference parser for TRIEL v2.5, built from the published EBNF
 
 Usage:
     python3 triel_parser.py FILE.triel [FILE2.triel ...]
-    python3 triel_parser.py --check-ambiguity FILE.triel   # diagnostic mode
+    python3 triel_parser.py --check-ambiguity FILE.triel [FILE2.triel ...]
+        # also fails when a file has an ambiguous node in its parse tree
 
-Exit code is 0 iff every given file parses successfully. This is meant to be
-run in CI against examples/*.triel so a grammar change or a new example that
-doesn't actually conform can never be merged silently again.
+Exit code is 0 iff every given file parses successfully and, with
+--check-ambiguity, no file has an ambiguous node (an _ambig node of the tree
+built with ambiguity="explicit"); otherwise 1. The number of such nodes is
+reported for each file, and is not the number of derivations, which
+test_ambiguity.py counts. This is meant to be run in CI against
+examples/*.triel so a grammar change or a new example that doesn't actually
+conform can never be merged silently again.
 """
 import sys
 import argparse
@@ -41,9 +46,11 @@ def count_ambig_nodes(tree) -> int:
     return count
 
 
-def check_file(path: Path, check_ambiguity: bool) -> bool:
+def check_file(path: Path, check_ambiguity: bool) -> tuple:
+    """(whether the file parses, whether it has an ambiguous node)."""
     source = path.read_text(encoding="utf-8")
     ok = True
+    ambiguous = False
 
     parser = build_parser(ambiguity="resolve")
     try:
@@ -61,11 +68,12 @@ def check_file(path: Path, check_ambiguity: bool) -> bool:
         tree = amb_parser.parse(source)
         n = count_ambig_nodes(tree)
         if n:
+            ambiguous = True
             print(f"        WARNING: {n} ambiguous parse node(s) in this file "
                   f"— the grammar admits more than one parse tree for this "
-                  f"input (see audit findings D-19/D-20/D-21).")
+                  f"input.")
 
-    return ok
+    return ok, ambiguous
 
 
 def main() -> int:
@@ -73,17 +81,24 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("files", nargs="+", type=Path)
     ap.add_argument("--check-ambiguity", action="store_true",
-                     help="Also report whether the input has more than one "
-                          "valid parse tree under the current grammar.")
+                     help="Also report, and fail with exit code 1, when the input "
+                          "has more than one valid parse tree under the current "
+                          "grammar.")
     args = ap.parse_args()
 
     all_ok = True
+    any_ambiguous = False
     for path in args.files:
-        if not check_file(path, args.check_ambiguity):
-            all_ok = False
+        ok, ambiguous = check_file(path, args.check_ambiguity)
+        all_ok = all_ok and ok
+        any_ambiguous = any_ambiguous or ambiguous
 
     if not all_ok:
         print("\nOne or more files did not parse against "
+              "TRIEL-grammar-v2_5-core.ebnf.")
+        return 1
+    if any_ambiguous:
+        print("\nOne or more files have more than one parse tree under "
               "TRIEL-grammar-v2_5-core.ebnf.")
         return 1
     print(f"\nAll {len(args.files)} file(s) parsed successfully.")
