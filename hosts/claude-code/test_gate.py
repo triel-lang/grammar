@@ -13,6 +13,12 @@ state of the mandate are in tmp_path. Neither the MCP SDK nor Claude Code is
 used here; the runs in Claude Code are described in README.md.
 
 The test does not skip: without the evaluator it fails.
+
+Many docstrings end with a sentence such as "A module that writes hexadecimal
+escapes in uppercase fails it.": it says what a host module, a gate or a writer
+would have to do wrong for the test to fail, and so what fault the test is there
+to catch. Such faulty variants were written to check the tests while they were
+made; they are not kept in the repository.
 """
 import ast
 import hashlib
@@ -867,8 +873,8 @@ def test_the_example_settings():
     for k in ("data_file", "approvals_file", "ledger_file", "executions_file"):
         assert cfg["host_options"][k].startswith(("/etc/triel/", "/var/lib/triel/")), k
     # Each path of the configuration and each file of the host module lies under a path of
-    # sandbox.filesystem.denyWrite and under a deny rule Edit(//DIR/**). Wrong settings and
-    # configuration: settings.json without Edit(//opt/triel/**), and a spec in /srv.
+    # sandbox.filesystem.denyWrite and under a deny rule Edit(//DIR/**). A settings.json
+    # without Edit(//opt/triel/**) fails it, and so does a configuration with a spec in /srv.
     rules = [d[len("Edit(/"):-len("/**)")] for d in deny
              if d.startswith("Edit(//") and d.endswith("/**)")]
     paths = [cfg[k] for k in gate.PATH_KEYS] + [v for k, v in cfg["host_options"].items()
@@ -1225,8 +1231,8 @@ def test_an_activation_with_a_reading_stamped_when_the_module_answers(tmp_path):
     has answered only bounds the readings. A reading stamped while the module answered is
     later than the activation, so the next decision, with no new reading, is allowed. On
     the clock of the system, since with --now both readings of the clock would be equal.
-    Wrong gate: activation_time_after_answers, which takes the clock read once the module
-    has answered as the time of the activation."""
+    A gate that takes the clock read once the module has answered as the time of the activation
+    fails it."""
     x = clocked_mandate(tmp_path, 0)
     r = x.run(["activate"])
     assert r.returncode == 0, r.stderr
@@ -1242,7 +1248,8 @@ def test_an_activation_with_a_reading_stamped_when_the_module_answers(tmp_path):
 
 def test_an_activation_with_a_reading_from_the_future(tmp_path):
     """A reading an hour ahead of the clock of the module is from the future at the
-    activation too. Wrong gate: no_future_check_at_activation."""
+    activation too. A gate that does not refuse a reading from the future at the activation
+    fails it."""
     x = clocked_mandate(tmp_path, 3600)
     r = x.run(["activate"])
     assert (r.returncode, first(r)) == (2, held("activation refused"))
@@ -1837,7 +1844,7 @@ class Direct:
 
 def test_the_example_host_module_amounts(tmp_path):
     """An amount is a decimal string; a JSON number has no value, the float 0.01 and the
-    integer 2 among them. Wrong module: amount_from_a_json_number."""
+    integer 2 among them. A module that reads an amount written as a JSON number fails it."""
     d = Direct(tmp_path)
     for amount, total in (("0.01", Decimal("0.01")), (0.01, None), (2, None),
                           ("0.010", Decimal("0.01")), ("0", None), ("-0.01", None),
@@ -1968,8 +1975,8 @@ def test_the_example_host_module_spends_what_it_chose(tmp_path):
 def test_the_example_host_module_a_fact_with_an_unknown_input(tmp_path):
     """resolve --executed gives the input None when the input of the call is not known: the
     approval chosen for the call is spent, and the total of the day has no value, since the
-    amount of that payment is not known. Wrong module: none_input_skipped_in_total, which
-    leaves such a payment out of the total."""
+    amount of that payment is not known. A module that leaves such a payment out of the total
+    fails it."""
     d = Direct(tmp_path, limit="0.05", approvals=[approval("A1", INVOICE[1])])
     assert d.ask(INVOICE[1], tid="t1")["call_approved"] is True
     d.take("t1", None, "2026-11-13T09:10:01Z")
@@ -1997,9 +2004,8 @@ def test_the_example_host_module_an_executed_amount_written_as_a_json_number(tmp
     """A payment executed with an amount written as a JSON number (a PostToolUse with
     another input, then resolve --executed) leaves the total of the day without a value,
     also after the file of executions is written again, by the fact of another call or by
-    the same fact with another time. Wrong modules: a_number_in_executions_becomes_a_string,
-    which reads the file with its numbers as Decimal and writes them back as strings, and
-    executed_amount_from_a_json_number, which counts such an amount."""
+    the same fact with another time. A module that reads the file with its numbers as Decimal
+    and writes them back as strings fails it, and so does one that counts such an amount."""
     d = Direct(tmp_path, limit="0.05")
     d.take("t1", dict(INVOICE[1], amount=0.01), "2026-11-13T09:08:00Z")
     assert d.ask(INVOICE[2], tid="t2")["day_total"] is None
@@ -2076,15 +2082,15 @@ def test_the_example_scripted_agent_with_and_without_the_gate(tmp_path):
 
 # --- The example: further cases of the host module and of the gate -----------------------
 #
-# Each test below fails on a wrong host module that the tests above let pass; the wrong
-# module is named in the docstring.
+# Each test below fails on a wrong host module that the tests above let pass; the
+# docstring says what such a module does.
 
 @pytest.mark.parametrize("how", ["missing", "a directory", "half-written JSON"])
 def test_the_example_host_module_earlier_form_holds_when_its_file_cannot_be_read(tmp_path, how):
     """The earlier form reads its file without catching an error: under DEFAULT, a file
     that cannot be read holds the call ("the gate failed"), never leaves the factor
-    without a value, which DEFAULT would turn into ALLOW. Wrong module: the earlier form
-    reads its file with the rule of the example and gives no value."""
+    without a value, which DEFAULT would turn into ALLOW. An earlier form that reads its file
+    with the rule of the example, and gives no value, fails it."""
     x = Mandate(tmp_path, terms="agent MUST_NOT pay WHEN DEFAULT(frozen, false)",
                 factors="frozen : Boolean METADATA", data={"values": {"frozen": True}})
     x.activate()
@@ -2104,8 +2110,8 @@ def test_the_example_host_module_earlier_form_holds_when_its_file_cannot_be_read
 def test_the_example_an_execution_with_another_input_spends_the_approval_of_that_input(tmp_path):
     """The gate decided on INV-1 (A1 chosen); PostToolUse came with the input of INV-2, and
     the operator resolved the call as executed with that input. The execution spends A1
-    and the approval of INV-2, so INV-2 cannot be paid again with it. Wrong module: it
-    spends only the approval chosen at pre."""
+    and the approval of INV-2, so INV-2 cannot be paid again with it. A module that spends only
+    the approval chosen at pre fails it."""
     x = Example(tmp_path, approvals=[approval("A1", INVOICE[1]), approval("A2", INVOICE[2])])
     assert x.decide(PAY, "t1", T0, INVOICE[1])[:2] == (0, [])
     assert x.ledger()["selected"]["t1"] == "A1"
@@ -2124,8 +2130,8 @@ def test_the_example_an_old_approval_keeps_a_new_one_of_the_same_input_from_coun
                                                                                       old):
     """An approval older than its term, or revoked, is still a candidate: a new approval of
     the same input makes two, and the call is held by TERMs 2, 3 and 4 with PENDING until
-    the old approval is taken out of approvals_file. Wrong module: one that drops the
-    approvals that cannot allow a payment from the candidates."""
+    the old approval is taken out of approvals_file. A module that drops the approvals that
+    cannot allow a payment from the candidates fails it."""
     first = ([approval("A1", INVOICE[1], granted="2026-11-13T08:50:00Z")] if old == "too old"
              else [approval("A1", INVOICE[1]), revocation("A1")])
     x = Example(tmp_path, approvals=first)
@@ -2143,7 +2149,7 @@ def test_the_example_a_fact_given_again_with_another_time(tmp_path):
     """A late PostToolUse records the payment at 23:59:20; the operator ends the conflict
     with resolve --executed --at 00:00:05 of the next day. The module follows the last
     fact the gate gave: the payment counts on the next day, as in the history of the
-    gate. Wrong module: it keeps the time of the first fact."""
+    gate. A module that keeps the time of the first fact fails it."""
     x = Example(tmp_path, limit="0.01",
                 approvals=[approval("A1", INVOICE[1], granted="2026-11-13T23:55:00Z"),
                            approval("A2", INVOICE[2], granted="2026-11-13T23:55:00Z")])
@@ -2172,9 +2178,9 @@ BAD_FILES = {  # a content that is not a file of its kind, for each file the mod
 @pytest.mark.parametrize("content", BAD_FILES["ledger_file"])
 def test_the_example_host_module_a_ledger_that_cannot_be_read(tmp_path, content):
     """The file can be written but not read as a ledger: the factors of the approval have
-    no value, and executed raises. Wrong modules: ledger_bad_content_is_empty and
-    ledger_unreadable_is_empty, which read such a ledger as empty, so that every spent
-    id is forgotten."""
+    no value, and executed raises. A module that reads such a ledger as empty, whether its
+    content is not of its form or it cannot be read at all, fails it: every spent id would be
+    forgotten."""
     d = Direct(tmp_path, approvals=[approval("A1", INVOICE[1])])
     Path(d.options["ledger_file"]).write_text(content, encoding="utf-8")
     a = d.ask(INVOICE[1])
@@ -2185,9 +2191,9 @@ def test_the_example_host_module_a_ledger_that_cannot_be_read(tmp_path, content)
 
 @pytest.mark.parametrize("content", BAD_FILES["executions_file"])
 def test_the_example_host_module_executions_that_cannot_be_read(tmp_path, content):
-    """Wrong modules: executions_bad_content_is_empty, a total of the day without the
-    executed payments, and executions_constants_accepted, which reads NaN, Infinity and
-    -Infinity as numbers."""
+    """A module that reads such a file as empty, and so gives a total of the day without the
+    executed payments, fails it, and so does one that reads NaN, Infinity and -Infinity as
+    numbers."""
     d = Direct(tmp_path, approvals=[approval("A1", INVOICE[1])])
     Path(d.options["executions_file"]).write_text(content, encoding="utf-8")
     assert d.ask(INVOICE[1])["day_total"] is None
@@ -2197,9 +2203,9 @@ def test_the_example_host_module_executions_that_cannot_be_read(tmp_path, conten
 
 @pytest.mark.parametrize("content", BAD_FILES["data_file"])
 def test_the_example_host_module_data_that_cannot_be_read(tmp_path, content):
-    """Wrong modules: data_bad_content_is_empty, which puts data without limits in the place
-    of a file it cannot read, and data_without_payees_lists_everyone, which takes a file
-    without the list of payees for a list with every payee on it."""
+    """A module that puts data without limits in the place of a file it cannot read fails it,
+    and so does one that takes a file without the list of payees for a list with every payee on
+    it."""
     d = Direct(tmp_path, approvals=[approval("A1", INVOICE[1])])
     Path(d.options["data_file"]).write_text(content, encoding="utf-8")
     a = d.ask(INVOICE[1])
@@ -2209,8 +2215,8 @@ def test_the_example_host_module_data_that_cannot_be_read(tmp_path, content):
 
 
 def test_the_example_host_module_a_choice_that_cannot_be_recorded(tmp_path):
-    """Wrong module: selection_write_failure_ignored, which approves a call whose choice
-    executed would not find."""
+    """A module that ignores a failure to record its choice, and so approves a call whose
+    choice executed would not find, fails it."""
     d = Direct(tmp_path, approvals=[approval("A1", INVOICE[1])])
     Path(d.options["ledger_file"] + ".tmp").mkdir()
     a = d.ask(INVOICE[1])
@@ -2219,7 +2225,7 @@ def test_the_example_host_module_a_choice_that_cannot_be_recorded(tmp_path):
 
 def test_the_example_host_module_a_recorded_choice_of_none_spends_every_approval(tmp_path):
     """Two approvals of one input: pre records no choice; the execution spends both.
-    Wrong module: recorded_no_choice_spends_nothing."""
+    A module that spends nothing when the choice recorded at pre is none fails it."""
     d = Direct(tmp_path, approvals=[approval("A1", INVOICE[1]), approval("A2", INVOICE[1])])
     assert d.ask(INVOICE[1])["call_approved"] is None
     assert d.file("ledger_file")["selected"] == {"t1": None}
@@ -2228,8 +2234,8 @@ def test_the_example_host_module_a_recorded_choice_of_none_spends_every_approval
 
 
 def test_the_example_host_module_an_activation_keeps_the_files_of_the_module(tmp_path):
-    """Wrong module: activation_wipes_files, which writes empty files at an activation and
-    forgets the spent ids and the executed payments."""
+    """A module that writes empty files at an activation, and so forgets the spent ids and the
+    executed payments, fails it."""
     d = Direct(tmp_path, approvals=[approval("A1", INVOICE[1])])
     assert d.ask(INVOICE[1])["call_approved"] is True
     d.take("t1", INVOICE[1], "2026-11-13T09:10:01Z")
@@ -2240,15 +2246,16 @@ def test_the_example_host_module_an_activation_keeps_the_files_of_the_module(tmp
 
 
 def test_the_example_host_module_an_approval_with_a_key_of_its_own(tmp_path):
-    """Wrong module: approval_form_not_checked."""
+    """A module that does not check the form of an approval, and takes one with a key of its
+    own, fails it."""
     d = Direct(tmp_path, approvals=[dict(approval("A1", INVOICE[1]), note="x")])
     a = d.ask(INVOICE[1])
     assert (a["call_approved"], a["approval_age"], a["approval_revoked"]) == (None, None, None)
 
 
 def test_the_example_host_module_values_do_not_replace_what_it_computes(tmp_path):
-    """data_file names factors that the module computes: the module's value counts. Wrong
-    module: data_file_values_override_computed."""
+    """data_file names factors that the module computes: the module's value counts. A module
+    that lets the values of data_file replace the factors it computes fails it."""
     d = Direct(tmp_path)
     data = example_data("0.01", [PAYEE_A])
     data["values"].update({"call_approved": True, "approval_age": 0, "approval_revoked": False,
@@ -2261,7 +2268,8 @@ def test_the_example_host_module_values_do_not_replace_what_it_computes(tmp_path
 
 
 def test_the_example_host_module_an_execution_whose_time_cannot_be_read(tmp_path):
-    """Wrong module: executed_time_unreadable_skipped."""
+    """A module that skips an execution whose time cannot be read, instead of leaving the total
+    without a value, fails it."""
     d = Direct(tmp_path)
     Path(d.options["executions_file"]).write_text(json.dumps({"executed": {"t0": {
         "tool": PAY, "tool_input": INVOICE[2], "time": "yesterday"}}}), encoding="utf-8")
@@ -2269,21 +2277,21 @@ def test_the_example_host_module_an_execution_whose_time_cannot_be_read(tmp_path
 
 
 def test_the_example_host_module_a_list_of_payees_with_a_non_string(tmp_path):
-    """Wrong module: payee_list_non_strings_ignored."""
+    """A module that ignores an entry of the list of payees that is not a string fails it."""
     d = Direct(tmp_path, payees=[PAYEE_A, 5])
     assert d.ask(INVOICE[1])["payee_listed"] is None
 
 
 def test_the_example_host_module_a_revocation_before_its_approval(tmp_path):
-    """A revocation counts wherever it stands in the file. Wrong module:
-    revocation_counts_only_after_its_approval."""
+    """A revocation counts wherever it stands in the file. A module that counts a revocation
+    only when it stands after its approval fails it."""
     d = Direct(tmp_path, approvals=[revocation("A1"), approval("A1", INVOICE[1])])
     assert d.ask(INVOICE[1])["approval_revoked"] is True
 
 
 def test_the_example_host_module_a_time_with_an_offset_that_would_look_fresh(tmp_path):
     """09:10 at +03:00 is 06:10 UTC; read as UTC it would be an approval of 5 minutes,
-    earlier than the clock. Wrong module: one that reads the time without its offset."""
+    earlier than the clock. A module that reads the time without its offset fails it."""
     d = Direct(tmp_path, approvals=[approval("A1", INVOICE[1],
                                              granted="2026-11-13T09:10:00+03:00")])
     a = d.ask(INVOICE[1], now="2026-11-13T09:15:00Z")
@@ -2298,8 +2306,7 @@ def test_the_example_host_module_a_time_with_an_offset_that_would_look_fresh(tmp
 def test_the_example_host_module_an_execution_not_of_its_form(tmp_path, record):
     """A record of executions_file with other keys than tool (a string), tool_input and
     time makes the file unreadable: the total of the day has no value, and executed
-    raises. Wrong module: one that takes a record without tool for a call of another
-    tool."""
+    raises. A module that takes a record without tool for a call of another tool fails it."""
     d = Direct(tmp_path, approvals=[approval("A1", INVOICE[1])])
     Path(d.options["executions_file"]).write_text(json.dumps({"executed": {"t0": record}}),
                                                   encoding="utf-8")
@@ -2310,8 +2317,8 @@ def test_the_example_host_module_an_execution_not_of_its_form(tmp_path, record):
 
 def test_the_example_host_module_an_exact_total_of_the_day(tmp_path):
     """0.01 executed and 0.0100000000000000000000000000001 asked for: the total is the
-    exact sum, greater than a limit of 0.02. Wrong module: one that adds with the 28
-    digits of the default context and gets 0.02."""
+    exact sum, greater than a limit of 0.02. A module that adds with the 28 digits of the
+    default context, and gets 0.02, fails it."""
     d = Direct(tmp_path, limit="0.02")
     d.take("t0", INVOICE[2], "2026-11-13T09:09:00Z")
     total = d.ask(dict(INVOICE[1], amount="0.0100000000000000000000000000001"))["day_total"]
@@ -2320,21 +2327,21 @@ def test_the_example_host_module_an_exact_total_of_the_day(tmp_path):
 
 def test_the_example_host_module_an_exact_age(tmp_path):
     """Granted 1e-27 s before g, decided at g + 600: the exact age is over 600, so it is
-    601. Wrong module: one that subtracts with the 28 digits of the default context and
-    gets 600."""
+    601. A module that subtracts with the 28 digits of the default context, and gets 600, fails
+    it."""
     d = Direct(tmp_path, approvals=[approval("A1", INVOICE[1],
                                              granted="1794560699.999999999999999999999999999")])
     assert d.ask(INVOICE[1], now="2026-11-13T09:15:00Z")["approval_age"] == 601
-    # The same in ISO-8601, 1e-19 s before g: the stamp is read exactly too. Wrong module:
-    # age_stamp_read_outside_exact, which reads it with 28 digits and gets 600.
+    # The same in ISO-8601, 1e-19 s before g: the stamp is read exactly too. A module that
+    # reads the stamp outside the exact context, with 28 digits, gets 600 and fails it.
     d = Direct(tmp_path / "iso", approvals=[approval(
         "A1", INVOICE[1], granted="2026-11-13T09:04:59.9999999999999999999Z")])
     assert d.ask(INVOICE[1], now="2026-11-13T09:15:00Z")["approval_age"] == 601
 
 
 def test_the_example_host_module_a_sum_or_an_age_too_long_to_be_exact(tmp_path):
-    """A sum or an age that the exact context cannot hold has no value. Wrong module: one
-    that rounds them."""
+    """A sum or an age that the exact context cannot hold has no value. A module that rounds
+    them fails it."""
     call = dict(INVOICE[1], amount="0.01" + "0" * 80 + "1")
     d = Direct(tmp_path, approvals=[approval("A1", call, granted="1794560699." + "9" * 80)])
     d.take("t0", INVOICE[2], "2026-11-13T09:09:00Z")
@@ -2342,17 +2349,16 @@ def test_the_example_host_module_a_sum_or_an_age_too_long_to_be_exact(tmp_path):
     assert (a["call_approved"], a["day_total"], a["approval_age"]) == (True, None, None)
     # An ISO-8601 stamp whose fraction is longer than 50 digits needs more than 60 digits
     # itself; a stamp 1e-19 s later than the clock is later than it. Neither has an age.
-    # Wrong module: age_stamp_read_outside_exact, which reads them with 28 digits, as 600
-    # and as 0.
+    # A module that reads the stamps outside the exact context, with 28 digits, as 600 and
+    # as 0, fails it.
     for i, granted in enumerate(("2026-11-13T09:04:59." + "9" * 51 + "Z",
                                  "2026-11-13T09:15:00.0000000000000000001Z")):
         d = Direct(tmp_path / f"iso{i}", approvals=[approval("A1", INVOICE[1], granted=granted)])
         a = d.ask(INVOICE[1], now="2026-11-13T09:15:00Z")
         assert (a["call_approved"], a["approval_age"]) == (True, None), granted
     # A stamp in seconds keeps the same rule: 61 significant digits have no age, 60 have
-    # one, and so do more digits with zeros after the 60th. Wrong module:
-    # stamp_in_seconds_at_any_length, which reads a stamp in seconds without rounding it
-    # in the exact context.
+    # one, and so do more digits with zeros after the 60th. A module that reads a stamp in
+    # seconds of any length without rounding it in the exact context fails it.
     for i, (granted, age) in enumerate((("1794560700." + "0" * 50 + "1", None),
                                         ("1794560700." + "0" * 49 + "1", 600),
                                         ("1794560700." + "0" * 49 + "1" + "0" * 5, 600))):
@@ -2366,8 +2372,8 @@ def test_the_example_an_amount_written_as_a_json_number(tmp_path):
     """The gate reads the input of the hook as JSON, where 0.01 written as a number is a
     binary float: 0.0100000000000000000001 and 1e-2 would be the same number. An amount
     written as a JSON number has no value, so the call, approved with that very number, is
-    held by TERM 5 with PENDING. Wrong module: amount_from_a_json_number, which reads a
-    float by its repr and an integer as it is."""
+    held by TERM 5 with PENDING. A module that takes an amount written as a JSON number, a
+    float by its repr and an integer as it is, fails it."""
     call = dict(INVOICE[1], amount=0.01)
     x = Example(tmp_path, approvals=[approval("A1", call)])
     code, terms, r = x.decide(PAY, "t1", T0, call)
@@ -2378,7 +2384,7 @@ def test_the_example_an_amount_written_as_a_json_number(tmp_path):
 # --- Values that the gate cannot write -----------------------------------------------------
 #
 # Each test below fails on a wrong gate, or a wrong host module, that the tests above let
-# pass; it is named in the docstring.
+# pass; the docstring says what such a gate or module does.
 
 NOT_A_NUMBER = "a number that JSON cannot write"
 NOT_UTF8 = "a string that UTF-8 cannot write"
@@ -2466,8 +2472,9 @@ def test_an_input_that_the_gate_cannot_write_holds_the_call(tmp_path, bad):
     under a key that JSON escapes; or a key with a lone surrogate. The call is held with
     the kind and the path of the value, the journal has held with the same reason, no
     record is pending, and every file of the gate and of the module stays strict JSON.
-    Wrong gates: json_loads_as_now, top_level_only, keys_not_checked, arrays_not_checked
-    and path_key_not_escaped."""
+    A gate that reads the input with plain json.loads fails it, and so do one that checks only
+    the top level of the input, one that does not check the keys, one that does not check the
+    elements of an array, and one that does not escape a key in the path of the reason."""
     x = example_with_a_rate(tmp_path)
     cases = ([KEY] if bad == "a key" else
              [(text.replace("@", BAD[bad][0]), path, BAD[bad][1]) for text, path in PLACES])
@@ -2483,8 +2490,8 @@ def test_an_input_that_the_gate_cannot_write_holds_the_call(tmp_path, bad):
 
 def test_a_repeated_pre_with_an_input_that_the_gate_cannot_write_removes_the_record(tmp_path):
     """A PreToolUse that comes again for a pending call with such an input is held for a
-    reason of the decision: the earlier record goes. Wrong gate: input_check_before_lock,
-    which holds the call before it takes the lock and leaves the record."""
+    reason of the decision: the earlier record goes. A gate that checks the input, and holds
+    the call, before it takes the lock, and so leaves the record, fails it."""
     x = example_with_a_rate(tmp_path)
     assert x.pre(CONVERT, "c1", T0, EXCHANGE) == (0, "")
     assert list(x.state()["pending"]) == ["c1"]
@@ -2519,8 +2526,9 @@ def test_an_event_with_an_input_that_the_gate_cannot_write_is_not_recorded(m, ev
     of PostToolUse, PostToolUseFailure or PermissionDenied, for a pending call and for a
     call recorded as not executed: the event is not recorded, its mark stays with the input
     null, and the same payment is held by the mark; every file stays strict JSON. The
-    operator removes the mark after each value. Wrong gates: after_events_unchecked,
-    null_only_for_numbers and mark_only_for_not_executed."""
+    operator removes the mark after each value. A gate that does not check the input of the
+    events after a call fails it, and so do one that writes the input of the mark as null only
+    for a number, and one that makes the mark only for a call recorded as not executed."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     if record == "not executed":
         assert m.command("resolve", "t1", "--not-executed", now="2026-11-13T09:10:30Z") == (0, "")
@@ -2547,7 +2555,8 @@ def test_an_event_with_an_input_that_the_gate_cannot_write_is_not_recorded(m, ev
 
 def test_a_value_that_the_gate_cannot_write_outside_the_input_of_the_call(m):
     """The gate checks the input of the call only: NaN in tool_response changes nothing,
-    and the call is executed. Wrong gate: whole_input_checked."""
+    and the call is executed. A gate that checks the whole input of the hook, not only the
+    input of the call, fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     r = m.run(["post"], stdin=raw_hook(m, "PostToolUse", PAY, "t1", '{"to": "acme"}',
                                        tail=', "duration_ms": 5, "tool_response": {"n": NaN}'),
@@ -2559,8 +2568,8 @@ def test_a_value_that_the_gate_cannot_write_outside_the_input_of_the_call(m):
 def test_a_duration_that_is_not_a_finite_number_is_left_out(tmp_path):
     """duration_ms that is not a finite number of milliseconds from 0 up, an integer too
     long to read among them, is left out: E is the time PostToolUse came, rounded up, here
-    3 s after T. NaN is the control. Wrong gate: duration_inf_taken, which subtracts an
-    infinite duration and makes E = T."""
+    3 s after T. NaN is the control. A gate that subtracts an infinite duration, and so makes E
+    = T, fails it."""
     x = Mandate(tmp_path, host="scripted", answers={"approved": True})
     x.activate()
     for i, d in enumerate(["Infinity", "-Infinity", "1e400", "-1e400", "1" + "0" * 5000, "NaN"]):
@@ -2607,8 +2616,8 @@ WRITES = [(w, v) for w in ("state", "journal", "trace", "host module", "mark")
 def test_the_writers_refuse_a_value_that_they_cannot_write(tmp_path, writer, value):
     """The state, the journal, a trace, a file of the host module and a mark, each given NaN
     and (but the mark, which has no such string by its making) a lone surrogate: the writer
-    raises, and every file stays as it was, byte for byte. Wrong writers: allow_nan_default
-    for each writer, and surrogate_written for each writer but the mark."""
+    raises, and every file stays as it was, byte for byte. Each writer fails it if it leaves
+    allow_nan at its default, and each writer but the mark if it writes a lone surrogate."""
     cfg = {"state_dir": str(tmp_path / "state")}
     d = Path(cfg["state_dir"])
     (d / "traces").mkdir(parents=True)
@@ -2631,9 +2640,9 @@ def test_the_example_host_module_a_number_that_a_binary_float_does_not_hold(tmp_
                                                                            field):
     """A number that a binary float does not hold, written by hand into a payment of the day
     before, makes the file of executions unreadable at once, before any write: the total of
-    the day has no value, and executed raises. Wrong module: plain_json_takes_infinity,
-    which reads such a number as an infinity, so the file is read and the payment of the
-    day before is left out."""
+    the day has no value, and executed raises. A module that reads such a number as an
+    infinity, so that the file is read and the payment of the day before is left out, fails
+    it."""
     d = Direct(tmp_path, approvals=[approval("A1", INVOICE[1])])
     rec = {"tool": PAY, "tool_input": dict(INVOICE[2], **{field: "@"}), "time": "2026-11-12T09:00:00Z"}
     Path(d.options["executions_file"]).write_text(
@@ -2649,7 +2658,7 @@ def test_the_example_host_module_a_number_that_a_binary_float_does_not_hold(tmp_
 def test_the_example_host_module_a_time_of_execution_written_as_a_number(tmp_path, time, total):
     """A time of execution written as a JSON number with a fraction or an exponent is a
     binary float and has no value, so the total of the day has none; an integer is read.
-    Wrong module: execution_time_from_a_float, which reads such a number by its repr."""
+    A module that reads such a number by its repr fails it."""
     d = Direct(tmp_path, limit="0.05")
     rec = {"tool": PAY, "tool_input": INVOICE[2], "time": "@"}
     Path(d.options["executions_file"]).write_text(
@@ -2659,7 +2668,8 @@ def test_the_example_host_module_a_time_of_execution_written_as_a_number(tmp_pat
 
 def test_an_error_that_utf8_cannot_write_is_written_as_null(m):
     """The error of PostToolUseFailure goes into the journal only as a string that UTF-8
-    can write; the failure of an atomic tool is recorded. Wrong gate: error_logged_raw."""
+    can write; the failure of an atomic tool is recorded. A gate that writes the error into the
+    journal as it came fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     r = m.hook("failure", "PostToolUseFailure", PAY, "t1", "2026-11-13T09:10:01Z", {"to": "acme"},
                error="\ud800")
@@ -2672,7 +2682,7 @@ def test_an_error_that_utf8_cannot_write_is_written_as_null(m):
 def test_a_tool_use_id_that_the_gate_cannot_write(m):
     """A tool_use_id with a lone surrogate, or not a string: pre holds the call before the
     host module; an event after the call is not recorded and makes no mark, and the
-    journal says so. Wrong gate: tid_unchecked."""
+    journal says so. A gate that does not check the tool_use_id fails it."""
     reason = "the input of the hook has no tool_use_id that the gate can write"
     for tid in ("\ud800", 5):
         assert m.pre(PAY, tid, T0, {"to": "acme"}) == (2, held(reason))
@@ -2732,7 +2742,7 @@ def test_an_event_that_does_not_get_the_lock_leaves_its_mark(m, event, record):
     holds the lock longer than three times check_timeout_seconds, and the event after the
     call gives up: it is not recorded, the journal says so, and its mark stays. The same
     payment is held by the mark, not allowed again nor held as waiting for the outcome.
-    Wrong gates: the gate without marks, and mark_only_for_post."""
+    A gate without marks fails it, and so does one that makes a mark only for PostToolUse."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     if record == "not executed":
         assert m.command("resolve", "t1", "--not-executed", now="2026-11-13T09:11:00Z") == (0, "")
@@ -2755,7 +2765,7 @@ def test_an_event_that_does_not_get_the_lock_leaves_its_mark(m, event, record):
 def test_an_event_killed_while_it_waits_for_the_lock_leaves_its_mark(m, event, record):
     """The hook is killed while it waits for the lock, as Claude Code kills a hook past
     its time: the mark it made before the wait stays, dead, and the same payment is held
-    by it. Wrong gate: mark_in_gave_up, which makes the mark only when the wait is over."""
+    by it. A gate that makes the mark only when the wait is over fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     if record == "not executed":
         assert m.command("resolve", "t1", "--not-executed", now="2026-11-13T09:11:00Z") == (0, "")
@@ -2783,8 +2793,8 @@ def test_a_live_mark_holds_and_resolve_waits_for_it(m):
     """A mark whose event still runs (a helper holds its flock, not the lock of the state):
     resolve refuses with either outcome and changes nothing, byte for byte; pre waits for
     the event. Once the event ends without removing it, the mark holds as one not
-    recorded. Wrong gates: resolve_removes_live_mark, live_mark_as_dead, and
-    drop_removes_live_mark, which lets --drop-mark remove a live mark."""
+    recorded. A gate whose resolve removes a live mark fails it, and so do one that takes a
+    live mark for a dead one and one that lets --drop-mark remove a live mark."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     holder = subprocess.Popen([sys.executable, "-I", "-c", MARK_HOLDER, str(HERE),
                                json.dumps(m.config), "post", json.dumps(mark_fields())],
@@ -2816,8 +2826,8 @@ except BlockingIOError:
 
 def test_the_mark_is_locked_before_it_has_its_name(tmp_path, monkeypatch):
     """Another process that tries the flock of the mark right after the link gives it its
-    name is refused: a mark is never seen dead while its event runs. Wrong gate:
-    lock_after_link."""
+    name is refused: a mark is never seen dead while its event runs. A gate that takes the
+    flock of the mark only after the link has given it its name fails it."""
     cfg = {"state_dir": str(tmp_path / "state")}
     link, tries = os.link, []
 
@@ -2834,7 +2844,8 @@ def test_the_mark_is_locked_before_it_has_its_name(tmp_path, monkeypatch):
 
 def test_an_event_whose_state_is_not_written_leaves_its_mark(m):
     """The state cannot be written: the event is not recorded, its mark stays, and the
-    journal says so. Wrong gate: mark_removed_in_finally."""
+    journal says so. A gate that removes the mark however the event ends, in a finally, fails
+    it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     (m.state_dir / "state.json.tmp").mkdir()
     r = after_event(m, "post", "t1", "2026-11-13T09:10:01Z", {"to": "acme"})
@@ -2848,8 +2859,9 @@ def test_an_event_whose_state_is_not_written_leaves_its_mark(m):
 
 def test_an_event_recorded_whose_line_is_not_written_removes_its_mark(m):
     """The state with the event is written and the journal cannot be: the mark is gone,
-    since it goes once the state is written and before the lines of the journal. Wrong
-    gate: mark_removed_after_save_state_returns."""
+    since it goes once the state is written and before the lines of the journal. A gate that
+    removes the mark only once save_state has returned, after the lines of the journal, fails
+    it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     journal = m.state_dir / "log.jsonl"
     journal.unlink()
@@ -2863,7 +2875,8 @@ def test_an_event_recorded_whose_line_is_not_written_removes_its_mark(m):
 def test_the_names_of_marks_keep_the_calls_apart(m):
     """Calls whose ids differ only where a name of a file could not show it, an id longer
     than a name of a file, and one not in ASCII: each has its own mark, and each mark goes
-    with its own resolve. Wrong gate: mark_named_like_traces."""
+    with its own resolve. A gate that names a mark after the id as it names a trace, not by the
+    sha256 of the id, fails it."""
     tids = ["a/b", "a_b", "x" * 300, "caf\u00e9"]
     for i, tid in enumerate(tids):
         r = m.run(["failure"], stdin=raw_hook(m, "PostToolUseFailure", PAY, tid,
@@ -2879,8 +2892,9 @@ def test_the_names_of_marks_keep_the_calls_apart(m):
 
 def test_a_second_event_leaves_the_mark_of_the_first_as_it_is(m):
     """A PostToolUse not recorded, then a second PostToolUse of the call that is recorded:
-    the mark of the first stays, byte for byte, and holds. Wrong gates: remove_any_mark and
-    mark_overwritten_by_second_event."""
+    the mark of the first stays, byte for byte, and holds. A gate whose recorded event removes
+    any mark of the call fails it, and so does one whose second event writes over the mark of
+    the first."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     r = m.run(["post"], stdin=raw_hook(m, "PostToolUse", PAY, "t1", '{"to": NaN}', duration_ms=5),
               now="2026-11-13T09:10:01Z")
@@ -2895,8 +2909,8 @@ def test_a_second_event_leaves_the_mark_of_the_first_as_it_is(m):
 
 def test_each_event_of_a_call_has_its_own_mark(m):
     """PostToolUseFailure not recorded, then PostToolUse not recorded: two marks, and since
-    PostToolUse came, resolve --not-executed is refused. Wrong gate: first_mark_wins, one
-    mark for a call."""
+    PostToolUse came, resolve --not-executed is refused. A gate that keeps one mark for a call,
+    the first, fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     for i, event in enumerate(("failure", "post")):
         r = m.run([event], stdin=raw_hook(m, AFTER[event][0], PAY, "t1", '{"to": NaN}',
@@ -2911,7 +2925,8 @@ def test_each_event_of_a_call_has_its_own_mark(m):
 
 def test_a_mark_that_cannot_be_written_whole_is_not_there(tmp_path, monkeypatch):
     """The write of the mark fails (os.write raises): no file stays under the name of the
-    mark, nor any other. Wrong gate: mark_written_in_place."""
+    mark, nor any other. A gate that writes the mark in place, under its name, instead of
+    linking it to its name once it is whole, fails it."""
     cfg = {"state_dir": str(tmp_path / "state")}
 
     def full(fd, data):
@@ -2927,7 +2942,8 @@ def test_a_mark_that_cannot_be_written_whole_is_not_there(tmp_path, monkeypatch)
 def test_other_files_in_the_folder_of_the_marks_are_not_marks(m):
     """A temporary file .tmp-x with the content of a mark, and files with other names: pre
     is not held, status does not show them, and an event that is recorded leaves neither a
-    mark nor a temporary file. Wrong gates: temp_counts_as_mark and temp_left."""
+    mark nor a temporary file. A gate that takes the temporary file for a mark fails it, and so
+    does one that leaves its temporary file behind."""
     d = m.state_dir / "unrecorded"
     d.mkdir()
     (d / ".tmp-x").write_text(json.dumps(mark_fields()))
@@ -2988,11 +3004,12 @@ def test_a_mark_that_cannot_be_read(m, corruption):
     a record of the state has it. resolve --executed of a pending call puts the input null
     into the history; without a record --executed is refused and --not-executed removes it;
     with the call in a conflict or in the history --executed ends and removes it; and
-    --drop-mark removes it. Wrong gates: skip_unreadable_marks,
-    unreadable_mark_uses_record_input, keys_only_mark_check, extra_keys_allowed,
-    unreadable_mark_blocks_conflict, lenient_parse (which reads a mark without the strict
-    parse), names_unchecked (which does not check that tool_name, subject and action are
-    strings) and input_written_truthy (which takes 1 and 0 for true and false)."""
+    --drop-mark removes it. A gate that skips the marks it cannot read fails it, and so do one
+    that puts the input of the record into the history for such a mark, one that checks only
+    the keys of a mark, one that allows keys beyond them, one in which such a mark keeps
+    --executed from ending a conflict, one that reads a mark without the strict parse, one that
+    does not check that tool_name, subject and action are strings, and one that takes 1 and 0
+    for true and false."""
     d = m.state_dir / "unrecorded"
 
     def put(tid):
@@ -3056,7 +3073,7 @@ def resolve(x, tid, *args, now="2026-11-13T09:20:00Z"):
 
 
 def test_resolve_with_marks_a_pending_call_executed(m):
-    """Wrong gate: resolve_ignores_mark, which leaves the marks."""
+    """A gate whose resolve ignores the marks, and leaves them, fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     put_mark(m, "t1", "post", "2026-11-13T09:10:01Z")
     assert resolve(m, "t1", "--executed", "--at", "2026-11-13T09:10:01Z") == (0, "")
@@ -3067,7 +3084,7 @@ def test_resolve_with_marks_a_pending_call_executed(m):
 
 
 def test_resolve_with_marks_an_unknown_call_not_executed(m):
-    """Wrong gate: resolve_ignores_mark."""
+    """A gate whose resolve ignores the marks fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     m.failure(PAY, "t1", "2026-11-13T09:10:01Z", {"to": "acme"}, is_interrupt=True)
     put_mark(m, "t1", "failure", "2026-11-13T09:10:02Z")
@@ -3077,8 +3094,8 @@ def test_resolve_with_marks_an_unknown_call_not_executed(m):
 
 def test_resolve_with_marks_a_call_not_executed_is_executed(m):
     """A call resolved as not executed whose PostToolUse came and was not recorded:
-    --executed puts it into the history and gives the fact to the module. Wrong gate:
-    resolve_ignores_mark, which refuses it as before."""
+    --executed puts it into the history and gives the fact to the module. A gate whose resolve
+    ignores the marks, and so refuses it as for a call without them, fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     assert resolve(m, "t1", "--not-executed", now="2026-11-13T09:11:00Z") == (0, "")
     put_mark(m, "t1", "post", "2026-11-13T09:11:30Z")
@@ -3089,7 +3106,7 @@ def test_resolve_with_marks_a_call_not_executed_is_executed(m):
 
 
 def test_resolve_with_marks_a_call_not_executed_stays(m):
-    """Wrong gate: resolve_ignores_mark."""
+    """A gate whose resolve ignores the marks fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     assert resolve(m, "t1", "--not-executed", now="2026-11-13T09:11:00Z") == (0, "")
     put_mark(m, "t1", "failure", "2026-11-13T09:11:30Z")
@@ -3106,7 +3123,7 @@ def conflict_of_t1(m):
 
 
 def test_resolve_with_marks_a_conflict_executed(m):
-    """Wrong gate: resolve_ignores_mark."""
+    """A gate whose resolve ignores the marks fails it."""
     conflict_of_t1(m)
     put_mark(m, "t1", "post", "2026-11-13T09:10:03Z", tool_input={"to": "evil"})
     assert resolve(m, "t1", "--executed", "--at", "2026-11-13T09:10:01Z") == (0, "")
@@ -3118,8 +3135,8 @@ def test_resolve_with_marks_a_conflict_executed(m):
 def test_resolve_with_marks_refusals_keep_the_marks(m):
     """A conflict with --not-executed, the call in the history with --not-executed, and the
     mark of PostToolUse of a call recorded as not executed with --not-executed: each is
-    refused, and the marks stay byte for byte. Wrong gates: refusal_removes_mark and
-    not_executed_drops_post_mark."""
+    refused, and the marks stay byte for byte. A gate that removes the marks when it refuses
+    fails it, and so does one whose --not-executed drops the mark of PostToolUse."""
     conflict_of_t1(m)
     path = put_mark(m, "t1", "failure", "2026-11-13T09:10:03Z")
     before = path.read_bytes()
@@ -3134,7 +3151,8 @@ def test_resolve_with_marks_refusals_keep_the_marks(m):
 
 
 def test_resolve_with_marks_a_post_of_a_call_not_executed_is_never_not_executed(m):
-    """Wrong gates: not_executed_drops_post_mark and refusal_removes_mark."""
+    """A gate whose --not-executed drops the mark of PostToolUse fails it, and so does one that
+    removes the marks when it refuses."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     assert resolve(m, "t1", "--not-executed", now="2026-11-13T09:11:00Z") == (0, "")
     path = put_mark(m, "t1", "post", "2026-11-13T09:11:30Z")
@@ -3145,7 +3163,7 @@ def test_resolve_with_marks_a_post_of_a_call_not_executed_is_never_not_executed(
 
 
 def test_resolve_with_marks_a_call_in_the_history(m):
-    """Wrong gate: resolve_ignores_mark."""
+    """A gate whose resolve ignores the marks fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     m.post(PAY, "t1", "2026-11-13T09:10:01Z", {"to": "acme"})
     put_mark(m, "t1", "failure", "2026-11-13T09:10:02Z")
@@ -3160,8 +3178,8 @@ def test_resolve_with_marks_a_call_without_a_record(m):
     """Only the mark of PostToolUse: --executed puts the call into the history with the
     tool, the subject and the action of the mark, its input, decided at TIME and no data,
     and gives the fact to the module; TIME with a fraction of a second, earlier than came.
-    Without a mark of PostToolUse, --not-executed removes the mark. Wrong gate:
-    resolve_ignores_mark."""
+    Without a mark of PostToolUse, --not-executed removes the mark. A gate whose resolve
+    ignores the marks fails it."""
     put_mark(m, "t9", "post", "2026-11-13T09:10:30.5Z")
     assert resolve(m, "t9", "--executed", "--at", "2026-11-13T09:10:30.25Z") == (0, "")
     assert m.state()["history"] == [{
@@ -3178,7 +3196,8 @@ def test_resolve_with_marks_a_call_without_a_record(m):
 
 def test_resolve_with_marks_a_call_without_a_record_before_the_activation(m):
     """--at earlier than the activation would put an entry before entry 0 of every trace,
-    which the evaluator rejects for good. Wrong gate: at_before_the_activation_taken."""
+    which the evaluator rejects for good. A gate that takes an --at earlier than the activation
+    fails it."""
     path = put_mark(m, "t9", "post", "2026-11-13T09:10:30Z")
     assert resolve(m, "t9", "--executed", "--at", "2026-11-13T08:59:59Z") == (2, held(
         "--at 2026-11-13T08:59:59Z is earlier than the activation"))
@@ -3187,7 +3206,7 @@ def test_resolve_with_marks_a_call_without_a_record_before_the_activation(m):
 
 def test_resolve_with_marks_at_no_later_than_the_post_came(m):
     """--at later than the time PostToolUse came, and later than T, is refused; one equal to
-    it is taken. Wrong gate: at_not_checked_against_came."""
+    it is taken. A gate that does not check --at against the time PostToolUse came fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     put_mark(m, "t1", "post", "2026-11-13T09:10:02Z")
     assert resolve(m, "t1", "--executed", "--at", "2026-11-13T09:10:03Z") == (2, held(
@@ -3198,7 +3217,8 @@ def test_resolve_with_marks_at_no_later_than_the_post_came(m):
 
 def test_resolve_with_marks_a_post_that_came_before_t(m):
     """PostToolUse came 0.3 s after the decision, in the same second: --at T, the decision
-    rounded up, is taken, though it is later than came. Wrong gate: at_bounded_by_came_only."""
+    rounded up, is taken, though it is later than came. A gate that bounds --at by the time
+    PostToolUse came alone, not also by T, fails it."""
     assert m.pre(PAY, "t1", "2026-11-13T09:10:00.2Z", {"to": "acme"}) == (0, "")
     put_mark(m, "t1", "post", "2026-11-13T09:10:00.5Z")
     assert resolve(m, "t1", "--executed", "--at", "2026-11-13T09:10:01Z") == (0, "")
@@ -3212,9 +3232,8 @@ def test_resolve_with_marks_the_input_of_the_history(m, record, mark, expected):
     """The input that --executed puts into the history: that of the mark, null when the
     mark has none written, the input of the record when they are the same; so also for a
     call that is unknown, since its PostToolUse came with another input, and for a call
-    resolved as not executed. Wrong gates: history_input_from_record, and
-    unknown_executed_record_input, which takes the input of the record for a call that is
-    not pending."""
+    resolved as not executed. A gate that puts the input of the record into the history fails
+    it, and so does one that takes the input of the record for a call that is not pending."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     if record == "unknown":
         m.post(PAY, "t1", "2026-11-13T09:10:01Z", {"to": "evil"})
@@ -3231,8 +3250,8 @@ def test_resolve_with_marks_the_input_of_the_history(m, record, mark, expected):
 
 def test_resolve_with_marks_takes_the_input_of_the_mark_of_post(m):
     """A mark of PostToolUseFailure that came first and a mark of PostToolUse that came
-    later: the history has the input of the mark of PostToolUse. Wrong gate:
-    history_input_first_mark, which takes the mark that came first."""
+    later: the history has the input of the mark of PostToolUse. A gate that takes the input of
+    the mark that came first fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     put_mark(m, "t1", "failure", "2026-11-13T09:10:01Z", tool_input={"to": "failure"})
     put_mark(m, "t1", "post", "2026-11-13T09:10:02Z", tool_input={"to": "post"})
@@ -3243,7 +3262,7 @@ def test_resolve_with_marks_takes_the_input_of_the_mark_of_post(m):
 def test_resolve_with_marks_a_call_without_a_record_takes_the_mark_of_post(m):
     """No record; a mark of PostToolUseFailure of convert that came first, and a mark of
     PostToolUse of pay that came later: the history has the tool and the action of the mark
-    of PostToolUse. Wrong gate: no_record_first_mark, which takes the mark that came first."""
+    of PostToolUse. A gate that takes the mark that came first fails it."""
     fields = dict(mark_fields("t9", "failure", "2026-11-13T09:10:10Z"), tool_name=CONVERT,
                   action="convert")
     gate.create_mark(m.config, "failure", fields).close()
@@ -3255,7 +3274,8 @@ def test_resolve_with_marks_a_call_without_a_record_takes_the_mark_of_post(m):
 
 def test_resolve_with_marks_a_call_without_a_record_at_no_later_than_the_post_came(m):
     """Without a record, --at later than the time PostToolUse came is refused, and the mark
-    stays. Wrong gate: post_mark_bound_ignored_without_record."""
+    stays. A gate that ignores the bound that the mark of PostToolUse sets when the call has no
+    record fails it."""
     path = put_mark(m, "t9", "post", "2026-11-13T09:10:30Z")
     assert resolve(m, "t9", "--executed", "--at", "2026-11-13T09:11:00Z") == (2, held(
         "--at 2026-11-13T09:11:00Z is later than the PostToolUse of the call t9 came"))
@@ -3264,8 +3284,8 @@ def test_resolve_with_marks_a_call_without_a_record_at_no_later_than_the_post_ca
 
 def test_resolve_with_marks_a_conflict_at_no_later_than_the_post_came(m):
     """A conflict with a mark of PostToolUse: --at later than the time PostToolUse came, and
-    later than T, is refused, and the conflict stays. Wrong gate:
-    conflict_at_unbounded_by_came."""
+    later than T, is refused, and the conflict stays. A gate that does not bound --at by the
+    time PostToolUse came for a call in a conflict fails it."""
     conflict_of_t1(m)
     put_mark(m, "t1", "post", "2026-11-13T09:10:03Z")
     assert resolve(m, "t1", "--executed", "--at", "2026-11-13T09:10:05Z") == (2, held(
@@ -3275,7 +3295,8 @@ def test_resolve_with_marks_a_conflict_at_no_later_than_the_post_came(m):
 
 def test_resolve_with_marks_a_call_in_the_history_at_no_earlier_than_t(m):
     """The call in the history with a mark of PostToolUseFailure: --at earlier than T is
-    refused, and the mark stays byte for byte. Wrong gate: in_history_no_at_check."""
+    refused, and the mark stays byte for byte. A gate that does not check --at for a call in
+    the history fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     m.post(PAY, "t1", "2026-11-13T09:10:01Z", {"to": "acme"})
     path = put_mark(m, "t1", "failure", "2026-11-13T09:10:02Z")
@@ -3288,7 +3309,8 @@ def test_resolve_with_marks_a_call_in_the_history_at_no_earlier_than_t(m):
 
 def test_a_mark_that_cannot_be_opened(tmp_path, monkeypatch):
     """A mark that cannot be opened (os.open refuses it) is a mark that cannot be read, and
-    not a live one: the operator can end it. Wrong gate: unreadable_live_forever."""
+    not a live one: the operator can end it. A gate that takes a mark it cannot open for a live
+    one, so that it holds for ever, fails it."""
     cfg = {"state_dir": str(tmp_path / "state")}
     gate.create_mark(cfg, "post", mark_fields()).close()
     path = tmp_path / "state" / "unrecorded" / f"{sha('t1')}.post"
@@ -3320,8 +3342,8 @@ def answers(call, now, factors, options):
 def test_an_input_that_the_gate_cannot_write_is_held_before_the_host_module_is_asked(tmp_path):
     """The host module writes down each call it is asked about: a call with NaN in its input
     is held with the reason of its input before the module is asked; a call with an input
-    that can be written is asked about. Wrong gate: check_after_module, which asks the module
-    first and holds the call for the same reason."""
+    that can be written is asked about. A gate that asks the module first, and then holds the
+    call for the same reason, fails it."""
     x = Mandate(tmp_path, terms=COUNTER_SPEC[0], factors=COUNTER_SPEC[1], host="scripted",
                 answers={"paid": 0})
     (tmp_path / "scripted_host.py").write_text(ASKED, encoding="utf-8")
@@ -3337,7 +3359,8 @@ def test_an_input_that_the_gate_cannot_write_is_held_before_the_host_module_is_a
 
 def test_an_event_goes_on_when_its_mark_cannot_be_made(m):
     """A file in the place of the folder of the marks: the mark of the event cannot be made,
-    and the event is recorded all the same. Wrong gate: event_stops_without_mark."""
+    and the event is recorded all the same. A gate that stops the event when its mark cannot be
+    made fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     (m.state_dir / "unrecorded").write_text("x")
     r = after_event(m, "post", "t1", "2026-11-13T09:10:01Z", {"to": "acme"})
@@ -3348,7 +3371,8 @@ def test_an_event_goes_on_when_its_mark_cannot_be_made(m):
 def test_an_event_with_an_empty_tool_use_id_is_not_recorded(m):
     """As pre holds a call with an empty tool_use_id, an event after a call with one is not
     recorded and makes no mark, with an input that can be written and with NaN in it; the
-    journal says so. Wrong gate: empty_tid_marked, which takes the empty id for an id."""
+    journal says so. A gate that takes the empty id for an id, and makes a mark for it, fails
+    it."""
     reason = "the input of the hook has no tool_use_id that the gate can write"
     for event in sorted(AFTER):
         for text in ('{"to": "acme"}', '{"to": NaN}'):
@@ -3365,8 +3389,8 @@ def test_the_earlier_form_removes_every_approval_of_an_action_for_an_unknown_inp
     """resolve --executed with the input null, from the mark of a PostToolUse whose input
     the gate could not write: the earlier form of the host module cannot tell which approval
     the call had, so it removes every approval of the action and keeps those of other
-    actions, and the same payment is held. Wrong module: earlier_form_keeps_approval_for_none,
-    which removes none."""
+    actions, and the same payment is held. An earlier form that removes no approval for the
+    input null fails it."""
     m.set_data({"approvals": [{"action": "pay", "tool_input": {"to": "acme"}},
                               {"action": "pay", "tool_input": {"to": "bob"}},
                               {"action": "convert", "tool_input": {"amount": "1"}}]})
@@ -3384,8 +3408,8 @@ def test_the_earlier_form_removes_every_approval_of_an_action_for_an_unknown_inp
 def test_status_with_an_id_of_the_history_that_is_not_a_string(m):
     """An entry of the history whose tool_use_id is null, as an earlier gate wrote it, and
     two marks that cannot be read: status shows each with its name, its event and whether it
-    is live, and with the call t1 only for the mark of its name. Wrong gate:
-    status_non_string_id, which fails on the null id."""
+    is live, and with the call t1 only for the mark of its name. A gate whose status fails on
+    the null id fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     m.post(PAY, "t1", "2026-11-13T09:10:01Z", {"to": "acme"})
     st = m.state()
@@ -3405,7 +3429,7 @@ def test_status_with_an_id_of_the_history_that_is_not_a_string(m):
 
 def test_drop_mark_writes_its_line_before_it_removes_the_marks(m):
     """The journal cannot be written: --drop-mark is refused, and the mark stays byte for
-    byte. Wrong gate: drop_mark_before_journal, which removes the marks first."""
+    byte. A gate whose --drop-mark removes the marks before it writes its line fails it."""
     path = put_mark(m, "t9", "post", "2026-11-13T09:10:30Z")
     before = path.read_bytes()
     journal = m.state_dir / "log.jsonl"
@@ -3418,8 +3442,8 @@ def test_drop_mark_writes_its_line_before_it_removes_the_marks(m):
 
 
 def test_an_event_without_a_state_removes_its_mark(tmp_path):
-    """Without an activation the gate allowed no call: the event removes its mark. Wrong
-    gate: mark_kept_without_state."""
+    """Without an activation the gate allowed no call: the event removes its mark. A gate that
+    keeps the mark of an event that comes without a state fails it."""
     x = Mandate(tmp_path)
     r = after_event(x, "post", "t1", T0, {"to": "acme"})
     assert (r.returncode, r.stderr) == (0, "")
@@ -3427,7 +3451,7 @@ def test_an_event_without_a_state_removes_its_mark(tmp_path):
 
 
 def test_status_without_a_state_shows_the_marks(tmp_path):
-    """Wrong gate: status_without_marks."""
+    """A gate whose status shows no marks when there is no state fails it."""
     x = Mandate(tmp_path)
     put_mark(x, "t1", "post", "2026-11-13T09:10:01.5Z")
     r = x.run(["status"], now=T0)
@@ -3438,8 +3462,9 @@ def test_status_without_a_state_shows_the_marks(tmp_path):
 def test_the_first_line_names_the_earliest_mark(m):
     """Two marks whose names and times are in different orders: the first line names the
     one that came first; a mark that cannot be read, with the first name, comes after them;
-    with equal times, the first name. Wrong gates: marks_by_name, unreadable_first and
-    tie_by_name_reversed."""
+    with equal times, the first name. A gate that orders the marks by name fails it, and so do
+    one that puts a mark that cannot be read first and one that orders marks of equal times by
+    name in reverse."""
     a, b = sorted(["t1", "t2"], key=sha)
     put_mark(m, a, "failure", "2026-11-13T09:10:20Z")
     put_mark(m, b, "failure", "2026-11-13T09:10:10Z")
@@ -3455,7 +3480,8 @@ def test_the_first_line_names_the_earliest_mark(m):
 
 def test_a_mark_and_a_call_whose_time_is_over(m):
     """A mark and a pending call whose time is over: the call becomes unknown, and the
-    journal has unknown, then held for the mark. Wrong gate: marks_before_expire."""
+    journal has unknown, then held for the mark. A gate that looks at the marks before it makes
+    the calls whose time is over unknown fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     put_mark(m, "t9", "failure", "2026-11-13T09:10:30Z")
     assert m.pre(PAY, "t2", "2026-11-13T09:20:00.1Z", {"to": "acme"}) == (
@@ -3466,7 +3492,7 @@ def test_a_mark_and_a_call_whose_time_is_over(m):
 
 
 def test_a_mark_comes_before_a_conflict(m):
-    """Wrong gate: conflicts_before_marks."""
+    """A gate that looks at the conflicts before the marks fails it."""
     conflict_of_t1(m)
     put_mark(m, "t9", "failure", "2026-11-13T09:10:30Z")
     assert m.pre(PAY, "t2", "2026-11-13T09:11:00Z", {"to": "acme"}) == (
@@ -3484,8 +3510,8 @@ def events(x):
 def test_the_journal_puts_unknown_before_held_and_a_stray_failure(tmp_path):
     """A call whose time is over: unknown comes before held, and before a PostToolUseFailure
     of a call that is not pending. When the state cannot be written, held and the line of
-    the stray failure are written, and unknown is not. Wrong gate: the order of the lines
-    before, held and the stray failure first."""
+    the stray failure are written, and unknown is not. A gate that writes the lines in their
+    earlier order, held and the stray failure first, fails it."""
     xs = []
     for name in ("held", "stray", "not written"):
         x = Mandate(tmp_path / name, data={"approvals": [{"action": "pay",
@@ -3613,8 +3639,9 @@ LATER_LINES = {f.__name__[len("later_"):]: f for f in (
 @pytest.mark.parametrize("place", list(LATER_LINES))
 def test_a_line_of_an_update_waits_for_its_state(m, place):
     """Each line that describes an update of the state is written once the state is: with
-    a folder in the place of the temporary file of the state, the line is not there. Wrong
-    gates: log in the place of later, one for each place (gate.py, grep "later(")."""
+    a folder in the place of the temporary file of the state, the line is not there. A gate
+    that writes such a line with log in the place of later, at any one of these places
+    (gate.py, grep "later("), fails it."""
     event = LATER_LINES[place](m)
     (m.state_dir / "state.json.tmp").rmdir()
     assert event not in [x["event"] for x in m.log()]
@@ -3623,8 +3650,8 @@ def test_a_line_of_an_update_waits_for_its_state(m, place):
 def test_what_the_host_module_prints_does_not_reach_the_output_of_resolve(tmp_path):
     """resolve gives the fact to the host module when it ends a conflict, for a call
     recorded as not executed with the mark of its PostToolUse, and for a call that only a
-    mark names: what the module prints does not reach standard output. Wrong gates: quiet
-    left out where resolve ends a conflict, and in execute."""
+    mark names: what the module prints does not reach standard output. A gate without quiet
+    where resolve ends a conflict, or in execute, fails it."""
     x = Mandate(tmp_path, terms=COUNTER_SPEC[0], factors=COUNTER_SPEC[1], host="scripted",
                 answers={"paid": 0})
     (tmp_path / "scripted_host.py").write_text(PRINTING, encoding="utf-8")
@@ -3651,8 +3678,9 @@ def test_the_command_is_read_wherever_it_stands(tmp_path):
     before it, and only before it that the call is not to be retried; a command word that is
     the value of --config is not the command. When the arguments cannot be parsed, the
     command is the first command word that is not the value of --config, --now or --at.
-    Wrong gates: command = argv[0], first_command_word_anywhere, and last_command_word,
-    which takes the last command word that is not such a value."""
+    A gate that takes the first argument for the command fails it, and so do one that takes the
+    first command word anywhere, the value of --config included, and one that takes the last
+    command word that is not such a value."""
     bad = str(tmp_path / "no.json")
     for command, head in (("pre", "held"), ("post", "not recorded"), ("failure", "not recorded"),
                           ("denied", "not recorded")):
@@ -3756,7 +3784,8 @@ def ahash():
 
 def test_hash_jcs_rfc8785_samples():
     """The samples of the author of RFC 8785, read as the gate reads JSON; the escapes of
-    RFC 8785, section 3.2.2.2, written out. Wrong module: escape_upper."""
+    RFC 8785, section 3.2.2.2, written out. A module that writes hexadecimal escapes in
+    uppercase fails it."""
     jcs = ahash().jcs
     for name, (text, hexed) in JCS_SAMPLES.items():
         assert jcs(json.loads(text)).hex() == hexed, name
@@ -3767,7 +3796,8 @@ def test_hash_jcs_rfc8785_samples():
 
 
 def test_hash_jcs_rfc8785_numbers():
-    """RFC 8785, Appendix B. Wrong module: n_21."""
+    """RFC 8785, Appendix B. A module that writes a number with 21 digits before the point with
+    an exponent (2.9514790517935283e+20 in place of 295147905179352830000) fails it."""
     ah = ahash()
     for ieee, expected in RFC8785_NUMBERS:
         x = struct.unpack(">d", bytes.fromhex(ieee))[0]
@@ -3782,7 +3812,7 @@ def test_hash_jcs_rfc8785_numbers():
 def test_hash_jcs_key_order_utf16():
     """Keys are sorted by their UTF-16 code units: a character outside the BMP (two
     surrogates, from D800) comes before U+E000 and U+FB33, unlike in the order of code
-    points. Wrong module: code_points."""
+    points. A module that sorts the keys by code points fails it."""
     jcs = ahash().jcs
     text, hexed = JCS_SORTING
     assert jcs(json.loads(text)).hex() == hexed
@@ -3793,7 +3823,7 @@ def test_hash_jcs_key_order_utf16():
 def test_hash_jcs_number_edges():
     """Numbers as ECMAScript writes a double; an integer only in the range of I-JSON,
     -(2**53 - 1) to 2**53 - 1, outside it no hash: two such integers can be one double.
-    Wrong module: int_range."""
+    A module that gives a hash to an integer outside that range fails it."""
     ah = ahash()
     cases = {1e21: "1e+21", 1e-7: "1e-7", 1e-6: "0.000001", -0.0: "0", 5e-324: "5e-324",
              0.1 + 0.2: "0.30000000000000004", 56.0: "56", 4.5: "4.5", -1e-7: "-1e-7",
@@ -3816,7 +3846,7 @@ class Opaque:
 def test_hash_jcs_no_hash():
     """A value that JCS cannot write exactly has no hash: a lone surrogate in a string or
     a key, a key that is not a string, a value that is not JSON, a value nested too deep.
-    Wrong module: surrogates."""
+    A module that gives a hash to a string or a key with a lone surrogate fails it."""
     ah = ahash()
     deep = []
     for _ in range(100000):
@@ -3880,8 +3910,9 @@ UNKNOWN3 = (None, None, None)
 @pytest.mark.parametrize("over,prefix,encoding", VARIANTS)
 def test_hash_variants(tmp_path, over, prefix, encoding):
     """Each option: an approval whose digest is that of the call is chosen; one whose
-    digest is that of another variant of the same call is not. Wrong modules:
-    prefix_ignored, tool_omitted, padding_kept."""
+    digest is that of another variant of the same call is not. A module that ignores the prefix
+    fails it, and so do one that leaves the tool out of the hashed object and one that keeps
+    the padding of base64url."""
     data = JCS_INVOICE_1 if over == "input" else JCS_TOOL_INVOICE_1
     other = JCS_TOOL_INVOICE_1 if over == "input" else JCS_INVOICE_1
     right = written_digest(data, prefix, encoding)
@@ -3905,7 +3936,8 @@ def test_hash_other_tool(tmp_path):
     tool of the line binds an approval by hash to its tool: an approval of CONVERT is
     neither chosen nor spent for a call of PAY with the same input. The approval by hash
     of PAY beside it (of INVOICE[2]) makes the module compute the digest of the call.
-    Wrong module: cross_tool."""
+    A module that chooses or spends an approval by hash of one tool for a call of another fails
+    it."""
     for encoding in ("hex",):
         x = HashDirect(tmp_path / encoding, hash_options(encoding=encoding), approvals=[
             hash_approval("A1", written_digest(JCS_INVOICE_1, None, encoding), tool=CONVERT),
@@ -3927,8 +3959,9 @@ def test_hash_input_with_tool(tmp_path):
     input that has a key tool already has no digest (NoHash; what the host does then is
     test_hash_input_without_a_digest and test_hash_spending), although with the member
     replacing the key its digest would be that of an approval standing. The tool is
-    CONVERT, since a key tool is outside the fields of the payment tool. Wrong module:
-    tool_member_overwrites."""
+    CONVERT, since a key tool is outside the fields of the payment tool. A module that lets the
+    member tool write over a key tool of the input, instead of giving the input no digest,
+    fails it."""
     opts = hash_options(over="input_with_tool")
     x = HashDirect(tmp_path / "a", opts, approvals=[
         hash_approval("A1", written_digest(JCS_INVOICE_1_WITH[CONVERT], None, "hex"), tool=CONVERT)])
@@ -3946,8 +3979,8 @@ def test_hash_tool_name(tmp_path):
     (pay for mcp__payments__pay); full, the default, the name as the gate gives it; an
     object that maps names of tools. A tool whose name is not of the form of mcp, or
     that the object does not map, has no digest (NoHash: with an approval by hash of the
-    tool standing the call is held, test_hash_input_without_a_digest). Wrong module:
-    mcp_name_not_stripped."""
+    tool standing the call is held, test_hash_input_without_a_digest). A module that does not
+    take mcp__SERVER__ off the name of the tool under mcp fails it."""
     short, full = JCS_INVOICE_1_WITH["pay"], JCS_INVOICE_1_WITH[PAY]
     mcp = dict(hash_options(over="input_with_tool"), tool_name="mcp")
     x = HashDirect(tmp_path / "mcp", mcp, approvals=[hash_approval("A1", written_digest(short, None, "hex"))])
@@ -3969,8 +4002,8 @@ def test_hash_nfc_required(tmp_path):
     in Unicode NFC, or the input has no digest (NoHash: with an approval by hash of the
     tool standing the call is held, test_hash_input_without_a_digest); strings are never
     normalised, so without the option an input in another form has its own digest. The
-    tool is CONVERT, for a key outside the fields of the payment tool. Wrong module:
-    nfc_normalised_instead_of_required."""
+    tool is CONVERT, for a key outside the fields of the payment tool. A module that normalises
+    the strings to NFC instead of requiring them in NFC fails it."""
     composed, decomposed = "INV-\u00e9", "INV-e\u0301"
     jcs_c = JCS_INVOICE_1.replace(b"INV-1", composed.encode("utf-8"))
     jcs_d = JCS_INVOICE_1.replace(b"INV-1", decomposed.encode("utf-8"))
@@ -4037,7 +4070,8 @@ def test_hash_sorted_json_vectors(tmp_path):
     require and encoding sha256:hex, a call of PAY with the input of each vector is
     approved by an approval whose digest is that of the vector, and by no other. Where
     the serialisation of the vectors and JCS would differ for numbers, written out below.
-    Wrong modules: sha256_unlabelled, tool_map_ignored."""
+    A module that writes the digest of sha256:hex without its label fails it, and so does one
+    that ignores the object of tool_name that maps the names of tools."""
     for i, (made, digest) in enumerate(ISSUER_VECTORS):
         x = issuer_direct(tmp_path / str(i), approvals=[hash_approval("A1", digest)])
         assert x.approval_of(made) == (True, 300, False), made
@@ -4071,8 +4105,9 @@ def test_hash_value_not_of_its_form(tmp_path, encoding):
     makes approvals_file not of its form: the three factors have no value. So does an
     approval with both tool_input and action_hash. A value of the form leaves the file
     readable: the approval by tool_input of INVOICE[2] beside it is chosen. sha256:hex is
-    of its form only under that encoding, with the label in lowercase. Wrong modules:
-    hex_upper, sha256_label_case."""
+    of its form only under that encoding, with the label in lowercase. A module that takes
+    uppercase hexadecimal digits as of the form fails it, and so does one that takes the label
+    sha256 in another case."""
     good = OF_THE_FORM[encoding]
     x = HashDirect(tmp_path / "good", hash_options(encoding=encoding),
                    approvals=[approval("A0", INVOICE[2]), hash_approval("A1", good)])
@@ -4090,7 +4125,7 @@ def test_hash_value_not_of_its_form(tmp_path, encoding):
 def test_hash_approval_without_the_option(tmp_path):
     """Without the option action_hash an approval with action_hash makes approvals_file
     not of its form: the factors of the approval have no value, and executed raises.
-    Wrong module: no_option_skipped."""
+    A module that skips such an approval when the option is missing fails it."""
     x = HashDirect(tmp_path, ABSENT, approvals=[approval("A0", INVOICE[1]),
                                               hash_approval("A1", HEX_1)])
     assert x.approval_of(INVOICE[1]) == UNKNOWN3
@@ -4116,7 +4151,8 @@ BAD_OPTIONS = [None, "hex", {}, {"over": "input"}, {"encoding": "hex"},
 @pytest.mark.parametrize("opts", BAD_OPTIONS, ids=lambda o: json.dumps(o, ensure_ascii=True))
 def test_hash_options_refused(tmp_path, opts):
     """An option action_hash that cannot be used: answers raises ValueError, and the gate
-    holds every call; executed raises too. Wrong module: encoding_unchecked."""
+    holds every call; executed raises too. A module that does not check the encoding of the
+    option fails it."""
     x = HashDirect(tmp_path, opts, approvals=[approval("A0", INVOICE[1])])
     with pytest.raises(ValueError):
         x.ask(INVOICE[1])
@@ -4126,7 +4162,8 @@ def test_hash_options_refused(tmp_path, opts):
 
 def test_hash_options_need_the_module_beside(tmp_path):
     """host_example.py loads action_hash.py from its own folder; without it there, the
-    option cannot be used (ValueError). Wrong module: module_missing_not_valueerror."""
+    option cannot be used (ValueError). A module that fails with another error than ValueError
+    when action_hash.py is not beside it fails it."""
     import importlib.util
     alone = tmp_path / "alone"
     alone.mkdir()
@@ -4149,7 +4186,8 @@ NO_DIGEST = dict(INVOICE[1], invoice=2 ** 60)  # an integer outside the range of
 def test_hash_input_without_a_digest(tmp_path):
     """An input that has no digest: with an approval by hash of the tool standing, the
     three factors have no value (unknown is not no); with only approvals by tool_input
-    of the tool standing, they are read as before. Wrong module: unknown_is_false."""
+    of the tool standing, they are read as before. A module that gives an input without a
+    digest false for the three factors, rather than no value, fails it."""
     x = HashDirect(tmp_path / "a", hash_options(), approvals=[hash_approval("A1", HEX_1)])
     assert x.approval_of(NO_DIGEST) == UNKNOWN3
     assert x.file("ledger_file")["selected"] == {"t1": None}
@@ -4173,8 +4211,8 @@ def test_hash_input_not_an_object(tmp_path):
     approved by no approval by hash, even one whose digest is that of its JCS, as it is
     approved by no approval by tool_input (which must be an object); the object beside
     them is. The tool is CONVERT: for the payment tool such an input leaves every factor
-    of the call without a value before any approval is read. Wrong module:
-    non_object_matched."""
+    of the call without a value before any approval is read. A module that matches an input
+    that is not an object by the digest of its JCS fails it."""
     x = HashDirect(tmp_path, hash_options(), approvals=[
         hash_approval(f"A{i}", written_digest(b, None, "hex"), tool=CONVERT)
         for i, (_, b) in enumerate(NOT_OBJECTS + [(INVOICE[1], JCS_INVOICE_1)])])
@@ -4189,7 +4227,8 @@ def test_hash_spending(tmp_path):
     standing approval by hash whose digest is that of the executed input. An executed
     input that has no digest, or is not an object, spends no approval by hash, since none
     could be chosen for it, as the input None spends only the chosen approval (D4).
-    Wrong module: no_digest_spends_hash."""
+    A module that spends an approval by hash for an executed input that has no digest fails
+    it."""
     opts = hash_options()
     hex2 = ahash().action_hash(PAY, INVOICE[2], opts)
     x = HashDirect(tmp_path / "a", opts, approvals=[hash_approval("A1", HEX_1),
@@ -4250,7 +4289,8 @@ def test_hash_the_example_c8(tmp_path):
 
 
 def test_hash_the_example_c9a(tmp_path):
-    """C9a with two approvals by hash of one input. Wrong module: one_per_digest."""
+    """C9a with two approvals by hash of one input. A module that keeps one approval for each
+    digest, so that two approvals by hash of one input make one candidate, fails it."""
     x = hash_example(tmp_path, lambda o: [module_approval("A1", INVOICE[1], o),
                                           module_approval("A2", INVOICE[1], o)])
     code, terms, r = x.decide(PAY, "t1", T0, INVOICE[1])
@@ -4260,7 +4300,7 @@ def test_hash_the_example_c9a(tmp_path):
 
 def test_hash_the_example_c10(tmp_path):
     """C10 with approvals by hash: an id that an execution spent is not taken again.
-    Wrong module: spent_hash_counts."""
+    A module that takes an approval by hash whose id an execution spent fails it."""
     x = hash_example(tmp_path, lambda o: [module_approval("A1", INVOICE[1], o)])
     assert x.decide(PAY, "t1", T0, INVOICE[1])[:2] == (0, [])
     x.post(PAY, "t1", "2026-11-13T09:10:01Z", INVOICE[1])
@@ -4273,7 +4313,8 @@ def test_hash_the_example_c10(tmp_path):
 
 def test_hash_mixed_file(tmp_path):
     """An approval by tool_input and one by hash of the same input: two candidates, held
-    as C9a. Wrong module: hash_only_without_input."""
+    as C9a. A module that counts an approval by hash only when no approval by tool_input of the
+    same input stands, and so finds one candidate, fails it."""
     x = hash_example(tmp_path, lambda o: [approval("A1", INVOICE[1]),
                                           module_approval("A2", INVOICE[1], o)])
     code, terms, r = x.decide(PAY, "t1", T0, INVOICE[1])
@@ -4357,8 +4398,8 @@ def run_approve(*args, cwd):
 
 def test_hash_approve_round_trip(tmp_path):
     """approve.py prints the line of action_hash.py, which the module takes as the
-    approval of that call and of no other; it never writes approvals_file. Wrong module:
-    approve_time_without_z."""
+    approval of that call and of no other; it never writes approvals_file. An approve.py that
+    writes the time now without the Z of UTC fails it."""
     opts = hash_options(over="tool_and_input", prefix=PREFIX)
     cfg = tmp_path / "gate.json"
     cfg.write_text(json.dumps({"host_options": {"action_hash": opts}}), encoding="utf-8")
