@@ -1,7 +1,7 @@
 name: Artifact image
 
-# The image is built on main and on the final branch of a stage, not on its
-# working branches stage*-*.
+# The image is built on main and on the branches whose names begin with stage,
+# except those with a dash after stage (the pattern !stage*-*).
 on:
   push:
     branches: [main, 'stage*', '!stage*-*']

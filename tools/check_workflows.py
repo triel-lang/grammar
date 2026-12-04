@@ -32,8 +32,9 @@ jobs   Each check in REQUIRED is the name of exactly one job of all the files
        Further, for each check of REQUIRED: its on.pull_request, if there is
        one with a value, is a mapping; a pattern of the branches of on.push
        that starts with ! is a problem unless it is exactly FINAL_ONLY (the
-       image of the artifact is built on main and on the final branch of a
-       stage, not on its working branches); its job, unless it is evaluate,
+       image of the artifact is built on main and on the branches whose
+       names begin with stage, except those with a dash after stage: the
+       pattern !stage*-*); its job, unless it is evaluate,
        has no needs (a job it waits for could be skipped, and the check with
        it). A key that differs from one of CASE_KEYS only in the case of its
        letters is a problem at the top level of every file, and in on,

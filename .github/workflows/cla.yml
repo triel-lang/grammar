@@ -14,9 +14,9 @@ permissions:
 
 jobs:
   cla:
-    # Pull requests opened by the maintainer's account (Dichis, also used by the
-    # maintainer's Claude sessions) or by a GitHub App bot are not checked. The exception
-    # is keyed on the account that opened the pull request, which GitHub authenticates.
+    # Pull requests opened by the maintainer's account (Dichis) or by a GitHub
+    # App bot are not checked. The exception is keyed on the account that
+    # opened the pull request, which GitHub authenticates.
     # It is not keyed on commit author names: for a commit whose email is linked to no
     # GitHub account, the bot sees only the author name, which anyone can set.
     if: >-

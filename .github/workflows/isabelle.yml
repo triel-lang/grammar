@@ -341,7 +341,8 @@ jobs:
   # tools/make_afp_copy.sh and built as the AFP builds an entry, with the PDF
   # document, in the Docker image of the Isabelle release that the latest AFP
   # release is for (afp-2026-10-16: Isabelle2025-2). The image with LaTeX is
-  # used for the document. Isabelle2026 was released on 2026-10-25 (the date in
+  # used for the document, pinned by the digest of the job build-log, which
+  # uses the same image. Isabelle2026 was released on 2026-10-25 (the date in
   # metadata/release-dates of the AFP repository for Isabelle2026), and the AFP
   # has no release for it yet; the jobs afp-2026 and afp-2026-lint below check
   # the same copy with it.
@@ -361,7 +362,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/afp/output"
           chmod -R a+rwX "$RUNNER_TEMP/afp"
-          docker run --rm -v "$RUNNER_TEMP/afp:/work" "makarius/isabelle:${ISABELLE_VERSION}_X11_Latex" \
+          docker run --rm -v "$RUNNER_TEMP/afp:/work" "makarius/isabelle:Isabelle2025-2_X11_Latex@sha256:7ae4b4e9eb3eea00185f9bffe4fdbff16dc9ec74a88b918f847c41bc475bd297" \
             build -v -o browser_info -o document=pdf \
             -o "document_variants=document:outline=/proof,/ML" \
             -o document_output=/work/output -D /work/TRIEL_Core 2>&1 | tee "$RUNNER_TEMP/afp/build.log"
