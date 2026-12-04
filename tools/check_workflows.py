@@ -19,8 +19,9 @@ jobs   No two jobs of all the files of .github/workflows whose name ends in
        job, its name:, without one its key, is the name of its check run. Each
        such name is reported with every job that has it (file and key). Each
        check in REQUIRED is the name of exactly one job of these files. That
-       job runs on every push to main and stage*: the branches of on.push hold main and stage* and no pattern
-       that starts with !, and on.push has no paths, paths-ignore,
+       job runs on every push to main and stage*: the branches of on.push
+       hold main and stage* and no pattern that starts with !, and on.push
+       has no paths, paths-ignore,
        branches-ignore, tags or tags-ignore; on.pull_request, if there is one,
        has no paths or paths-ignore. The job has no if other than always(), no
        continue-on-error, no strategy and no uses. The needs of the job
