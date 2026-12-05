@@ -22,16 +22,19 @@ of them, and runs the check there. A wrong check that each test catches:
   - test_python_bypass (one case for each way found by the review of
     05.12.2026): a check with a list of forbidden modules instead of a list of
     allowed ones, one that lets a name, a dunder, sys.modules, load_module, a
-    program started by os or with shell or "-c" through, one that reads the
+    program started by os (also through getattr or a star import) or with
+    shell or "-c" through, one that lets the cache of Lark through under
+    another name, one that reads the
     file as UTF-8 without its declared encoding, or that allows importlib.util
     in full, exec_module outside the loaders, or os under another name;
   - test_closure: a check that accepts a local import of a file that it does
     not read (a subfolder, a test, the folder ihitl);
   - test_compiled_and_shadowing: a check that reads only .py files, or that
-    lets a file or a folder take the place of an allowed module;
+    lets a file or a folder, also in a subfolder, take the place of an allowed
+    module;
   - test_haskell_bypass (one case for each way found by the review): a check
     that reads imports line by line from the start of a line, that does not
-    treat a comment as a space, that takes an operator such as --> for a
+    treat a comment as a space, that takes an operator such as --> or --⊕ for a
     comment, that lets an import it cannot read through, or that does not read
     pragmas and lines of the preprocessor;
   - test_haskell_text_is_not_code: a check that reads imports inside comments
@@ -39,8 +42,9 @@ of them, and runs the check there. A wrong check that each test catches:
   - test_no_files, test_a_pattern_without_files: a check that passes when the
     root, one pattern of the scope or a file of LOADERS has no file;
   - test_every_name: a check whose list NAMES lacks one of its names;
-  - test_allowed_code: a check that flags re.compile, an attribute eval, os.path
-    or subprocess with an argument list;
+  - test_allowed_code: a check that flags re.compile, an attribute eval, os.path,
+    json.load, subprocess with an argument list, an import of __version__, of
+    __future__ or of the package triel_lang;
   - test_loaders_only: a check that allows importlib.util and exec_module in
     every file.
 """
@@ -214,7 +218,16 @@ def test_tests_and_ihitl_are_outside(copy, capsys):
     ("dash_c", "hosts/claude-code/gate.py", "\n_args = [sys.executable, '-c', 'pass']\n", '"-c"'),
     ("os_alias", "parser/triel.py", "\nimport os as _o\n", "import os as _o"),
     ("lark_cache", "parser/triel_parser.py", "\n_p = Lark('start: \"a\"', cache='grammar.cache')\n",
-     "the keyword cache of Lark"),
+     "the keyword cache"),
+    ("lark_cache_alias", "parser/triel_parser.py", "\nfrom lark import Lark as _L\n_p = _L('start: \"a\"', cache=True)\n",
+     "the keyword cache"),
+    ("lark_cache_attribute", "parser/triel_parser.py", "\nimport lark\n_p = lark.Lark('start: \"a\"', cache=True)\n",
+     "the keyword cache"),
+    ("lark_load", "parser/triel_parser.py", "\n_p = Lark.load(open('saved.pickle', 'rb'))\n", "Lark.load"),
+    ("lark_submodule", "parser/triel_parser.py", "\nimport lark.parsers.lalr_parser\n", "import lark.parsers.lalr_parser"),
+    ("star_os", "parser/triel.py", "\nfrom os import *\n_r = system('true')\n", "from os import *"),
+    ("star_sys", "parser/triel_eval.py", "\nfrom sys import *\n", "from sys import *"),
+    ("getattr_os_system", "parser/triel.py", "\n_r = getattr(os, 'system')('true')\n", "getattr of system"),
     # a relative import
     ("relative", "packaging/triel_lang/__init__.py", "\nfrom . import x\n", "a relative import"),
     ("exec_module_elsewhere", "parser/triel_host.py", "\ndef _load(spec):\n    spec.loader.exec_module(None)\n",
@@ -263,6 +276,8 @@ def test_closure(copy, capsys, name, files, importer, word):
     ("so", "hosts/claude-code/fastpath.cpython-312-x86_64-linux-gnu.so", "a compiled module"),
     ("shadow_file", "parser/json.so", "in place of the module json"),
     ("shadow_folder", "parser/decimal/__init__.py", "in place of the module decimal"),
+    ("shadow_nested", "hosts/claude-code/ihitl/json.py", "in place of the module json"),
+    ("compiled_nested", "parser/corpus/fast.so", "a compiled module"),
 ])
 def test_compiled_and_shadowing(copy, capsys, name, rel, word):
     (copy / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -291,6 +306,9 @@ def test_pycache_is_not_a_finding(copy, capsys):
     ("after_semicolon", "import Data.List (intercalate); import System.Process (callCommand)\n", "System.Process"),
     ("indented", " import System.Process\n", "System.Process"),
     ("dash_operator", "import TRIEL ((-->)); import System.Process (callCommand)\n", "System.Process"),
+    # a Unicode symbol after two dashes: GHC reads an operator, a lexer of ASCII a comment
+    ("unicode_operator", "import Data.Char hiding ((--\u2295)); import System.Process (callCommand)\n",
+     "outside ASCII"),
     # the preprocessor and programs run by GHC (B3, B4)
     ("cpp", "{-# LANGUAGE CPP #-}\n", "the extension CPP"),
     ("cpp_lower", "{-# language CPP #-}\n", "the extension CPP"),
@@ -341,7 +359,11 @@ def test_every_name(copy, capsys, name):
 
 
 def test_allowed_code(copy, capsys):
-    add(copy / "parser/triel_eval.py", "\n_p = re.compile('x')\n_o = Path('.').exists()\n"
+    p = copy / "parser/triel_eval.py"
+    p.write_text("from __future__ import annotations\n" + p.read_text(encoding="utf-8"), encoding="utf-8")
+    add(copy / "parser/triel_eval.py", "\nfrom lark import __version__ as _lark_version\nimport triel_lang\n"
+        "_d = json.load(open('x.json'))\n"
+        "_p = re.compile('x')\n_o = Path('.').exists()\n"
         "_r = subprocess.run([sys.executable, '-I', 'x.py'])\n_n = os.path.join('a', 'b')\n"
         "_s = type(_p).__name__\n\n\ndef _f(obj):\n    return obj.eval()\n")
     code, out = run(copy, capsys)

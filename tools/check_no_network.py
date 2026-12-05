@@ -7,9 +7,11 @@ Usage, from the root of the repository:
   python3 tools/check_no_network.py [ROOT]
 
 Haskell, evaluator/Main.hs and evaluator/generated/*.hs (SCOPE_HS). The check
-reads each file as GHC reads it: nested comments, pragmas, strings and
-characters are recognised, and an import that it cannot read is a finding
-(closed on failure). Findings:
+splits each file into tokens itself: nested comments, pragmas, strings and
+characters are recognised as the Haskell 2010 report defines them, and an
+import that it cannot read is a finding (closed on failure). The files are
+ASCII: the lexer knows the symbols of ASCII only, and GHC reads a Unicode symbol
+as part of an operator (--⊕ is an operator, not a comment). Findings:
   - an import of a module outside HASKELL_ALLOWED, written in any layout (over
     several lines, after a semicolon, with comments inside);
   - import safe, an import with a package name, the word foreign;
@@ -17,30 +19,35 @@ characters are recognised, and an import that it cannot read is a finding
     PackageImports and TemplateHaskell are findings), an OPTIONS_GHC or OPTIONS
     pragma with a flag that does not begin with -W (so -F, -pgmF and -XCPP are
     findings), a pragma outside HASKELL_PRAGMAS, and a line that begins with #;
-  - a comment, a string or a character that does not end.
+  - a comment, a string or a character that does not end;
+  - a character outside ASCII, anywhere in the file.
 
 Python, parser/*.py, hosts/claude-code/*.py and packaging/triel_lang/*.py, except
 the tests test_*.py (SCOPE_PY). Each file is parsed from its bytes, as Python
 reads it. Findings, at any depth of the file:
   - an encoding declared other than UTF-8, a file that does not parse;
   - an import (import, from ... import) of a module that is neither in
-    ALLOWED_PY nor a file of the scope (LOCAL: the names of the files read), a
+    ALLOWED_PY nor a file of the scope (LOCAL: the names of the files read, and
+    triel_lang for packaging/triel_lang/__init__.py), a
     relative import, and importlib.util outside the files of LOADERS; a module
     of the scope can thus import no file that the check does not read;
-  - in the folders of the scope: a compiled module (.pyc outside __pycache__,
-    .pyo, .so, .pyd), and a file or folder that would be imported in place of
-    a module of ALLOWED_PY or of LOCAL;
+  - in the folders of the scope, at any depth: a compiled module (.pyc outside
+    __pycache__, .pyo, .so, .pyd), and a file or folder that would be imported
+    in place of a module of ALLOWED_PY or of LOCAL if its folder were put on the
+    path;
+  - a star import (from ... import *);
   - the names __import__, exec, eval, compile, import_module, breakpoint, vars,
     globals and locals, called or not; a name or an attribute of the form
     __x__ outside DUNDERS; the attributes import_module, load_module and
     sys.modules; getattr, setattr, delattr or hasattr with a string that names
-    one of these;
+    one of these, or with os and a string that names a program of os below;
   - in the files of LOADERS: importlib other than importlib.util.
     spec_from_file_location and importlib.util.module_from_spec; elsewhere the
     attribute exec_module;
   - os.system, os.popen, os.exec*, os.spawn*, os.posix_spawn*, os.startfile,
     imported or as attributes; the keyword shell of a call; the string "-c" in a
-    list or a tuple; the keyword cache in a call of Lark;
+    list or a tuple; the keyword cache in any call, and Lark.load, Lark._load
+    and Lark.deserialize (the cache and the saved parsers of Lark are pickles);
   - os, sys, subprocess or importlib.util imported under another name.
 
 LOADERS are the two files that load a module from a file: gate.py loads the host
@@ -78,7 +85,7 @@ HASKELL_PRAGMAS = {"LANGUAGE", "OPTIONS_GHC", "OPTIONS", "INLINE", "NOINLINE", "
                    "SPECIALIZE", "SPECIALISE", "UNPACK", "NOUNPACK", "MINIMAL", "COMPLETE"}
 ALLOWED_PY = {"argparse", "base64", "calendar", "contextlib", "datetime", "decimal", "fcntl",
               "fractions", "hashlib", "io", "json", "math", "os", "os.path", "pathlib", "re",
-              "secrets", "signal", "subprocess", "sys", "time", "unicodedata",
+              "secrets", "signal", "subprocess", "sys", "time", "unicodedata", "__future__",
               "lark", "lark.exceptions"}
 LOADERS = {"hosts/claude-code/gate.py", "hosts/claude-code/host_example.py"}
 LOADER_CALLS = {"spec_from_file_location", "module_from_spec"}
@@ -90,6 +97,7 @@ ATTRS = {"import_module", "load_module"}
 OS_PROGRAMS = re.compile(r"(system|popen|exec\w*|spawn\w*|posix_spawn\w*|startfile)$")
 NO_ALIAS = {"os", "sys", "subprocess", "importlib.util"}
 COMPILED = {".pyc", ".pyo", ".so", ".pyd"}
+LARK_LOADS = {"load", "_load", "deserialize"}
 
 
 def files(root: Path, patterns):
@@ -220,6 +228,9 @@ def check_hs(path: Path, rel: str):
     text = path.read_text(encoding="utf-8")
     toks, pragmas, errors = hs_lex(text)
     found = [f"{rel}:{ln}: {msg}" for ln, msg in errors]
+    for n, line in enumerate(text.split("\n"), 1):
+        if any(ord(ch) > 127 for ch in line):
+            found.append(f"{rel}:{n}: a character outside ASCII")
     for m in re.finditer(r"^#", text, re.M):
         found.append(f"{rel}:{text.count(chr(10), 0, m.start()) + 1}: a line that begins with #")
     for body, ln in pragmas:
@@ -287,13 +298,15 @@ def attr_finding(full: str, rel: str):
         return f"importlib.util.{attr}"
     if head == "importlib" and attr != "util":
         return f"importlib.{attr}"
+    if head.split(".")[-1] == "Lark" and attr in LARK_LOADS:
+        return f"Lark.{attr}, which reads a pickle"
     return None
 
 
 def import_finding(name: str, rel: str, local):
     if name == "importlib.util":
         return None if rel in LOADERS else "import importlib.util, outside the files of LOADERS"
-    if name in ALLOWED_PY or name.split(".")[0] in ("lark",) or name in local:
+    if name in ALLOWED_PY or name in local:
         return None
     return f"import {name}, not a module of ALLOWED_PY nor a file of the scope"
 
@@ -333,10 +346,14 @@ def check_py(path: Path, rel: str, local):
                 if m:
                     msgs.append(m)
                 for a in node.names:
+                    if a.name == "*":
+                        msgs.append(f"from {node.module} import *")
+                        continue
                     m = attr_finding(f"{node.module}.{a.name}", rel)
                     if m:
                         msgs.append(m)
-                    if a.name in NAMES or (a.name.startswith("__") and a.name.endswith("__")):
+                    if a.name in NAMES or (a.name.startswith("__") and a.name.endswith("__")
+                                           and a.name not in DUNDERS):
                         msgs.append(f"from {node.module} import {a.name}")
         elif isinstance(node, ast.Name):
             if node.id in NAMES:
@@ -359,13 +376,14 @@ def check_py(path: Path, rel: str, local):
                     and isinstance(node.args[1].value, str)):
                 s = node.args[1].value
                 if (s in NAMES | ATTRS | {"exec_module", "modules"}
-                        or (s.startswith("__") and s.endswith("__") and s not in DUNDERS)):
+                        or (s.startswith("__") and s.endswith("__") and s not in DUNDERS)
+                        or (dotted(node.args[0]) == "os" and OS_PROGRAMS.match(s))):
                     msgs.append(f"{f.id} of {s}")
             for kw in node.keywords:
                 if kw.arg == "shell":
                     msgs.append("the keyword shell")
-                if kw.arg == "cache" and isinstance(f, ast.Name) and f.id == "Lark":
-                    msgs.append("the keyword cache of Lark")
+                if kw.arg == "cache":
+                    msgs.append("the keyword cache (of Lark or another call)")
         elif isinstance(node, (ast.List, ast.Tuple)):
             if any(isinstance(e, ast.Constant) and e.value == "-c" for e in node.elts):
                 msgs.append('the string "-c" in a list of arguments')
@@ -385,10 +403,11 @@ def check_folders(root: Path, py):
             rel = entry.relative_to(root).as_posix()
             if entry.is_file() and entry.suffix in COMPILED and entry.parent.name != "__pycache__":
                 found.append(f"{rel}: a compiled module")
-        for entry in sorted(folder.iterdir()):
+        for entry in sorted(folder.rglob("*")):
             rel = entry.relative_to(root).as_posix()
             stem = entry.name.split(".")[0]
-            if entry.resolve() in read or entry.name == "__pycache__" or entry.name.startswith("test_"):
+            if (entry.resolve() in read or "__pycache__" in entry.parts
+                    or (entry.parent == folder and entry.name.startswith("test_"))):
                 continue
             if stem in names and (entry.is_dir() or entry.suffix in {".py"} | COMPILED):
                 found.append(f"{rel}: imported in place of the module {stem}")
@@ -405,7 +424,7 @@ def main(argv):
         return 1
     hs = files(root, SCOPE_HS)
     py = [f for f in files(root, SCOPE_PY) if not f.name.startswith("test_")]
-    local = {f.stem for f in py if f.stem != "__init__"}
+    local = {f.parent.name if f.stem == "__init__" else f.stem for f in py}
     for f in hs:
         findings += check_hs(f, f.relative_to(root).as_posix())
     for f in py:

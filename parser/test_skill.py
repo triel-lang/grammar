@@ -628,6 +628,19 @@ def nested_runs(tmp_path):
     return out
 
 
+def test_actions_lists_the_composite_prohibitions(tmp_path):
+    """Part 1, step 3: --actions lists the nested prohibition as composite_prohibitions
+    for the subject and the action name."""
+    spec = tmp_path / "nested.triel"
+    spec.write_text(NESTED, encoding="utf-8")
+    r = subprocess.run([sys.executable, str(REPO / "parser/triel_to_core.py"), "--actions", str(spec)],
+                       capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    pay = [e for e in json.loads(r.stdout) if e["subject"] == "agent" and e["action"] == "pay"]
+    assert len(pay) == 1 and pay[0]["composite_prohibitions"] == [2], pay
+    assert "lists these terms as `composite_prohibitions`" in " ".join(skill().split())
+
+
 def test_a_nested_prohibition_is_not_decided_by_code_0(tmp_path):
     runs = nested_runs(tmp_path)
     for name, (code, lines, last) in runs.items():
@@ -739,7 +752,8 @@ RULE = re.compile(r"`formal/core/CORE\.md`, 10\.6, rules? (\d+(?:(?:, | and )\d+
 # The rules of section 10.6 that SKILL.md names: the words of the heading of the
 # rule, and a word of the line of SKILL.md that names it.
 RULE_TOPICS = {"1": ("`PENALTY`", "PENALTY"), "3": ("`PRESENT`", "PRESENT"), "4": ("Handlers of prohibitions", "handler"),
-               "8": ("`DEFAULT`", "DEFAULT"), "13": ("`ZK<T>` factors", "hidden factor")}
+               "8": ("`DEFAULT`", "DEFAULT"), "12": ("`WITHIN … ELSE`", "ELSE"),
+               "13": ("`ZK<T>` factors", "hidden factor")}
 
 
 def test_every_rule_of_section_10_6_named_exists():
@@ -1068,9 +1082,21 @@ def pitfall_records(tmp_path):
         entries = [entry(t0, ACTIVATE, data), entry(at(t0, 60), TICK, data), entry(at(t0, 60), act("agent", PAY), data)]
         got, lines = check(spec, write_trace(tmp_path, name, spec, entries), last=True)
         assert got == code and line in lines, (name, got, lines)
+    spec_note = tmp_path / "records_note.triel"
+    spec_note.write_text(minimal("agent MUST_NOT pay(supplier) WHEN NOT PRESENT(lease.note)", clause=LEASE),
+                         encoding="utf-8")
+    for s, name, data, code, words in (
+            (spec, "absent_breach", {}, 3, ("TERM 1 MUST_NOT agent pay(supplier) : BREACHED",)),
+            (spec, "whole_pending", {"lease": whole}, 0, ("TERM 1 MUST_NOT agent pay(supplier) : PENDING",)),
+            (spec_note, "optional_absent", {"lease": whole}, 3, ("LAST ENTRY 2 : MONITOR 1 BLOCK",))):
+        entries = [entry(t0, ACTIVATE, data), entry(at(t0, 60), TICK, data), entry(at(t0, 60), act("agent", PAY), data)]
+        got, lines = check(s, write_trace(tmp_path, name, s, entries), last=True)
+        assert got == code and all(any(l.startswith(w) for l in lines) for w in words), (name, got, lines)
+    thy = " ".join(read(p) for p in sorted((REPO / "formal/core").glob("*.thy")))
+    assert re.search(r"\b(lemma|theorem) wt_required_field_present\b", thy)
     mentions(TITLES["records"], "`PRESENT of a record`", "`DEFAULT of a record`", "`== on a record`",
              "`NOT PRESENT(lease.ref)`", "`Optional`", "a record that is present holds every such field",
-             "rejects any other with `TYPES ILL-TYPED`", "says the lease is absent")
+             "rejects a record without one with `TYPES ILL-TYPED`", "says the lease is absent")
 
 
 def pitfall_binding(tmp_path):
@@ -1135,9 +1161,10 @@ def pitfall_division(tmp_path):
 
 
 def pitfall_hidden(tmp_path):
-    """A hidden ZK factor may be named only as a bare action argument; read anywhere
-    else it is rejected by the ZK flow rule; WITHOUT REVEALING ALL makes it an
-    ordinary factor; PROOF_SYSTEM and CURVE are required."""
+    """A rule may name a hidden ZK factor only as a bare action argument, and the
+    FACTORS block as the salt or the nonce of another ZK factor; read anywhere else
+    it is rejected by the ZK flow rule; its value is dropped; WITHOUT REVEALING ALL
+    makes it an ordinary factor; PROOF_SYSTEM and CURVE are required."""
     assert result(minimal("agent MUST attest(salary)", clause=SALARY, decl=ZK_HEADER)) == "accepted"
     for term in ("agent MUST_NOT pay(supplier) WHEN salary < 1000",
                  "agent MUST_NOT pay(supplier) WHEN NOT PRESENT(salary)",
@@ -1160,10 +1187,16 @@ def pitfall_hidden(tmp_path):
                           decl="    PROOF_SYSTEM: PLONK\n")) == "rejected: ZK type without CURVE"
     assert result(minimal("agent MUST attest(salary)", clause=SALARY,
                           decl='    CURVE: "BLS12-381"\n')) == "rejected: ZK type without PROOF_SYSTEM"
-    assert result(minimal("agent MUST attest(salary.x)", clause=SALARY, decl=ZK_HEADER)).startswith("rejected: ")
+    # a ZK type is primitive: a path into a hidden factor is an undeclared field, so a bare name is its only form
+    assert result(minimal("agent MUST attest(salary.x)", clause=SALARY, decl=ZK_HEADER)) == "rejected: undeclared field"
     salted = (",\n  pepper : ZK<Integer> PROVES(self >= 0) WITHOUT REVEALING self METADATA,"
               "\n  salary : ZK<Integer> PROVES(HASH(self, pepper) == 5) WITHOUT REVEALING self METADATA")
     assert result(minimal("agent MUST attest(salary)", clause=salted, decl=ZK_HEADER)) == "accepted"
+    nonce = read(REPO / "examples/core/core_hidden.triel").replace(
+        "  session_nonce      : Hash    METADATA SOURCE lender,",
+        '  session_nonce      : ZK<Hash> PROVES(self == "0x1") WITHOUT REVEALING self METADATA SOURCE lender,').replace(
+        "holder MUST submit_proof(income, session_nonce)", "holder MUST submit_proof(income)")
+    assert "ZK<Hash>" in nonce and "BOUND_TO(holder, session_nonce)" in nonce and result(nonce) == "accepted"
     assert scenario("hidden_valid")[1] == scenario("hidden_value_ignored")[1]
     mentions(TITLES["hidden"], "`ZK flow rule`", "`attest(salary)`", "`WITHOUT REVEALING ALL`",
              "`PROOF_SYSTEM`", "`CURVE`", "its value is dropped", "a rule may name it only as a bare action argument",

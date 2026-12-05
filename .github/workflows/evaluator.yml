@@ -204,8 +204,9 @@ jobs:
         run: python3 -m pytest -q parser/test_parser_cli.py
 
       # The evaluator and the Python code of the repository that a host runs
-      # import only the modules of short lists and show no import by a hidden
-      # name (tools/check_no_network.py); then the tests of that check run.
+      # import only the modules of short lists and contain no import by a
+      # hidden name that the check recognises (tools/check_no_network.py);
+      # then the tests of that check run.
       - name: Imports of the code that a host runs
         run: |
           python3 tools/check_no_network.py

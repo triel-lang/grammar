@@ -10,8 +10,8 @@
 # (parser/test_host.py) and of the adapter for Claude Code
 # (hosts/claude-code/test_gate.py), the tests of the checks of CI
 # (tools/test_ci61.sh), the check of the workflow files
-# (tools/check_workflows.py) and the check that the code a host runs imports
-# no networking module (tools/check_no_network.py, with its tests). Then build
+# (tools/check_workflows.py) and the check of the imports of the code that a
+# host runs (tools/check_no_network.py, with its tests). Then build
 # the session of the theorems cited in the paper (and further ones) and print
 # a summary. All numbers in the summary are computed by this run.
 #
