@@ -10,7 +10,7 @@
 
 The badges show the branch `main` only. Some runs in the Actions tab are red on purpose: they run a check of CI on a copy with a deliberate fault, to show that the check catches that fault.
 
-An open specification language for norms, with one precise, checkable meaning: contracts, compliance, the use of data, digital identity and the mandates of AI agents.
+An open specification language for norms in contracts, compliance, the use of data, digital identity and the mandates of AI agents, with one precise, checkable meaning.
 
 TRIEL stands for *Trace Rule and Invariant Expression Language*: a language for rules and invariants over traces. The name also reads as "three", which turned out to fit: a condition is true, false or undefined; the verdict on a norm is fulfilled, pending or breached; the verdict on an invariant is true, false or inconclusive. The words undefined, absent, inconclusive, pending and unknown are used as fixed in [`formal/core/CORE.md`](formal/core/CORE.md), section 1.
 
@@ -18,7 +18,7 @@ Website, the language as a whole: https://triel.dev
 
 TRIEL for AI agents, checking an agent's action before it acts: https://triel.ai
 
-A TRIEL specification states who must, may or must not do what, by when, on which data, and what follows a breach. Such norms come from contracts, regulation and compliance, the use of data, digital identity and the mandates of AI agents; [`WHERE_TO_USE.md`](WHERE_TO_USE.md) lists the areas with worked examples. Its meaning is defined precisely: for the fragment covered by the formal core, the verdict of every top-level obligation and prohibition on a finite trace of events is computed mechanically; a composite term with `UNLESS` can be answered `UNKNOWN`. This repository contains the language and its machine-checked core; `TECHNICAL_REPORT.md` §4 states its scope.
+A TRIEL specification states who must, may or must not do what, by when, on which data, and what follows a breach. Such norms come from contracts, regulation and compliance, the use of data, digital identity and the mandates of AI agents; [`WHERE_TO_USE.md`](WHERE_TO_USE.md) lists the areas with worked examples. The meaning of a specification is defined precisely: for the fragment covered by the formal core, the verdict of every top-level obligation and prohibition on a finite trace of events is computed mechanically; a composite term with `UNLESS` can be answered `UNKNOWN`. This repository contains the language and its machine-checked core; `TECHNICAL_REPORT.md` §4 states its scope.
 
 ## The problem
 
@@ -40,7 +40,7 @@ Version 2.5.1 corrects errors in the semantics of v2.5. The grammar does not cha
 * a prohibition inside a composite term is violated by its first forbidden action; in v2.5 no term could end `Violated`. The report gives the status of a composite term, read on the first prefix of the trace that is a violation of the term, or that completes it by an executed action while no reading has reached a prohibition, with `Violated` before `Done` (proved for terms without `AND`); it is final. When a prefix has several readings the status is conservative: it does not miss a violation that a reading admits, unless the status is unknown, which needs `UNLESS` in the term or in a term that it reaches through `REF`, or the term was already completed by an executed action before any reading had reached a prohibition (proved for terms without `AND`). So `alice MUST pay THEN bob MUST_NOT leak` and `alice MUST pay OR bob MUST_NOT leak` are reported violated when Bob leaks after Alice pays, while in `bob MUST_NOT leak THEN alice MUST pay` a leak after the payment is not (§2.5)
 * the polarity written in an event is ignored by the trace semantics, as it already was by the verdicts (§2.5, §2.6)
 * the evaluator rejects a trace whose times decrease, instead of giving verdicts on it, and the finality of verdicts is proved for the evaluator itself, unless the longer list of observations is rejected for its time order or its types (§2.6; `formal/core/CORE.md`, section 9, decision 33)
-* the translator rejects what the evaluator would reject as an ill-formed block (handlers after `THEN` or after a permission, two handlers for one norm, two continuations), a record type with a duplicate field, and a deadline or `FROM` read from a factor that is not a `DateTime`; the scenario driver reads strings as the evaluator does
+* the translator rejects what the evaluator would reject as an ill-formed block (a handler with no obligation or prohibition of its subject before it at the top level, two handlers for one norm, two continuations), a record type with a duplicate field, and a deadline or `FROM` read from a factor that is not a `DateTime`; the scenario driver reads strings as the evaluator does
 * the texts claim no more than is established: the scope of the formal core (§4), invariants on a finite prefix (§2.5), unambiguity (§2.12) and zero-knowledge factors (§1.3); every TRIEL excerpt of the documents is checked against the grammar in CI
 
 Version 2.5 is version 2.4 (first published in July 2026) with the revisions made since in response to an independent technical audit and while formalising the core. Some of them are not backward-compatible:

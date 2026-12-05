@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Checks the source of the evaluator and of the Python code of this repository
-that a host runs: it imports only the modules of a short list, and shows no way
-to import or run code by a name that the source does not show.
+that a host runs: it imports only the modules of a short list, and the check
+finds none of the ways it knows to import or run code by a name that the source
+does not show.
 
 Usage, from the root of the repository:
   python3 tools/check_no_network.py [ROOT]
@@ -59,7 +60,8 @@ themselves; a name built at run time and given to getattr, or a module reached
 through an object that the code holds (reflection); what the programs do that
 the code starts with subprocess, and their arguments built at run time (the gate
 runs triel check, which runs the evaluator, whose source this check reads); the
-flags given to GHC outside the files; the host module of the operator; the tests
+flags given to GHC outside the files; a compiled file in __pycache__, which
+Python may run in place of its source; the host module of the operator; the tests
 and the folders parser/corpus (tools that measure the corpus) and
 hosts/claude-code/ihitl (the servers and the script of the runs in Claude Code),
 which no file of the scope imports. It is a check of the source, not a proof that
@@ -397,7 +399,7 @@ def check_folders(root: Path, py):
     a module of ALLOWED_PY or of the scope."""
     found = []
     read = {f.resolve() for f in py}
-    names = {n.split(".")[0] for n in ALLOWED_PY} | {f.stem for f in py}
+    names = {n.split(".")[0] for n in ALLOWED_PY} | {f.stem for f in py if f.stem != "__init__"}
     for folder in sorted({f.parent for f in files(root, SCOPE_PY)}):
         for entry in sorted(folder.rglob("*")):
             rel = entry.relative_to(root).as_posix()

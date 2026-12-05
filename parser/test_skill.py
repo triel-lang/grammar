@@ -773,6 +773,8 @@ def test_every_rule_of_section_10_6_named_exists():
     assert named, "the skill names no rule of section 10.6"
     text = " ".join(skill().split())
     assert len(re.findall(r"10\.6, rules? \d", text)) == len(RULE.findall(text)), "a rule of 10.6 named in another form"
+    missing = [m for m in MESSAGES if f'"{m}"' not in part]
+    assert not missing, f"messages of the translator that section 10.6 does not name: {missing}"
 
 
 def test_the_skill_has_no_markdown_link():

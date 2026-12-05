@@ -29,6 +29,8 @@ of them, and runs the check there. A wrong check that each test catches:
     in full, exec_module outside the loaders, or os under another name;
   - test_closure: a check that accepts a local import of a file that it does
     not read (a subfolder, a test, the folder ihitl);
+  - test_init_in_a_subfolder: a check that takes an __init__.py in a subfolder
+    for a module put in place of another;
   - test_compiled_and_shadowing: a check that reads only .py files, or that
     lets a file or a folder, also in a subfolder, take the place of an allowed
     module;
@@ -284,6 +286,12 @@ def test_compiled_and_shadowing(copy, capsys, name, rel, word):
     (copy / rel).write_bytes(b"")
     rc, out = run(copy, capsys)
     assert rc == 1 and word in out, (name, out)
+
+
+def test_init_in_a_subfolder(copy, capsys):
+    (copy / "parser/corpus").mkdir(parents=True, exist_ok=True)
+    (copy / "parser/corpus/__init__.py").write_text("", encoding="utf-8")
+    assert run(copy, capsys)[0] == 0
 
 
 def test_pycache_is_not_a_finding(copy, capsys):

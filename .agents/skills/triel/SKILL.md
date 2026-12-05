@@ -40,7 +40,7 @@ Before every action that a TRIEL specification governs, follow these steps. This
 
    | Code with `--last` | The report | What you do |
    |---|---|---|
-   | 0 | the `LAST` line has `ALLOW` and no `BLOCK` | act now, unless a composite term prohibits the action (above) |
+   | 0 | the `LAST` line has `ALLOW` and no `BLOCK` | act now, unless a prohibition inside a composite term names an action of this subject with this name (above) |
    | 1 | none: an error message on standard error | do not act; pass the message on |
    | 2 | `REJECTED: ...`, the translator rejects the specification | do not act |
    | 3 | the `LAST` line has `BLOCK` | do not act; name the `TERM` whose monitor blocks |
