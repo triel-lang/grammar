@@ -114,6 +114,8 @@ Not covered by the proof:
 - the build of the binary and of the wheel of the package `triel` (section "Installed with pip"): GHC 9.6.7 with its runtime and base libraries, libffi as bundled with GHC, musl, the GCC runtime library and the binutils and gcc of the Alpine packages, which compile and link the exported code with `Main.hs`, and GitHub Actions, which builds the wheel. The log of the run and `PROVENANCE.json` record what was built from what, and the conformance suite runs on the installed binary; the build is not reproducible by construction, and until an attestation binds a wheel to its run the URL of the run in the wheel is a claim of the wheel ([`packaging/README.md`](../packaging/README.md));
 - the library `parser/triel_host.py`, with which a host builds the trace, and the adapter for Claude Code in `hosts/claude-code/` (section "Calling from a host"). They are checked by tests (`parser/test_host.py`, `hosts/claude-code/test_gate.py`), not proved: the tests check their code, not that a host runs it before every action.
 
+No networking module: the evaluator (`evaluator/Main.hs` and the exported code) and the Python code of this repository that a host runs (`parser/`, `hosts/claude-code/` and the package `triel`) import no module that opens a network connection. `tools/check_no_network.py` checks this in CI; its docstring lists the files it reads and what it leaves out, among them the host module that the gate loads from its configuration. It is a check of the source, not a proof.
+
 ### Calling from a host
 
 To keep an agent from a blocked action, the system that runs the agent, the host, calls the command before the action. The contract for any host:

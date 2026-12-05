@@ -12,7 +12,7 @@ This repository holds TRIEL: the grammar of the language, the semantics of its c
 - `parser/`: the reference parser, the translator to the core, the scenario driver, `triel check` and their tests (`parser/README.md`).
 - `examples/`: example specifications; `examples/core/` holds those inside the core, with scenarios, expected reports and the conformance suite.
 - `hosts/`: adapters that call `triel check` from the system that runs an agent; `hosts/claude-code/` holds the hooks for Claude Code (`hosts/claude-code/README.md`).
-- `artifact/`: Docker image and `run.sh`, which repeats the checks of the CI workflows `isabelle.yml`, `evaluator.yml` and `parse-examples.yml` in one command, except the jobs build-log, afp, afp-2026 and afp-2026-lint of `isabelle.yml` (the build with the PDF document, and the build and the lint of the copy for the AFP that `tools/make_afp_copy.sh` writes) and, of `evaluator.yml`, `parser/test_parser_cli.py`, `parser/test_corpus.py`, `parser/test_skill.py`, `parser/test_host.py`, `hosts/claude-code/test_gate.py`, `tools/test_ci61.sh` and `tools/check_workflows.py`.
+- `artifact/`: Docker image and `run.sh`, which repeats the checks of the CI workflows `isabelle.yml`, `evaluator.yml` and `parse-examples.yml` in one command, except the jobs build-log, afp, afp-2026 and afp-2026-lint of `isabelle.yml` (the build with the PDF document, and the build and the lint of the copy for the AFP that `tools/make_afp_copy.sh` writes) and, of `evaluator.yml`, `parser/test_parser_cli.py`, `parser/test_corpus.py`, `parser/test_skill.py`, `parser/test_host.py`, `hosts/claude-code/test_gate.py`, `tools/test_ci61.sh`, `tools/check_workflows.py` and `tools/check_no_network.py` with `tools/test_check_no_network.py`.
 - `tools/`: helper scripts.
 - `.github/workflows/`: the CI workflows.
 - `.agents/skills/triel/`: the skill for agents that use TRIEL; `.claude/skills/triel` is a link to it.
@@ -40,6 +40,8 @@ python3 -m pytest -q parser/test_triel_check.py
 python3 -m pytest -q parser/test_skill.py
 python3 -m pytest -q parser/test_host.py
 python3 -m pytest -q hosts/claude-code/test_gate.py
+python3 tools/check_no_network.py
+python3 -m pytest -q tools/test_check_no_network.py
 ```
 
 The workflow also runs every scenario of `examples/core/scenarios/` with `python3 parser/triel_eval.py` and compares the report with its expected report, checks the sha256 of every file in `examples/core/conformance/manifest.json`, and checks the conformance runner itself. Before the Isabelle build it switches off the PDF document in its copy of `formal/core/ROOT`, since LaTeX is not installed; do the same locally without LaTeX, and do not commit that change.

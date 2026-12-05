@@ -169,7 +169,8 @@ jobs:
       - name: Tests of the adapter for Claude Code
         run: python3 -m pytest -q hosts/claude-code/test_gate.py
 
-  # parser/test_triel_to_core.py in a job of its own.
+  # parser/test_triel_to_core.py, parser/test_parser_cli.py and tools/check_no_network.py
+  # in a job of their own.
   check-translator:
     runs-on: ubuntu-24.04
     needs: build-evaluator
@@ -201,6 +202,14 @@ jobs:
       # when a file has more than one parse tree.
       - name: Tests of the command line of the parser
         run: python3 -m pytest -q parser/test_parser_cli.py
+
+      # The evaluator and the Python code of the repository that a host runs
+      # import no networking module (tools/check_no_network.py), and the tests
+      # of that check, each with the wrong check it catches.
+      - name: No networking module in the code that a host runs
+        run: |
+          python3 tools/check_no_network.py
+          python3 -m pytest -q tools/test_check_no_network.py
 
   # The classification of the examples, the conformance suite, its manifest and
   # the self-check of run.py, and the tests of the trace of a host.
