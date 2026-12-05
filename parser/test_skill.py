@@ -11,15 +11,18 @@ The two files may state nothing about the repository that is not checked here:
      value on one line in a form that a YAML parser reads as this test does)
      and the size of the file;
   2. every ```triel block of the two files is a whole specification that the
-     translator accepts, and every TRIEL fragment inside a line of text is in
-     FRAGMENTS, with its result in one minimal specification;
+     translator accepts, every TRIEL fragment inside a line of text is in
+     FRAGMENTS, with its result in one minimal specification, and every
+     message of the translator in code font is in MESSAGES, with a
+     specification that gets exactly that message;
   3. every command of SKILL.md over files of the repository is a template or is
      in COMMANDS, which gives its exit code and lines; and every command of
      AGENTS.md is a command of the CI workflows;
   4. every exit code that SKILL.md names is given by a run;
   5. every path of the repository and every section of a document that the two
-     files name exists; SKILL.md has no Markdown link, and every link of
-     AGENTS.md resolves;
+     files name exists, and every rule of section 10.6 of formal/core/CORE.md
+     that SKILL.md names is the rule of its topic (RULE_TOPICS); SKILL.md has
+     no Markdown link, and every link of AGENTS.md resolves;
   6. the trace of SKILL.md whose tick entry has the time of the action is
      blocked, and allowed without that entry; a reading MAX_AGE + 1 seconds old
      is allowed with a tick 1 second before the action and blocked with a tick
@@ -326,6 +329,8 @@ CURRENCY = '    CURRENCY: "EUR"\n'
 SALARY = (",\n  salary : ZK<Integer> PROVES(self >= 1000) WITHOUT REVEALING self METADATA,"
           "\n  salary_ok : Boolean METADATA")
 ZK_HEADER = '    PROOF_SYSTEM: PLONK\n    CURVE: "BLS12-381"\n'
+WITHIN_ELSE = ("agent MUST pay(supplier) WITHIN 1 DAYS\n    ELSE agent MUST pay(supplier) BY 5 DAYS; "
+               "agent ON_BREACH NOTIFY owner")
 TWO_HANDLERS = ("agent MUST_NOT pay(supplier) WHEN NOT approved; agent MUST_NOT sell(supplier); "
                 "agent ON_BREACH NOTIFY owner; agent ON_BREACH NOTIFY owner")
 
@@ -356,6 +361,7 @@ MESSAGES = {
     "== on a record": dict(term='agent MUST_NOT pay(supplier) WHEN lease == "x"', clause=LEASE),
     "two ON_BREACH bound to one norm": dict(term=TWO_HANDLERS),
     "ON_BREACH bound to no obligation or prohibition": dict(term="agent MAY pay(supplier); agent ON_BREACH NOTIFY owner"),
+    "ON_BREACH bound to WITHIN ... ELSE": dict(term=WITHIN_ELSE),
     "division in PENALTY": dict(term="agent MUST_NOT pay(supplier) WHEN NOT approved; agent ON_BREACH PENALTY amount / 20",
                                 clause=AMOUNT, decl=CURRENCY),
     "ZK flow rule": dict(term="agent MUST_NOT pay(supplier) WHEN salary < 1000", clause=SALARY, decl=ZK_HEADER),
@@ -374,7 +380,7 @@ def kind(span: str):
         return "message of the translator"
     if re.fullmatch(r"[-+*/%]", span):
         return "operator"
-    if re.fullmatch(r"[A-Z][A-Za-z]*<[A-Z]>", span):
+    if span == "ZK<T>":
         return "type with a parameter"
     if "…" in span or "..." in span:
         return "template"
@@ -730,13 +736,29 @@ def test_every_section_named_exists(doc):
 RULE = re.compile(r"`formal/core/CORE\.md`, 10\.6, rules? (\d+(?:(?:, | and )\d+)*)")
 
 
+# The rules of section 10.6 that SKILL.md names: the words of the heading of the
+# rule, and a word of the line of SKILL.md that names it.
+RULE_TOPICS = {"1": ("`PENALTY`", "PENALTY"), "3": ("`PRESENT`", "PRESENT"), "4": ("Handlers of prohibitions", "handler"),
+               "8": ("`DEFAULT`", "DEFAULT"), "13": ("`ZK<T>` factors", "hidden factor")}
+
+
 def test_every_rule_of_section_10_6_named_exists():
     core = read(REPO / "formal/core/CORE.md")
     part = core.split("### 10.6 The translator and the trusted base")[1].split("\n### ")[0]
-    numbers = {m.group(1) for m in re.finditer(r"^(\d+)\. \*\*", part, re.M)}
-    named = [n for m in RULE.finditer(" ".join(skill().split())) for n in re.findall(r"\d+", m.group(1))]
+    headings = {m.group(1): m.group(2) for m in re.finditer(r"^(\d+)\. \*\*(.+?)\*\*", part, re.M)}
+    lines = [" ".join(line.split()) for line in skill().splitlines()]
+    named = []
+    for line in lines:
+        for m in RULE.finditer(line):
+            for n in re.findall(r"\d+", m.group(1)):
+                named.append(n)
+                assert n in RULE_TOPICS, f"rule {n} of 10.6 named in SKILL.md is not in RULE_TOPICS"
+                heading, word = RULE_TOPICS[n]
+                assert heading in headings.get(n, ""), (n, headings.get(n))
+                assert word in line, (n, word, line[:120])
     assert named, "the skill names no rule of section 10.6"
-    assert not [n for n in named if n not in numbers], (named, sorted(numbers, key=int))
+    text = " ".join(skill().split())
+    assert len(re.findall(r"10\.6, rules? \d", text)) == len(RULE.findall(text)), "a rule of 10.6 named in another form"
 
 
 def test_the_skill_has_no_markdown_link():
@@ -1034,14 +1056,21 @@ def pitfall_records(tmp_path):
     t0 = "2026-01-05T09:00:00Z"
     whole = {"record": {"ref": {"str": "L-1"}, "paid": boolean(True), "addr": {"record": {"city": {"str": "Riga"}}}}}
     part = {"record": {"ref": {"str": "L-1"}, "addr": {"record": {"city": {"str": "Riga"}}}}}
+    no_ref = {"record": {"paid": boolean(True), "addr": {"record": {"city": {"str": "Riga"}}}}}
+    no_city = {"record": {"ref": {"str": "L-1"}, "paid": boolean(True), "addr": {"record": {}}}}
+    noted = {"record": dict(whole["record"], note={"str": "n"})}
     for name, data, code, line in (("absent", {}, 3, "LAST ENTRY 2 : MONITOR 1 BLOCK"),
                                    ("whole", {"lease": whole}, 0, "LAST ENTRY 2 : MONITOR 1 ALLOW"),
-                                   ("part", {"lease": part}, 4, "TYPES ILL-TYPED ENTRY 0 FACTOR lease")):
+                                   ("noted", {"lease": noted}, 0, "LAST ENTRY 2 : MONITOR 1 ALLOW"),
+                                   ("part", {"lease": part}, 4, "TYPES ILL-TYPED ENTRY 0 FACTOR lease"),
+                                   ("no_ref", {"lease": no_ref}, 4, "TYPES ILL-TYPED ENTRY 0 FACTOR lease"),
+                                   ("no_city", {"lease": no_city}, 4, "TYPES ILL-TYPED ENTRY 0 FACTOR lease")):
         entries = [entry(t0, ACTIVATE, data), entry(at(t0, 60), TICK, data), entry(at(t0, 60), act("agent", PAY), data)]
         got, lines = check(spec, write_trace(tmp_path, name, spec, entries), last=True)
         assert got == code and line in lines, (name, got, lines)
     mentions(TITLES["records"], "`PRESENT of a record`", "`DEFAULT of a record`", "`== on a record`",
-             "`NOT PRESENT(lease.ref)`", "`Optional`")
+             "`NOT PRESENT(lease.ref)`", "`Optional`", "a record that is present holds every such field",
+             "rejects any other with `TYPES ILL-TYPED`", "says the lease is absent")
 
 
 def pitfall_binding(tmp_path):
@@ -1053,6 +1082,9 @@ def pitfall_binding(tmp_path):
                  "agent MUST_NOT pay(supplier); owner ON_BREACH NOTIFY agent",
                  "agent MUST_NOT sell(supplier) THEN agent MUST_NOT pay(supplier); agent ON_BREACH NOTIFY owner"):
         assert result(minimal(term)) == "rejected: ON_BREACH bound to no obligation or prohibition", term
+    assert result(minimal(WITHIN_ELSE)) == "rejected: ON_BREACH bound to WITHIN ... ELSE"
+    assert result(minimal("agent MUST_NOT pay(supplier); owner MUST_NOT sell(supplier); agent ON_BREACH NOTIFY owner; "
+                          "owner ON_BREACH NOTIFY agent")) == "accepted"
     t0 = "2026-01-05T09:00:00Z"
     for name, term, line in (
             ("second", "agent MUST_NOT pay(supplier) WHEN NOT approved; agent MUST_NOT sell(supplier); "
@@ -1063,13 +1095,22 @@ def pitfall_binding(tmp_path):
                               "agent ON_BREACH NOTIFY owner", "TERM 3 ON_BREACH agent : BOUND 1"),
             ("composite", "agent MUST_NOT pay(supplier) WHEN NOT approved; "
                           "agent MUST_NOT sell(supplier) THEN agent MUST_NOT pay(supplier); "
-                          "agent ON_BREACH NOTIFY owner", "TERM 3 ON_BREACH agent : BOUND 1")):
+                          "agent ON_BREACH NOTIFY owner", "TERM 3 ON_BREACH agent : BOUND 1"),
+            ("each_its_own", "agent MUST_NOT pay(supplier) WHEN NOT approved; agent ON_BREACH NOTIFY owner; "
+                             "agent MUST_NOT sell(supplier); agent ON_BREACH NOTIFY owner",
+             ("TERM 2 ON_BREACH agent : BOUND 1", "TERM 4 ON_BREACH agent : BOUND 3")),
+            ("obligation", "agent MUST pay(supplier) WITHIN 1 DAYS; agent ON_BREACH NOTIFY owner",
+             "TERM 2 ON_BREACH agent : BOUND 1")):
         spec = tmp_path / f"{name}.triel"
         spec.write_text(minimal(term), encoding="utf-8")
         _, lines = check(spec, write_trace(tmp_path, name, spec, [entry(t0, ACTIVATE, {})]))
-        assert line in lines, (name, lines)
+        for want in ((line,) if isinstance(line, str) else line):
+            assert want in lines, (name, want, lines)
     mentions(TITLES["binding"], "`two ON_BREACH bound to one norm`",
-             "`ON_BREACH bound to no obligation or prohibition`", "permissions, composite terms")
+             "`ON_BREACH bound to no obligation or prohibition`", "permissions, composite terms",
+             "binds to the nearest preceding obligation or prohibition of S", "(not the one notified)",
+             "Two handlers of S after two rules of S are rejected", "one covers only the second rule",
+             "`ON_BREACH bound to WITHIN ... ELSE`")
 
 
 def pitfall_division(tmp_path):
@@ -1089,7 +1130,8 @@ def pitfall_division(tmp_path):
         _, lines = check(spec, write_trace(tmp_path, name, spec, entries))
         term_line = [l for l in lines if l.startswith("TERM 1 MUST_NOT agent pay(supplier) : BREACHED")]
         assert term_line and re.search(re.escape(word) + r"( |$)", term_line[0]), (name, lines)
-    mentions(TITLES["division"], "`division in PENALTY`", "`amount * 0.05`", "`PENALTY UNDEFINED`")
+    mentions(TITLES["division"], "`division in PENALTY`", "`amount * 0.05`", "`PENALTY UNDEFINED`",
+             "The grammar admits `/` and `%`", "not 0")
 
 
 def pitfall_hidden(tmp_path):
@@ -1117,9 +1159,16 @@ def pitfall_hidden(tmp_path):
     assert result(minimal("agent MUST attest(salary)", clause=SALARY,
                           decl="    PROOF_SYSTEM: PLONK\n")) == "rejected: ZK type without CURVE"
     assert result(minimal("agent MUST attest(salary)", clause=SALARY,
-                          decl='    CURVE: "BLS12-381"\n')).startswith("rejected: ")
+                          decl='    CURVE: "BLS12-381"\n')) == "rejected: ZK type without PROOF_SYSTEM"
+    assert result(minimal("agent MUST attest(salary.x)", clause=SALARY, decl=ZK_HEADER)).startswith("rejected: ")
+    salted = (",\n  pepper : ZK<Integer> PROVES(self >= 0) WITHOUT REVEALING self METADATA,"
+              "\n  salary : ZK<Integer> PROVES(HASH(self, pepper) == 5) WITHOUT REVEALING self METADATA")
+    assert result(minimal("agent MUST attest(salary)", clause=salted, decl=ZK_HEADER)) == "accepted"
+    assert scenario("hidden_valid")[1] == scenario("hidden_value_ignored")[1]
     mentions(TITLES["hidden"], "`ZK flow rule`", "`attest(salary)`", "`WITHOUT REVEALING ALL`",
-             "`PROOF_SYSTEM`", "`CURVE`")
+             "`PROOF_SYSTEM`", "`CURVE`", "its value is dropped", "a rule may name it only as a bare action argument",
+             "the salt or the nonce of another `ZK` factor",
+             "In a condition, `PRESENT`, `DEFAULT`, `PENALTY`, an invariant, a deadline or `FROM` it is rejected")
 
 
 def pitfall_host(tmp_path):

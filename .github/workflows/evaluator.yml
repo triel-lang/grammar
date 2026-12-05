@@ -204,9 +204,9 @@ jobs:
         run: python3 -m pytest -q parser/test_parser_cli.py
 
       # The evaluator and the Python code of the repository that a host runs
-      # import no networking module (tools/check_no_network.py), and the tests
-      # of that check.
-      - name: No networking module in the code that a host runs
+      # import only the modules of short lists and show no import by a hidden
+      # name (tools/check_no_network.py); then the tests of that check run.
+      - name: Imports of the code that a host runs
         run: |
           python3 tools/check_no_network.py
           python3 -m pytest -q tools/test_check_no_network.py

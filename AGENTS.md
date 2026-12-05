@@ -44,7 +44,7 @@ python3 tools/check_no_network.py
 python3 -m pytest -q tools/test_check_no_network.py
 ```
 
-The workflow also runs every scenario of `examples/core/scenarios/` with `python3 parser/triel_eval.py` and compares the report with its expected report, checks the sha256 of every file in `examples/core/conformance/manifest.json`, and checks the conformance runner itself. Before the Isabelle build it switches off the PDF document in its copy of `formal/core/ROOT`, since LaTeX is not installed; do the same locally without LaTeX, and do not commit that change.
+The workflow also runs every scenario of `examples/core/scenarios/` with `python3 parser/triel_eval.py` and compares the report with its expected report, checks the sha256 of every file in `examples/core/conformance/manifest.json`, and checks the conformance runner itself and the workflow files (`tools/test_ci61.sh`, `tools/check_workflows.py`). Before the Isabelle build it switches off the PDF document in its copy of `formal/core/ROOT`, since LaTeX is not installed; do the same locally without LaTeX, and do not commit that change.
 
 `parse-examples.yml` (Parse examples against grammar):
 
