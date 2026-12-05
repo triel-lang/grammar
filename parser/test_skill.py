@@ -318,6 +318,17 @@ def result(source) -> str:
     return "rejected: " + "; ".join(sorted(tr.rejected)) if tr.rejected else "accepted"
 
 
+# Factors and header lines that the fragments of part 4 need besides those of MINIMAL.
+LEASE = (",\n  lease : Record { ref : String, paid : Boolean, addr : Record { city : String },"
+         " note : Optional<String> } METADATA")
+AMOUNT = ",\n  amount : Decimal METADATA"
+CURRENCY = '    CURRENCY: "EUR"\n'
+SALARY = (",\n  salary : ZK<Integer> PROVES(self >= 1000) WITHOUT REVEALING self METADATA,"
+          "\n  salary_ok : Boolean METADATA")
+ZK_HEADER = '    PROOF_SYSTEM: PLONK\n    CURVE: "BLS12-381"\n'
+TWO_HANDLERS = ("agent MUST_NOT pay(supplier) WHEN NOT approved; agent MUST_NOT sell(supplier); "
+                "agent ON_BREACH NOTIFY owner; agent ON_BREACH NOTIFY owner")
+
 # Every TRIEL fragment written inside a line of SKILL.md or AGENTS.md, with the
 # specification MINIMAL that holds it and the result of the translator on it.
 FRAGMENTS = {
@@ -329,6 +340,25 @@ FRAGMENTS = {
     "NOT PRESENT(quote) OR quote > 1000.00": (
         dict(term="agent MUST_NOT pay(supplier) WHEN NOT PRESENT(quote) OR quote > 1000.00"), "accepted"),
     "quote > 1000.00": (dict(term="agent MUST_NOT pay(supplier) WHEN quote > 1000.00"), "accepted"),
+    "PRESENT(lease)": (dict(term="agent MUST_NOT pay(supplier) WHEN NOT PRESENT(lease)", clause=LEASE),
+                       "rejected: PRESENT of a record"),
+    "NOT PRESENT(lease.ref)": (dict(term="agent MUST_NOT pay(supplier) WHEN NOT PRESENT(lease.ref)", clause=LEASE),
+                               "accepted"),
+    "amount * 0.05": (dict(term="agent MUST_NOT pay(supplier) WHEN NOT approved; agent ON_BREACH PENALTY amount * 0.05",
+                           clause=AMOUNT, decl=CURRENCY), "accepted"),
+    "attest(salary)": (dict(term="agent MUST attest(salary)", clause=SALARY, decl=ZK_HEADER), "accepted"),
+}
+# Every message of the translator written bare inside a line of SKILL.md, with a
+# specification MINIMAL on which the translator gives exactly that rejection.
+MESSAGES = {
+    "PRESENT of a record": dict(term="agent MUST_NOT pay(supplier) WHEN NOT PRESENT(lease.addr)", clause=LEASE),
+    "DEFAULT of a record": dict(term="agent MUST_NOT pay(supplier) WHEN DEFAULT(lease, 1) == 1", clause=LEASE),
+    "== on a record": dict(term='agent MUST_NOT pay(supplier) WHEN lease == "x"', clause=LEASE),
+    "two ON_BREACH bound to one norm": dict(term=TWO_HANDLERS),
+    "ON_BREACH bound to no obligation or prohibition": dict(term="agent MAY pay(supplier); agent ON_BREACH NOTIFY owner"),
+    "division in PENALTY": dict(term="agent MUST_NOT pay(supplier) WHEN NOT approved; agent ON_BREACH PENALTY amount / 20",
+                                clause=AMOUNT, decl=CURRENCY),
+    "ZK flow rule": dict(term="agent MUST_NOT pay(supplier) WHEN salary < 1000", clause=SALARY, decl=ZK_HEADER),
 }
 REPORT = re.compile(r"(SPEC|METADATA|REJECTED:|TIME ORDER REJECTED|ACTIVATION|BLOCK|TYPES|TERM|INVARIANT"
                     r"|MONITOR|LAST ENTRY|STATUS|BREACHED|NOTIFY|PENALTY|NO DECISION|NO ACTION)( |$)")
@@ -340,6 +370,12 @@ def kind(span: str):
     """What a span in code font is; None for a span that may be TRIEL."""
     if span in FRAGMENTS:
         return "fragment"
+    if span in MESSAGES:
+        return "message of the translator"
+    if re.fullmatch(r"[-+*/%]", span):
+        return "operator"
+    if re.fullmatch(r"[A-Z][A-Za-z]*<[A-Z]>", span):
+        return "type with a parameter"
     if "…" in span or "..." in span:
         return "template"
     if span.startswith(("python3 ", "triel ", "|", "-", "git ", "ghc ", "isabelle ", "pip ")):
@@ -375,6 +411,12 @@ def test_fragment(fragment):
     assert fragment in spans(skill()) + spans(agents())
     assert fragment in where.get("term", "") + where.get("clause", "")
     assert result(minimal(**where)) == expected
+
+
+@pytest.mark.parametrize("message", sorted(MESSAGES))
+def test_message(message):
+    assert message in spans(skill())
+    assert result(minimal(**MESSAGES[message])) == f"rejected: {message}"
 
 
 # --- 3. Commands --------------------------------------------------------------
@@ -963,6 +1005,101 @@ def pitfall_names(tmp_path):
     mentions(TITLES["names"], "`U`", "`EU`", "`BLOCK`")
 
 
+def pitfall_records(tmp_path):
+    """PRESENT and DEFAULT take a field: on a record, or a field that is a record, the
+    translator rejects them, and == on a record; NOT PRESENT of a field that is not
+    Optional is true exactly when the record is absent, since a record that is given
+    must hold every such field."""
+    for cond, want in (("NOT PRESENT(lease)", "PRESENT of a record"),
+                       ("NOT PRESENT(lease.addr)", "PRESENT of a record"),
+                       ("DEFAULT(lease, 1) == 1", "DEFAULT of a record"),
+                       ('lease == "x"', "== on a record")):
+        assert result(minimal(f"agent MUST_NOT pay(supplier) WHEN {cond}", clause=LEASE)) == f"rejected: {want}", cond
+    for cond in ("NOT PRESENT(lease.ref)", "NOT PRESENT(lease.addr.city)", "NOT PRESENT(lease.note)"):
+        assert result(minimal(f"agent MUST_NOT pay(supplier) WHEN {cond}", clause=LEASE)) == "accepted", cond
+    spec = tmp_path / "records.triel"
+    spec.write_text(minimal("agent MUST_NOT pay(supplier) WHEN NOT PRESENT(lease.ref)", clause=LEASE), encoding="utf-8")
+    t0 = "2026-01-05T09:00:00Z"
+    whole = {"record": {"ref": {"str": "L-1"}, "paid": boolean(True), "addr": {"record": {"city": {"str": "Riga"}}}}}
+    part = {"record": {"ref": {"str": "L-1"}, "addr": {"record": {"city": {"str": "Riga"}}}}}
+    for name, data, code, line in (("absent", {}, 3, "LAST ENTRY 2 : MONITOR 1 BLOCK"),
+                                   ("whole", {"lease": whole}, 0, "LAST ENTRY 2 : MONITOR 1 ALLOW"),
+                                   ("part", {"lease": part}, 4, "TYPES ILL-TYPED ENTRY 0 FACTOR lease")):
+        entries = [entry(t0, ACTIVATE, data), entry(at(t0, 60), TICK, data), entry(at(t0, 60), act("agent", PAY), data)]
+        got, lines = check(spec, write_trace(tmp_path, name, spec, entries), last=True)
+        assert got == code and line in lines, (name, got, lines)
+    mentions(TITLES["records"], "`PRESENT of a record`", "`DEFAULT of a record`", "`== on a record`",
+             "`NOT PRESENT(lease.ref)`", "`Optional`")
+
+
+def pitfall_binding(tmp_path):
+    """A handler binds to the nearest preceding obligation or prohibition of its
+    subject: two handlers after two rules are rejected, one covers only the second
+    rule, permissions and rules of other subjects are skipped."""
+    assert result(minimal(TWO_HANDLERS)) == "rejected: two ON_BREACH bound to one norm"
+    for term in ("agent MAY pay(supplier); agent ON_BREACH NOTIFY owner",
+                 "agent MUST_NOT pay(supplier); owner ON_BREACH NOTIFY agent"):
+        assert result(minimal(term)) == "rejected: ON_BREACH bound to no obligation or prohibition", term
+    t0 = "2026-01-05T09:00:00Z"
+    for name, term, line in (
+            ("second", "agent MUST_NOT pay(supplier) WHEN NOT approved; agent MUST_NOT sell(supplier); "
+                       "agent ON_BREACH NOTIFY owner", "TERM 3 ON_BREACH agent : BOUND 2"),
+            ("permission", "agent MUST_NOT pay(supplier) WHEN NOT approved; agent MAY sell(supplier); "
+                           "agent ON_BREACH NOTIFY owner", "TERM 3 ON_BREACH agent : BOUND 1"),
+            ("other_subject", "agent MUST_NOT pay(supplier) WHEN NOT approved; owner MUST_NOT sell(supplier); "
+                              "agent ON_BREACH NOTIFY owner", "TERM 3 ON_BREACH agent : BOUND 1")):
+        spec = tmp_path / f"{name}.triel"
+        spec.write_text(minimal(term), encoding="utf-8")
+        _, lines = check(spec, write_trace(tmp_path, name, spec, [entry(t0, ACTIVATE, {})]))
+        assert line in lines, (name, lines)
+    mentions(TITLES["binding"], "`two ON_BREACH bound to one norm`",
+             "`ON_BREACH bound to no obligation or prohibition`", "permissions")
+
+
+def pitfall_division(tmp_path):
+    """The translator rejects / and % in a PENALTY; * gives a percentage; an operand
+    without a value gives PENALTY UNDEFINED."""
+    term = "agent MUST_NOT pay(supplier) WHEN NOT approved; agent ON_BREACH PENALTY {}"
+    for amount in ("amount / 20", "amount % 20", "amount * 3 / 100"):
+        assert result(minimal(term.format(amount), clause=AMOUNT, decl=CURRENCY)) == "rejected: division in PENALTY", amount
+    for amount in ("amount * 0.05", "(amount + 1) - 2"):
+        assert result(minimal(term.format(amount), clause=AMOUNT, decl=CURRENCY)) == "accepted", amount
+    spec = tmp_path / "penalty.triel"
+    spec.write_text(minimal(term.format("amount * 0.05"), clause=AMOUNT, decl=CURRENCY), encoding="utf-8")
+    t0 = "2026-01-05T09:00:00Z"
+    for name, data, word in (("given", {"approved": boolean(False), "amount": dec("200.00")}, "PENALTY 10"),
+                             ("absent", {"approved": boolean(False)}, "PENALTY UNDEFINED")):
+        entries = [entry(t0, ACTIVATE, data), entry(at(t0, 60), act("agent", PAY), data)]
+        _, lines = check(spec, write_trace(tmp_path, name, spec, entries))
+        term_line = [l for l in lines if l.startswith("TERM 1 MUST_NOT agent pay(supplier) : BREACHED")]
+        assert term_line and word in term_line[0], (name, lines)
+    mentions(TITLES["division"], "`division in PENALTY`", "`amount * 0.05`", "`PENALTY UNDEFINED`")
+
+
+def pitfall_hidden(tmp_path):
+    """A hidden ZK factor may be named only as a bare action argument; read anywhere
+    else it is rejected by the ZK flow rule; WITHOUT REVEALING ALL makes it an
+    ordinary factor; PROOF_SYSTEM and CURVE are required."""
+    assert result(minimal("agent MUST attest(salary)", clause=SALARY, decl=ZK_HEADER)) == "accepted"
+    for term in ("agent MUST_NOT pay(supplier) WHEN salary < 1000",
+                 "agent MUST_NOT pay(supplier) WHEN NOT PRESENT(salary)",
+                 "agent MUST_NOT pay(supplier) WHEN DEFAULT(salary, 0) < 1000",
+                 "agent MUST_NOT pay(supplier) WHEN NOT approved; agent ON_BREACH PENALTY salary"):
+        assert result(minimal(term, clause=SALARY, decl=ZK_HEADER + CURRENCY)) == "rejected: ZK flow rule", term
+    invariant = minimal("agent MUST attest(salary)", clause=SALARY, decl=ZK_HEADER).replace(
+        "EVENTUALLY(PRESENT(quote))", "EVENTUALLY(PRESENT(salary))")
+    assert result(invariant) == "rejected: ZK flow rule"
+    revealed = SALARY.replace("WITHOUT REVEALING self", "WITHOUT REVEALING ALL")
+    assert result(minimal("agent MUST_NOT pay(supplier) WHEN salary < 1000", clause=revealed,
+                          decl=ZK_HEADER)) == "accepted"
+    assert result(minimal("agent MUST attest(salary)", clause=SALARY,
+                          decl="    PROOF_SYSTEM: PLONK\n")) == "rejected: ZK type without CURVE"
+    assert result(minimal("agent MUST attest(salary)", clause=SALARY,
+                          decl='    CURVE: "BLS12-381"\n')).startswith("rejected: ")
+    mentions(TITLES["hidden"], "`ZK flow rule`", "`attest(salary)`", "`WITHOUT REVEALING ALL`",
+             "`PROOF_SYSTEM`", "`CURVE`")
+
+
 def pitfall_host(tmp_path):
     over = read(SCENARIOS / "mandate_price_over_limit.scn")
     approved = read(SCENARIOS / "mandate_price_approved.scn")
@@ -993,6 +1130,10 @@ TITLES = {
     "invariants": "`INVARIANTS` is required",
     "names": "Names are ASCII identifiers",
     "host": "The trace is the host's data.",
+    "records": "`PRESENT` and `DEFAULT` take a field, not a whole record.",
+    "binding": "A handler belongs to the rule just before it.",
+    "division": "A `PENALTY` amount takes `+`, `-` and `*` only.",
+    "hidden": "A hidden factor is named, never read.",
 }
 PITFALLS = {TITLES[k]: f for k, f in (
     ("tick", pitfall_tick), ("undefined", pitfall_undefined), ("not_present", pitfall_not_present),
@@ -1000,7 +1141,8 @@ PITFALLS = {TITLES[k]: f for k, f in (
     ("fresh", pitfall_fresh), ("times", pitfall_times), ("match", pitfall_match),
     ("cure", pitfall_cure), ("no_decision", pitfall_no_decision), ("types", pitfall_types),
     ("handler", pitfall_handler), ("penalty", pitfall_penalty), ("invariants", pitfall_invariants),
-    ("names", pitfall_names), ("host", pitfall_host))}
+    ("names", pitfall_names), ("host", pitfall_host), ("records", pitfall_records),
+    ("binding", pitfall_binding), ("division", pitfall_division), ("hidden", pitfall_hidden))}
 
 
 def test_every_pitfall_has_a_run():
