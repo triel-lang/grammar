@@ -727,6 +727,18 @@ def test_every_section_named_exists(doc):
     assert len(re.findall(r"\bsections?\b", text)) == len(found)
 
 
+RULE = re.compile(r"`formal/core/CORE\.md`, 10\.6, rules? (\d+(?:(?:, | and )\d+)*)")
+
+
+def test_every_rule_of_section_10_6_named_exists():
+    core = read(REPO / "formal/core/CORE.md")
+    part = core.split("### 10.6 The translator and the trusted base")[1].split("\n### ")[0]
+    numbers = {m.group(1) for m in re.finditer(r"^(\d+)\. \*\*", part, re.M)}
+    named = [n for m in RULE.finditer(" ".join(skill().split())) for n in re.findall(r"\d+", m.group(1))]
+    assert named, "the skill names no rule of section 10.6"
+    assert not [n for n in named if n not in numbers], (named, sorted(numbers, key=int))
+
+
 def test_the_skill_has_no_markdown_link():
     text = skill()
     assert not re.search(r"\]\(|\]\[|<https?:", text)
@@ -1035,10 +1047,11 @@ def pitfall_records(tmp_path):
 def pitfall_binding(tmp_path):
     """A handler binds to the nearest preceding obligation or prohibition of its
     subject: two handlers after two rules are rejected, one covers only the second
-    rule, permissions and rules of other subjects are skipped."""
+    rule, permissions, composite terms and rules of other subjects are skipped."""
     assert result(minimal(TWO_HANDLERS)) == "rejected: two ON_BREACH bound to one norm"
     for term in ("agent MAY pay(supplier); agent ON_BREACH NOTIFY owner",
-                 "agent MUST_NOT pay(supplier); owner ON_BREACH NOTIFY agent"):
+                 "agent MUST_NOT pay(supplier); owner ON_BREACH NOTIFY agent",
+                 "agent MUST_NOT sell(supplier) THEN agent MUST_NOT pay(supplier); agent ON_BREACH NOTIFY owner"):
         assert result(minimal(term)) == "rejected: ON_BREACH bound to no obligation or prohibition", term
     t0 = "2026-01-05T09:00:00Z"
     for name, term, line in (
@@ -1047,13 +1060,16 @@ def pitfall_binding(tmp_path):
             ("permission", "agent MUST_NOT pay(supplier) WHEN NOT approved; agent MAY sell(supplier); "
                            "agent ON_BREACH NOTIFY owner", "TERM 3 ON_BREACH agent : BOUND 1"),
             ("other_subject", "agent MUST_NOT pay(supplier) WHEN NOT approved; owner MUST_NOT sell(supplier); "
-                              "agent ON_BREACH NOTIFY owner", "TERM 3 ON_BREACH agent : BOUND 1")):
+                              "agent ON_BREACH NOTIFY owner", "TERM 3 ON_BREACH agent : BOUND 1"),
+            ("composite", "agent MUST_NOT pay(supplier) WHEN NOT approved; "
+                          "agent MUST_NOT sell(supplier) THEN agent MUST_NOT pay(supplier); "
+                          "agent ON_BREACH NOTIFY owner", "TERM 3 ON_BREACH agent : BOUND 1")):
         spec = tmp_path / f"{name}.triel"
         spec.write_text(minimal(term), encoding="utf-8")
         _, lines = check(spec, write_trace(tmp_path, name, spec, [entry(t0, ACTIVATE, {})]))
         assert line in lines, (name, lines)
     mentions(TITLES["binding"], "`two ON_BREACH bound to one norm`",
-             "`ON_BREACH bound to no obligation or prohibition`", "permissions")
+             "`ON_BREACH bound to no obligation or prohibition`", "permissions, composite terms")
 
 
 def pitfall_division(tmp_path):
@@ -1072,7 +1088,7 @@ def pitfall_division(tmp_path):
         entries = [entry(t0, ACTIVATE, data), entry(at(t0, 60), act("agent", PAY), data)]
         _, lines = check(spec, write_trace(tmp_path, name, spec, entries))
         term_line = [l for l in lines if l.startswith("TERM 1 MUST_NOT agent pay(supplier) : BREACHED")]
-        assert term_line and word in term_line[0], (name, lines)
+        assert term_line and re.search(re.escape(word) + r"( |$)", term_line[0]), (name, lines)
     mentions(TITLES["division"], "`division in PENALTY`", "`amount * 0.05`", "`PENALTY UNDEFINED`")
 
 
@@ -1086,12 +1102,18 @@ def pitfall_hidden(tmp_path):
                  "agent MUST_NOT pay(supplier) WHEN DEFAULT(salary, 0) < 1000",
                  "agent MUST_NOT pay(supplier) WHEN NOT approved; agent ON_BREACH PENALTY salary"):
         assert result(minimal(term, clause=SALARY, decl=ZK_HEADER + CURRENCY)) == "rejected: ZK flow rule", term
+    for term in ("agent MUST pay(supplier) BY salary", "agent MUST pay(supplier) FROM salary WITHIN 1 DAYS"):
+        assert result(minimal(term, clause=SALARY, decl=ZK_HEADER)) == "rejected: ZK flow rule", term
+    core = str(translate(minimal("agent MUST attest(salary)", clause=SALARY, decl=ZK_HEADER)).core)
+    assert "'hidden_factor', 'salary'" in core and "'factor', 'salary'" not in core
     invariant = minimal("agent MUST attest(salary)", clause=SALARY, decl=ZK_HEADER).replace(
         "EVENTUALLY(PRESENT(quote))", "EVENTUALLY(PRESENT(salary))")
     assert result(invariant) == "rejected: ZK flow rule"
     revealed = SALARY.replace("WITHOUT REVEALING self", "WITHOUT REVEALING ALL")
     assert result(minimal("agent MUST_NOT pay(supplier) WHEN salary < 1000", clause=revealed,
                           decl=ZK_HEADER)) == "accepted"
+    assert "'factor', 'salary'" in str(translate(minimal("agent MUST attest(salary)", clause=revealed,
+                                                          decl=ZK_HEADER)).core)
     assert result(minimal("agent MUST attest(salary)", clause=SALARY,
                           decl="    PROOF_SYSTEM: PLONK\n")) == "rejected: ZK type without CURVE"
     assert result(minimal("agent MUST attest(salary)", clause=SALARY,

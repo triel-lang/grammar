@@ -205,7 +205,7 @@ jobs:
 
       # The evaluator and the Python code of the repository that a host runs
       # import no networking module (tools/check_no_network.py), and the tests
-      # of that check, each with the wrong check it catches.
+      # of that check.
       - name: No networking module in the code that a host runs
         run: |
           python3 tools/check_no_network.py

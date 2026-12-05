@@ -17,7 +17,7 @@ Both are to be derived factors: factors declared in `FACTORS` whose value at an 
 
 **SUM.** The sum of the values that a numeric factor has in the state of each entry of the window, each read in the state of its own entry, so that the sum of past actions does not depend on data that arrives later. Sums are exact, as all numbers of TRIEL are. The sum of an empty window is 0.
 
-**Absent values.** If one summand is absent or not a number, the sum has no value, and a condition that compares it is undefined. A monitor that enforces a prohibition with that condition blocks the action, and the action is not a breach, as for any undefined condition of a prohibition (`TECHNICAL_REPORT.md` §2.9). We chose this strict rule because summands may be negative (refunds, corrections): an absent summand then allows any total, and no defined answer of a comparison with the sum is right for every completion of the missing data. A sum that has a value is the sum for every completion.
+**Summands without a value.** If one summand is absent or not a number, the sum has no value, and a condition that compares it is undefined. A monitor that enforces a prohibition with that condition blocks the action, and the action is not a breach, as for any undefined condition of a prohibition (`TECHNICAL_REPORT.md` §2.9). We chose this strict rule because summands may be negative (refunds, corrections): an absent summand then allows any total, and no defined answer of a comparison with the sum is right for every completion of the missing data. A sum that has a value is the sum for every completion.
 
 **CNT.** The number of entries of the window. It reads only times and events, so it always has a value.
 
