@@ -20,8 +20,8 @@ formalised and checked in Isabelle/HOL. It is based only on the public descripti
 the language (\texttt{TECHNICAL\_REPORT.md}, Sections 2.5--2.9, and
 \texttt{FOUNDATIONS.md}), in version 2.5.1, the errata to version 2.5. All proofs are complete: the theories contain no \texttt{sorry} and no axiomatization, and no
 named theorem depends on an oracle, except the equations of the Quickcheck generators, which
-Isabelle/HOL generates for every datatype and asserts without proof, and on which no other
-theorem depends.
+Isabelle/HOL generates for a datatype and asserts without proof, and on which no other
+named theorem depends.
 \end{abstract}
 
 \section*{What is formalised}
@@ -292,7 +292,7 @@ appended, unless the longer list is rejected for the order of its times or for t
 of its data (\texttt{run\_final}); and when the same observations are read with more
 data, for a specification whose conditions are without \texttt{PRESENT} and
 \texttt{DEFAULT}, if the observations were accepted, the report has the same number of lines, each line refines the line of the original report
-(\texttt{run\_data\_mono}, \texttt{line\_refines}), and every verdict of a norm or an invariant in it is
+(\texttt{line\_refines}), and every verdict of a norm or an invariant in it is
 refined, not withdrawn: the status of an obligation is unchanged, a reported breach of a prohibition
 stays reported at the same or an earlier time, and a pending prohibition on the richer
 data was pending before, unless the richer data fails the type check

@@ -26,7 +26,7 @@ triel_lang/PROVENANCE.json       the record of the build
 
 The files of `parser/` are byte for byte those of the commit named in `PROVENANCE.json`. `PROVENANCE.json` holds the commit, the sha256 of `evaluator/generated/TRIEL.hs` and `evaluator/Main.hs` at that commit, the path and the sha256 of the binary, the GHC bindist and its sha256, the Alpine image, the versions of the Alpine packages `musl-dev`, `gcc` and `binutils` it was built with, the URL of the CI run, and the sha256 of every other file under `triel_lang/`.
 
-## What runs is what was proved: the chain
+## From the proved theories to the binary: the chain
 
 1. The theorems of `formal/core` are checked by Isabelle (trusted: Isabelle/HOL).
 2. `evaluator/generated/TRIEL.hs` is exported from the theories (trusted: the code generator of Isabelle).

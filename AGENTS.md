@@ -22,7 +22,7 @@ This repository holds TRIEL: the grammar of the language, the semantics of its c
 
 Run the commands from the root of the repository; they are the commands of the CI workflows.
 
-`evaluator.yml` (Evaluator exported from formal/core): export the evaluator, build it with GHC 9.6.7, and check it.
+`evaluator.yml` (Evaluator exported from formal/core): export the evaluator with Isabelle2025-2, build it with GHC 9.6.7, and check it.
 
 ```bash
 isabelle build -e -v -D formal/core

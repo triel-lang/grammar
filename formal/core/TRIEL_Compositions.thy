@@ -615,8 +615,8 @@ lemma pval_R_not_apply: "P_pred Q \<Longrightarrow> pval (R_not Q) d = knot (pva
 lemma kand_de_morgan: "kand p q = knot (kor (knot p) (knot q))"
   using bool_option_cases[of p] bool_option_cases[of q] by (auto simp: kand_def kor_def)
 
-text \<open>Every TRIEL condition is a term of the composition algebra: its value is the value of
-  the interpretation of its translation.\<close>
+text \<open>Every TRIEL condition is a term of the composition algebra extended with the atoms
+  \<open>E\<^sub>p\<close>: its value is the value of the interpretation of its translation.\<close>
 
 theorem cond_fm_correct:
   "pval (interp (is_R I) (cond_fm \<phi>)) (nd_named d) = cond_eval (catom_eval I) \<phi> d"

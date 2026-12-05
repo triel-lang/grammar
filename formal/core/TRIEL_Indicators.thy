@@ -320,7 +320,8 @@ theorem DownInd_nd_equitone_R: "equitone_R nd_le (DownInd_nd p)"
   unfolding equitone_R_def pval_DownInd_nd
   by (simp_all add: P_pred_def DownInd_nd_def irrefutable_def equitone_on_nd present_partial_equitone)
 
-text \<open>Contrast: \<open>PRESENT(p)\<close> is not equitone (\<open>Ex_nd_not_equitone\<close>). The comparison \<open>p = p\<close>
+text \<open>Contrast: for a complex name of one component, \<open>PRESENT(p)\<close> is not equitone
+  (\<open>Ex_nd_not_equitone\<close>). The comparison \<open>p = p\<close>
   is below partial presence: it is undefined when \<open>p\<close> leads to a record, because
   comparisons see only atoms.\<close>
 

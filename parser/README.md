@@ -67,7 +67,8 @@ A reference parser for TRIEL v2.5, built from the published grammar
   zero-knowledge *semantics* of a specification — those are defined
   separately in `TECHNICAL_REPORT.md` §2.5–§2.9. Trace satisfaction for the
   fragment inside the formal core is computed by the evaluator exported from
-  `formal/core` (see below), and the semantic-analysis rules that apply to
+  `formal/core` (see below), wherever its answer is definite (a composite term with `UNLESS` can be
+  answered `UNKNOWN`), and the semantic-analysis rules that apply to
   that fragment (`TECHNICAL_REPORT.md` §2.6–§2.9, declared names, the
   well-formedness of a `TERMS` block) are checked by `triel_to_core.py`.
   Nothing here produces or checks a zero-knowledge proof.

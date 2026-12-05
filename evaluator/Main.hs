@@ -403,7 +403,7 @@ line (T.LComposite i d n v p) =
     outcome T.Done = "DONE"
 line (T.LInvariant n b) = "INVARIANT " ++ n ++ " : " ++ truth b
 -- The decisions of the fail-closed monitor of a prohibition: one pair per
--- action of its subject, in trace order.
+-- occurrence of the prohibited action of its subject, in trace order.
 line (T.LMonitor i ds) =
   "MONITOR " ++ nat i ++ " :" ++ (if null ds then " NO ACTION" else concatMap decision ds)
   where

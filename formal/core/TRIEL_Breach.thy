@@ -46,7 +46,7 @@ section \<open>Deadlines and activation\<close>
 text \<open>A deadline is an absolute time, a duration, or the value of a factor plus an
   offset. It is resolved once, at activation: a duration counts from the activation time
   \<open>\<tau>\<^sub>0\<close>, and a factor is read in the activation state (the function \<open>T\<close> turns a value into
-  a time). If a factor is absent or its value is not a time, the deadline is undefined and
+  a time). If a factor is absent or its value is not a time, the deadline does not resolve and
   the activation is rejected. A term-level \<open>WITHIN d\<close> on an obligation is the same as
   \<open>BY d\<close> with a duration.\<close>
 
