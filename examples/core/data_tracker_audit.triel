@@ -2,13 +2,13 @@
 -- citizen the records of the processing of the citizen's data and must report to the citizen.
 --
 -- Facts used (read 5 December 2026):
--- the Data Tracker gives the citizen, on eesti.ee, an overview of the operations performed with
--- their data (ria.ee/en/state-information-system/people-centred-data-exchange/data-tracker);
--- each register keeps its own processing as logs, shown to the data subject through it, and what
--- is shown comes directly from each register that has implemented the Data Tracker service,
--- which eesti.ee queries on the person's request (github.com/e-gov/AJ). Consequence (not a fact
--- of the sources): a register that has not implemented the service shows no records there, so a
--- missing record does not show that the register made no query.
+-- the Data Tracker aims to give the citizen, on eesti.ee, an overview of the operations performed
+-- with their data (ria.ee/en/state-information-system/people-centred-data-exchange/data-tracker);
+-- it relies on each register keeping its own processing as logs, shown to the data subject
+-- through it, and what is shown comes directly from each register that has implemented the Data
+-- Tracker service, which eesti.ee queries on the person's request (github.com/e-gov/AJ).
+-- Consequence (not a fact of the sources): a register that has not implemented the service shows
+-- no records there, so a missing record does not show that the register made no query.
 --
 -- The organisations, registers, people, times and data of this example are invented; it states
 -- nothing about the real Data Tracker, which registers have implemented its service, or its
@@ -25,7 +25,7 @@
 -- has implemented the Data Tracker service, absent when the auditor cannot tell;
 -- unexpected_query, a record shows a query by an organisation that is not on the citizen's list.
 -- Like JURISDICTION, SOURCE is printed as metadata, and no verdict reads it. No factor comes
--- from an ORACLE, so PROVENANCE_REQUIRED is not required (formal/core/CORE.md, section 9,
+-- from an ORACLE, so the field PROVENANCE_REQUIRED is not needed (formal/core/CORE.md, section 9,
 -- decision 28); the citizen is declared so that an action argument may name it (section 10.6,
 -- rule 9).
 --
@@ -43,13 +43,14 @@
 -- acting without the value is itself the breach, which is the exception named in the pitfall on
 -- NOT PRESENT of .agents/skills/triel/SKILL.md. A clean report while the auditor cannot tell
 -- the coverage is the false assurance that the consequence above warns of, so it is BREACHED,
--- not only blocked. unexpected_query has no such guard: when the coverage is stated complete
--- and the auditor has not stated whether an unexpected query was found, the condition is
--- undefined, so the report is paused, blocked by the monitor, and not a breach: an unknown value
--- is not read as a violation. An honest report, which states states_clean == false, makes the
--- condition false and is allowed, also when it reports findings. A report that does not state
--- states_clean at all is paused while the coverage is unknown or incomplete, since the
--- condition is then undefined.
+-- not only blocked. unexpected_query has no such guard: for a clean report with the coverage
+-- stated complete, when the auditor has not stated whether an unexpected query was found, the
+-- condition is undefined, so the report is paused, blocked by the monitor, and not a breach: an
+-- unknown value is not read as a violation. An honest report, which states
+-- states_clean == false, makes the condition false and is allowed, also when it reports
+-- findings. A report that does not state states_clean at all is allowed only when the coverage
+-- is stated complete and unexpected_query is stated false; otherwise the condition is undefined
+-- and the report is paused.
 --
 -- TERM 3. The auditor must not read the content of the citizen's data: the mandate covers the
 -- records, not the data that was processed.
