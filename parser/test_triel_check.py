@@ -123,6 +123,12 @@ CODES = {
     "sequence_prohibition_violated": (6, 5), "sequence_two_payments": (0, 5),
     "sequence_violation_not_last": (6, 5), "sequence_violation_then_done": (6, 5),
     "stale_block_fresh_breach": (3, 3), "stale_block_undefined_guard": (3, 5),
+    "tracker_clean_full_coverage": (0, 0), "tracker_findings_reported": (0, 0),
+    "tracker_incomplete_coverage_clean": (3, 3), "tracker_no_claim_unknown_coverage": (3, 3),
+    "tracker_read_content": (3, 0), "tracker_report_at_deadline": (0, 0),
+    "tracker_silence": (6, 5), "tracker_unexpected_query_clean": (3, 3),
+    "tracker_unknown_coverage_clean": (3, 3), "tracker_unknown_coverage_reported": (0, 0),
+    "tracker_unknown_query_clean": (3, 3),
     "treasury_amount_negative": (3, 3), "treasury_approval_cleared": (3, 3),
     "treasury_approval_other_request": (3, 3), "treasury_approval_reused": (3, 3),
     "treasury_approved": (0, 0), "treasury_at_threshold": (0, 0), "treasury_auto": (0, 0),
@@ -545,7 +551,7 @@ def test_composite_violated_yes_with_status_done_is_not_a_violation(tmp_path, ca
 
 
 def test_violation_rule_catches_every_breach_line():
-    """Against format drift: in the 127 .expected files, the rule catches
+    """Against format drift: in the 138 .expected files, the rule catches
     exactly the TERM lines with the word BREACHED, the lines with the words
     STATUS VIOLATED, and the invariants F."""
     lines = [line for scn in SCENARIOS for line in expected(scn)]
@@ -553,7 +559,7 @@ def test_violation_rule_catches_every_breach_line():
     breached = [line for line in lines if line.startswith("TERM ") and "BREACHED" in line.split()]
     status_violated = [line for line in lines if " STATUS VIOLATED " in f" {line} "]
     invariant_false = [line for line in lines if line.startswith("INVARIANT ") and line.endswith(" : F")]
-    assert len(breached) == 46 and len(status_violated) == 15 and len(invariant_false) == 14
+    assert len(breached) == 51 and len(status_violated) == 15 and len(invariant_false) == 15
     assert sorted(caught) == sorted(breached + status_violated + invariant_false)
     assert sum(" COMPOSITE " in line for line in caught) == len(status_violated)
 

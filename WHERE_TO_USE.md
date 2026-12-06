@@ -47,6 +47,14 @@ The controller writes the rule and determines compatibility; the specification o
 
 Checked by: the scenarios `purpose_*`, for example `purpose_consented` and `purpose_no_route`.
 
+## Audits of access to personal data
+
+[`examples/core/data_tracker_audit.triel`](examples/core/data_tracker_audit.triel): a citizen gives an AI agent, the auditor, a mandate to check once a day the records of the processing of the citizen's data, as the example models the Data Tracker of Estonia, and to report to the citizen within 24 hours. A register that has not implemented the Data Tracker service shows no records there, so a missing record does not show that no query was made. The auditor must report even when it cannot tell whether every register has implemented the service: silence is a breach. A report that says "clean" while the coverage is unknown or incomplete, or while an unexpected query was found, is a breach, and the monitor blocks it; an honest report, which states that it is not clean (`states_clean == false`), is allowed, also when it reports findings, and a report that does not state whether it is clean is paused while the coverage is unknown or incomplete. A report that says "clean" while the auditor has not stated whether an unexpected query was found is not a breach but is blocked: an unknown value pauses the report and is not read as a violation. The auditor must not read the content of the citizen's data.
+
+The mandate, the organisations, registers, people, times and data of the example are invented: it states nothing about the real Data Tracker, which registers have implemented its service, or its interface, and it cites no law. The factors are stated by the auditor itself: the specification constrains its report given what it states, not the truth of what it states. A scenario records the report as sent, and its `MONITOR` line says what a host that enforces the specification would have done with it: a report that the monitor blocks would not have been sent and would not discharge the obligation to report, which then needs a later allowed report.
+
+Checked by: the scenarios `tracker_clean_full_coverage`, `tracker_unknown_coverage_reported`, `tracker_unknown_coverage_clean`, `tracker_incomplete_coverage_clean`, `tracker_unexpected_query_clean`, `tracker_unknown_query_clean`, `tracker_no_claim_unknown_coverage`, `tracker_findings_reported`, `tracker_silence`, `tracker_report_at_deadline` and `tracker_read_content`.
+
 ## Sensors and stale readings
 
 [`examples/core/sensor_overheat.triel`](examples/core/sensor_overheat.triel): when the overheat alarm of the drive motor of a robot arm goes off, the controller must stop the drive within 30 seconds, and a breach is escalated to the safety engineer. The arm must not move while the motor temperature is at or above the limit, and a reading older than 5 seconds is not used: when the sensor is silent or its reading is stale, the movement is blocked.
