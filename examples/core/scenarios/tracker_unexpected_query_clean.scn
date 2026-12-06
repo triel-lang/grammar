@@ -1,0 +1,16 @@
+; The coverage is stated complete, and a record shows a query by an
+; organisation that is not on the citizen's list (unexpected_query == true). At
+; 14:00, 8 hours after the activation, the auditor reports "clean" all the
+; same. TERM 2 is breached at the report and the monitor blocks it: the report
+; would not have been sent, and TERM 1, FULFILLED on the trace as recorded,
+; would then need a later allowed report. The invariant is about the coverage
+; only: it is true at the report, so it stays U, and the clean report with a
+; finding is TERM 2's to catch.
+(scenario tracker_unexpected_query_clean
+  (spec "examples/core/data_tracker_audit.triel")
+  (entry "2026-03-02T06:00:00Z" (activate)
+    (data))
+  (entry "2026-03-02T14:00:00Z" (tick)
+    (data (states_clean (bool true)) (coverage_complete (bool true)) (unexpected_query (bool true))))
+  (entry "2026-03-02T14:00:00Z" (act auditor (report (name citizen)) must)
+    (data (states_clean (bool true)) (coverage_complete (bool true)) (unexpected_query (bool true)))))

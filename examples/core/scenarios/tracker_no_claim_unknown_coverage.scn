@@ -1,0 +1,16 @@
+; At 22:00, 16 hours after the activation, the auditor reports without stating
+; whether its report is clean (states_clean absent) or whether the coverage is
+; complete (coverage_complete absent); no record shows an unexpected query. In
+; the state of the tick just before the report the condition of TERM 2 is
+; undefined AND true, which is undefined: TERM 2 is not breached, and the
+; monitor blocks the report. A report that does not state states_clean is
+; paused while the coverage is unknown: it would not have been sent, and TERM 1,
+; FULFILLED on the trace as recorded, would then need a later allowed report.
+(scenario tracker_no_claim_unknown_coverage
+  (spec "examples/core/data_tracker_audit.triel")
+  (entry "2026-03-02T06:00:00Z" (activate)
+    (data))
+  (entry "2026-03-02T22:00:00Z" (tick)
+    (data (unexpected_query (bool false))))
+  (entry "2026-03-02T22:00:00Z" (act auditor (report (name citizen)) must)
+    (data (unexpected_query (bool false)))))

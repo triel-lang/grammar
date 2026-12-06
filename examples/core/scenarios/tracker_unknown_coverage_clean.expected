@@ -1,0 +1,14 @@
+SPEC data_tracker_audit
+METADATA JURISDICTION "EE"
+METADATA SOURCE states_clean auditor
+METADATA SOURCE coverage_complete auditor
+METADATA SOURCE unexpected_query auditor
+ACTIVATION OK
+BLOCK OK
+TYPES OK
+TERM 1 MUST auditor report(citizen) DEADLINE 1772517600 : FULFILLED
+TERM 2 MUST_NOT auditor report(citizen) : BREACHED 1772503200
+TERM 3 MUST_NOT auditor read_content(citizen) : PENDING
+INVARIANT clean_only_with_full_coverage : U
+MONITOR 2 : ENTRY 2 BLOCK
+MONITOR 3 : NO ACTION

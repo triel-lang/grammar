@@ -1,0 +1,16 @@
+; The auditor cannot tell whether every register that holds data of the
+; citizen has implemented the Data Tracker service, so coverage_complete is
+; absent. At 02:00 on 3 March, 20 hours after the activation, it reports
+; honestly: it does not say "clean" (states_clean == false), and no record shows
+; an unexpected query. The report fulfils TERM 1. The condition of TERM 2 is
+; false although the coverage is unknown (false AND anything is false), so the
+; monitor allows the report: not knowing the coverage does not excuse the
+; auditor from reporting, and an honest report is allowed.
+(scenario tracker_unknown_coverage_reported
+  (spec "examples/core/data_tracker_audit.triel")
+  (entry "2026-03-02T06:00:00Z" (activate)
+    (data))
+  (entry "2026-03-03T02:00:00Z" (tick)
+    (data (states_clean (bool false)) (unexpected_query (bool false))))
+  (entry "2026-03-03T02:00:00Z" (act auditor (report (name citizen)) must)
+    (data (states_clean (bool false)) (unexpected_query (bool false)))))

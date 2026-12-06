@@ -1,0 +1,17 @@
+; The coverage is unknown (coverage_complete absent), no record shows an
+; unexpected query, and at 02:00 on 3 March, 20 hours after the activation, the
+; auditor reports "clean" (states_clean == true). In the state of the tick just
+; before the report NOT PRESENT(coverage_complete) is true, so the condition of
+; TERM 2 is true: the report is a breach at 02:00, and the monitor blocks it.
+; Under a host that enforces the specification the report would not have been
+; sent and would not discharge TERM 1, which would then need a later allowed
+; report. The trace records the report as sent, so on this trace TERM 1 is
+; FULFILLED. The invariant is undefined at the report, not false, so it is U.
+(scenario tracker_unknown_coverage_clean
+  (spec "examples/core/data_tracker_audit.triel")
+  (entry "2026-03-02T06:00:00Z" (activate)
+    (data))
+  (entry "2026-03-03T02:00:00Z" (tick)
+    (data (states_clean (bool true)) (unexpected_query (bool false))))
+  (entry "2026-03-03T02:00:00Z" (act auditor (report (name citizen)) must)
+    (data (states_clean (bool true)) (unexpected_query (bool false)))))

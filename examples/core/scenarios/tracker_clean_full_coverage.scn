@@ -1,0 +1,17 @@
+; The daily audit starts at the activation, 2 March 06:00. At 16:00, 10 hours
+; later, the auditor reports to the citizen "clean" (states_clean == true): it
+; states that every register that holds data of the citizen has implemented the
+; Data Tracker service (coverage_complete == true) and that no record shows an
+; unexpected query. The report fulfils TERM 1. In the state of the tick just
+; before the report the condition of TERM 2 is true AND (false OR false OR
+; false), which is false: the report is not a breach, and the monitor allows
+; it. The invariant is true wherever it is defined, but ALWAYS is never T on a
+; finite trace, so it is U.
+(scenario tracker_clean_full_coverage
+  (spec "examples/core/data_tracker_audit.triel")
+  (entry "2026-03-02T06:00:00Z" (activate)
+    (data))
+  (entry "2026-03-02T16:00:00Z" (tick)
+    (data (states_clean (bool true)) (coverage_complete (bool true)) (unexpected_query (bool false))))
+  (entry "2026-03-02T16:00:00Z" (act auditor (report (name citizen)) must)
+    (data (states_clean (bool true)) (coverage_complete (bool true)) (unexpected_query (bool false)))))

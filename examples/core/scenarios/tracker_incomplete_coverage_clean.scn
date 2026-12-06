@@ -1,0 +1,17 @@
+; The auditor states that the coverage is incomplete (coverage_complete ==
+; false): a register that holds data of the citizen has not implemented the
+; Data Tracker service, so a query by that register would leave no record
+; there. At 18:00, 12 hours after the activation, the auditor reports "clean"
+; all the same. TERM 2 is breached at the report and the monitor blocks it: the
+; report would not have been sent, and TERM 1, FULFILLED on the trace as
+; recorded, would then need a later allowed report. The invariant is F from the
+; tick of 18:00, where states_clean == true and coverage_complete == false are
+; stated.
+(scenario tracker_incomplete_coverage_clean
+  (spec "examples/core/data_tracker_audit.triel")
+  (entry "2026-03-02T06:00:00Z" (activate)
+    (data))
+  (entry "2026-03-02T18:00:00Z" (tick)
+    (data (states_clean (bool true)) (coverage_complete (bool false)) (unexpected_query (bool false))))
+  (entry "2026-03-02T18:00:00Z" (act auditor (report (name citizen)) must)
+    (data (states_clean (bool true)) (coverage_complete (bool false)) (unexpected_query (bool false)))))

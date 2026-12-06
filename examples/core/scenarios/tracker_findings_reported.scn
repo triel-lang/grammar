@@ -1,0 +1,15 @@
+; The auditor states that the coverage is incomplete and that a record shows a
+; query by an organisation that is not on the citizen's list. At 12:00, 6 hours
+; after the activation, it reports these findings without saying "clean"
+; (states_clean == false). The condition of TERM 2 is false, since its first
+; operand is false, so the monitor allows the report, which fulfils TERM 1: an
+; honest report is allowed also when it reports findings. The invariant is true
+; at the report (false IMPLIES anything), so it stays U.
+(scenario tracker_findings_reported
+  (spec "examples/core/data_tracker_audit.triel")
+  (entry "2026-03-02T06:00:00Z" (activate)
+    (data))
+  (entry "2026-03-02T12:00:00Z" (tick)
+    (data (states_clean (bool false)) (coverage_complete (bool false)) (unexpected_query (bool true))))
+  (entry "2026-03-02T12:00:00Z" (act auditor (report (name citizen)) must)
+    (data (states_clean (bool false)) (coverage_complete (bool false)) (unexpected_query (bool true)))))

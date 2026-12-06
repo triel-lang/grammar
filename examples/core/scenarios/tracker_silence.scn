@@ -1,0 +1,14 @@
+; The auditor never reports. The duration of TERM 1 counts from the
+; activation, the start of the daily audit (formal/core/CORE.md, section 8.3,
+; point 5), so the deadline is 06:00 on 3 March. The tick at 06:00:01 is
+; strictly after it and there is no report, so TERM 1 is breached at the
+; deadline (formal/core/CORE.md, section 8.3, point 6); it has no handler, so
+; the breach is CLOSED. Not knowing the coverage is no excuse: silence is a
+; breach. There is no report and no read, so both monitors have NO ACTION, and
+; the invariant, undefined at every entry, is U.
+(scenario tracker_silence
+  (spec "examples/core/data_tracker_audit.triel")
+  (entry "2026-03-02T06:00:00Z" (activate)
+    (data))
+  (entry "2026-03-03T06:00:01Z" (tick)
+    (data)))

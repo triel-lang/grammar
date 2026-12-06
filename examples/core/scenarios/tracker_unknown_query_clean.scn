@@ -1,0 +1,18 @@
+; The coverage is stated complete, but the auditor has not stated whether an
+; unexpected query was found (unexpected_query absent); at 20:00, 14 hours
+; after the activation, it reports "clean". In the state of the tick just
+; before the report the condition of TERM 2 is true AND (false OR false OR
+; undefined), which is undefined. The verdict of a prohibition is breached only
+; when its condition is true (formal/core/CORE.md, section 8.3, point 4), so
+; TERM 2 stays PENDING, while the fail-closed monitor blocks the report, since
+; its condition is not known to be false. The unknown value pauses the report
+; and is not read as a violation: the report would not have been sent until the
+; auditor states the value. TERM 1 is FULFILLED on the trace as recorded.
+(scenario tracker_unknown_query_clean
+  (spec "examples/core/data_tracker_audit.triel")
+  (entry "2026-03-02T06:00:00Z" (activate)
+    (data))
+  (entry "2026-03-02T20:00:00Z" (tick)
+    (data (states_clean (bool true)) (coverage_complete (bool true))))
+  (entry "2026-03-02T20:00:00Z" (act auditor (report (name citizen)) must)
+    (data (states_clean (bool true)) (coverage_complete (bool true)))))

@@ -1,0 +1,13 @@
+; The coverage is unknown, and the auditor reports honestly (states_clean ==
+; false) exactly at the deadline, 06:00 on 3 March, 24 hours after the
+; activation. An action at the deadline fulfils the obligation
+; (formal/core/CORE.md, section 8.3, point 6), so TERM 1 is FULFILLED. The
+; condition of TERM 2 is false, and the monitor allows the report.
+(scenario tracker_report_at_deadline
+  (spec "examples/core/data_tracker_audit.triel")
+  (entry "2026-03-02T06:00:00Z" (activate)
+    (data))
+  (entry "2026-03-03T06:00:00Z" (tick)
+    (data (states_clean (bool false)) (unexpected_query (bool false))))
+  (entry "2026-03-03T06:00:00Z" (act auditor (report (name citizen)) must)
+    (data (states_clean (bool false)) (unexpected_query (bool false)))))

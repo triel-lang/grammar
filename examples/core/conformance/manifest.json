@@ -2,7 +2,7 @@
   "suite": "TRIEL core conformance suite",
   "language_version": "2.5.1",
   "edition": "Core Language Edition",
-  "revision": 2,
+  "revision": 3,
   "evaluator_sha256": "9b5f10f8f915cc019d9d6ab90acfd34f32f7021367099781c45451e5b8c08c75",
   "levels": {
     "verdicts": {
@@ -1455,6 +1455,168 @@
       },
       "monitor_lines": 1,
       "covers": []
+    },
+    {
+      "id": "tracker_clean_full_coverage",
+      "trace": "examples/core/scenarios/tracker_clean_full_coverage.scn",
+      "spec": "examples/core/data_tracker_audit.triel",
+      "expected": "examples/core/scenarios/tracker_clean_full_coverage.expected",
+      "sha256": {
+        "trace": "398075c1cd9d276a1260f0bb4e49df50fe217383fa22addef2d92854d87a5474",
+        "spec": "d6a4b565e73a51ae9fda3a42a0c62624d641e76116552a602e9a9970185a9137",
+        "expected": "63de536a8f5431cb88ce9520a99850255f847d8a4fda098d666d91a5bade42a3"
+      },
+      "monitor_lines": 2,
+      "covers": []
+    },
+    {
+      "id": "tracker_findings_reported",
+      "trace": "examples/core/scenarios/tracker_findings_reported.scn",
+      "spec": "examples/core/data_tracker_audit.triel",
+      "expected": "examples/core/scenarios/tracker_findings_reported.expected",
+      "sha256": {
+        "trace": "54b8c0c937518f3ef55da6cc2db16a1bbab239f698c3a11505228691dc6e187c",
+        "spec": "d6a4b565e73a51ae9fda3a42a0c62624d641e76116552a602e9a9970185a9137",
+        "expected": "63de536a8f5431cb88ce9520a99850255f847d8a4fda098d666d91a5bade42a3"
+      },
+      "monitor_lines": 2,
+      "covers": []
+    },
+    {
+      "id": "tracker_incomplete_coverage_clean",
+      "trace": "examples/core/scenarios/tracker_incomplete_coverage_clean.scn",
+      "spec": "examples/core/data_tracker_audit.triel",
+      "expected": "examples/core/scenarios/tracker_incomplete_coverage_clean.expected",
+      "sha256": {
+        "trace": "55e2aa11e11c90f7f626c100aa32c4278bddab902ae53daa08028a31b0f0a5e7",
+        "spec": "d6a4b565e73a51ae9fda3a42a0c62624d641e76116552a602e9a9970185a9137",
+        "expected": "7e5d4f46730b33c4dad9aefb314c996fc6eb73f88b3509d75d440a351bcc5764"
+      },
+      "monitor_lines": 2,
+      "covers": []
+    },
+    {
+      "id": "tracker_no_claim_unknown_coverage",
+      "trace": "examples/core/scenarios/tracker_no_claim_unknown_coverage.scn",
+      "spec": "examples/core/data_tracker_audit.triel",
+      "expected": "examples/core/scenarios/tracker_no_claim_unknown_coverage.expected",
+      "sha256": {
+        "trace": "9d1d0179c9fa0ca9002885e8910358286157e0247651a9058a0aa63551164908",
+        "spec": "d6a4b565e73a51ae9fda3a42a0c62624d641e76116552a602e9a9970185a9137",
+        "expected": "4475414c08e7abd4808ac2783570d84b7ac6a9548dfe3d5754825214fcbf4f3d"
+      },
+      "monitor_lines": 2,
+      "covers": []
+    },
+    {
+      "id": "tracker_read_content",
+      "trace": "examples/core/scenarios/tracker_read_content.scn",
+      "spec": "examples/core/data_tracker_audit.triel",
+      "expected": "examples/core/scenarios/tracker_read_content.expected",
+      "sha256": {
+        "trace": "a644b4a6745fab3bfe2f8a8c4a3c40592089b15c03af8838a9dfaa9dcc04f6b1",
+        "spec": "d6a4b565e73a51ae9fda3a42a0c62624d641e76116552a602e9a9970185a9137",
+        "expected": "d5dbdf97e119ac7aef6da0a38bbef74e40180b97d58f69dc582d6ad0ea228b16"
+      },
+      "monitor_lines": 2,
+      "covers": []
+    },
+    {
+      "id": "tracker_report_at_deadline",
+      "trace": "examples/core/scenarios/tracker_report_at_deadline.scn",
+      "spec": "examples/core/data_tracker_audit.triel",
+      "expected": "examples/core/scenarios/tracker_report_at_deadline.expected",
+      "sha256": {
+        "trace": "336de67857fb047ab918d0cbffd5a68bb4fa2687b52286576ebeaa7232126097",
+        "spec": "d6a4b565e73a51ae9fda3a42a0c62624d641e76116552a602e9a9970185a9137",
+        "expected": "63de536a8f5431cb88ce9520a99850255f847d8a4fda098d666d91a5bade42a3"
+      },
+      "monitor_lines": 2,
+      "covers": [
+        {
+          "doc": "formal/core/CORE.md",
+          "ref": "section 8.3, point 6"
+        }
+      ]
+    },
+    {
+      "id": "tracker_silence",
+      "trace": "examples/core/scenarios/tracker_silence.scn",
+      "spec": "examples/core/data_tracker_audit.triel",
+      "expected": "examples/core/scenarios/tracker_silence.expected",
+      "sha256": {
+        "trace": "25fc64d55ca6e4c8b6c61b1308ab2191c5c4eab487a509c88f4bb6f3999a314a",
+        "spec": "d6a4b565e73a51ae9fda3a42a0c62624d641e76116552a602e9a9970185a9137",
+        "expected": "7dda0145e709bf73130e31a1231b9663c703712319f3e7348d1b9cd280d0bf19"
+      },
+      "monitor_lines": 2,
+      "covers": [
+        {
+          "doc": "formal/core/CORE.md",
+          "ref": "section 8.3, point 5"
+        },
+        {
+          "doc": "formal/core/CORE.md",
+          "ref": "section 8.3, point 6"
+        }
+      ]
+    },
+    {
+      "id": "tracker_unexpected_query_clean",
+      "trace": "examples/core/scenarios/tracker_unexpected_query_clean.scn",
+      "spec": "examples/core/data_tracker_audit.triel",
+      "expected": "examples/core/scenarios/tracker_unexpected_query_clean.expected",
+      "sha256": {
+        "trace": "7e7ff42b350b50702066e6314b2b01bf17529816229e47c6c2461966b6787459",
+        "spec": "d6a4b565e73a51ae9fda3a42a0c62624d641e76116552a602e9a9970185a9137",
+        "expected": "c5d8beb94259c26c5a36bcfe4e93dbfb80de3f4b7efaae952ddbd281b78d0078"
+      },
+      "monitor_lines": 2,
+      "covers": []
+    },
+    {
+      "id": "tracker_unknown_coverage_clean",
+      "trace": "examples/core/scenarios/tracker_unknown_coverage_clean.scn",
+      "spec": "examples/core/data_tracker_audit.triel",
+      "expected": "examples/core/scenarios/tracker_unknown_coverage_clean.expected",
+      "sha256": {
+        "trace": "821cbe5f6708515ec7ab537dcc0c68c10bd59a14fcde2556544fba408aee18e4",
+        "spec": "d6a4b565e73a51ae9fda3a42a0c62624d641e76116552a602e9a9970185a9137",
+        "expected": "68210a8d46835a2a9fa346d85a8d3bd250f97e0b4494d36d6673ccef9c91c0e7"
+      },
+      "monitor_lines": 2,
+      "covers": []
+    },
+    {
+      "id": "tracker_unknown_coverage_reported",
+      "trace": "examples/core/scenarios/tracker_unknown_coverage_reported.scn",
+      "spec": "examples/core/data_tracker_audit.triel",
+      "expected": "examples/core/scenarios/tracker_unknown_coverage_reported.expected",
+      "sha256": {
+        "trace": "caf428c2030db9f7d61b54d311b7196bb22091b2dfbfffc4e496de7a48894a9f",
+        "spec": "d6a4b565e73a51ae9fda3a42a0c62624d641e76116552a602e9a9970185a9137",
+        "expected": "63de536a8f5431cb88ce9520a99850255f847d8a4fda098d666d91a5bade42a3"
+      },
+      "monitor_lines": 2,
+      "covers": []
+    },
+    {
+      "id": "tracker_unknown_query_clean",
+      "trace": "examples/core/scenarios/tracker_unknown_query_clean.scn",
+      "spec": "examples/core/data_tracker_audit.triel",
+      "expected": "examples/core/scenarios/tracker_unknown_query_clean.expected",
+      "sha256": {
+        "trace": "bb8eb45812cbefa8d47afaa243ec5dbbabfcca610e7b984b8ff0843805990f7c",
+        "spec": "d6a4b565e73a51ae9fda3a42a0c62624d641e76116552a602e9a9970185a9137",
+        "expected": "4475414c08e7abd4808ac2783570d84b7ac6a9548dfe3d5754825214fcbf4f3d"
+      },
+      "monitor_lines": 2,
+      "covers": [
+        {
+          "doc": "formal/core/CORE.md",
+          "ref": "section 8.3, point 4"
+        }
+      ]
     },
     {
       "id": "treasury_amount_negative",

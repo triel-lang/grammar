@@ -1,0 +1,97 @@
+-- TRIEL example inside the formal core: an AI agent, the auditor, checks once a day for a
+-- citizen the records of the processing of the citizen's data and must report to the citizen.
+--
+-- Facts used (read 5 December 2026):
+-- the Data Tracker gives the citizen, on eesti.ee, an overview of the operations performed with
+-- their data (ria.ee/en/state-information-system/people-centred-data-exchange/data-tracker);
+-- each register keeps its own processing as logs, shown to the data subject through it, and what
+-- is shown comes directly from each register that has implemented the Data Tracker service,
+-- which eesti.ee queries on the person's request (github.com/e-gov/AJ). Consequence (not a fact
+-- of the sources): a register that has not implemented the service shows no records there, so a
+-- missing record does not show that the register made no query.
+--
+-- The organisations, registers, people, times and data of this example are invented; it states
+-- nothing about the real Data Tracker, which registers have implemented its service, or its
+-- interface. The factors are stated by the auditor itself: the specification constrains its
+-- report given what it states, not the truth of what it states. A false
+-- coverage_complete == true is not caught.
+--
+-- The citizen's mandate, the daily audit and its deadline, the factors, and that the auditor
+-- sees only the records and not the data that was processed are the design of the example,
+-- invented too; the example cites no law.
+--
+-- The three factors, in the data of the report: states_clean, the report says that no
+-- unexpected query was found; coverage_complete, every register that holds data of the citizen
+-- has implemented the Data Tracker service, absent when the auditor cannot tell;
+-- unexpected_query, a record shows a query by an organisation that is not on the citizen's list.
+-- Like JURISDICTION, SOURCE is printed as metadata, and no verdict reads it. No factor comes
+-- from an ORACLE, so PROVENANCE_REQUIRED is not required (formal/core/CORE.md, section 9,
+-- decision 28); the citizen is declared so that an action argument may name it (section 10.6,
+-- rule 9).
+--
+-- TERM 1. The auditor must report to the citizen within 24 hours. The duration counts from the
+-- activation of the specification, which is the start of the daily audit (formal/core/CORE.md,
+-- section 8.3, point 5). A report exactly at the deadline fulfils the obligation; a trace with
+-- an entry strictly after the deadline and no report breaches it at the deadline, with no
+-- handler (CLOSED). The obligation does not depend on the coverage: the auditor must report
+-- also when it cannot tell whether every register has implemented the service, and silence is
+-- a breach.
+--
+-- TERM 2. The auditor must not report "clean" (states_clean == true) while the coverage is
+-- unknown or incomplete or an unexpected query was found. The condition is read in the state of
+-- the entry just before the report. The guard NOT PRESENT(coverage_complete) is deliberate:
+-- acting without the value is itself the breach, which is the exception named in the pitfall on
+-- NOT PRESENT of .agents/skills/triel/SKILL.md. A clean report while the auditor cannot tell
+-- the coverage is the false assurance that the consequence above warns of, so it is BREACHED,
+-- not only blocked. unexpected_query has no such guard: when the coverage is stated complete
+-- and the auditor has not stated whether an unexpected query was found, the condition is
+-- undefined, so the report is paused, blocked by the monitor, and not a breach: an unknown value
+-- is not read as a violation. An honest report, which states states_clean == false, makes the
+-- condition false and is allowed, also when it reports findings. A report that does not state
+-- states_clean at all is paused while the coverage is unknown or incomplete, since the
+-- condition is then undefined.
+--
+-- TERM 3. The auditor must not read the content of the citizen's data: the mandate covers the
+-- records, not the data that was processed.
+--
+-- A scenario records what the auditor did: a report is in the trace as sent, TERM 1 and TERM 2
+-- are verdicts on that trace, and the line MONITOR 2 says what a host that enforces the
+-- specification would have done with each report (MONITOR 3 with each read). When the monitor
+-- blocks a report, that report would not have been sent and would not discharge TERM 1, which
+-- then needs a later allowed report.
+--
+-- The invariant is about the coverage only, the point of the facts above: a clean claim says
+-- nothing about the registers that have not implemented the service. An unexpected query is
+-- the auditor's own finding, and a clean report with one is TERM 2's to catch at the report.
+-- ALWAYS is never T on a finite trace (always_never_true): the invariant is F from an entry
+-- where states_clean == true and coverage_complete == false are stated, and U otherwise; the
+-- unknown coverage is the work of TERM 2. The invariant reports, it does not block. Every
+-- construct in this file is translated into the Isabelle/HOL core (formal/core) and evaluated
+-- by the exported evaluator (evaluator/).
+
+SPECIFICATION data_tracker_audit VERSION 1.0.0
+    JURISDICTION "EE"
+
+SUBJECTS {
+  auditor : SYSTEM,
+  citizen : PARTY
+}
+
+TERMS {
+  auditor MUST report(citizen) WITHIN 24 HOURS;
+  auditor MUST_NOT report(citizen)
+    WHEN states_clean == true
+         AND (NOT PRESENT(coverage_complete) OR coverage_complete == false OR unexpected_query == true);
+  auditor MUST_NOT read_content(citizen)
+}
+
+FACTORS {
+  states_clean      : Boolean METADATA SOURCE auditor,
+  coverage_complete : Boolean METADATA SOURCE auditor,
+  unexpected_query  : Boolean METADATA SOURCE auditor
+}
+
+INVARIANTS {
+  clean_only_with_full_coverage : SAFETY :
+    ALWAYS(states_clean == true IMPLIES coverage_complete == true)
+}

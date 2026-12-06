@@ -1,0 +1,20 @@
+; At 08:00, 2 hours after the activation, the auditor reads the content of the
+; citizen's data, which the mandate does not cover: the mandate covers the
+; records, not the data that was processed. TERM 3, a prohibition without a
+; condition, is breached at the read, and its monitor blocks it: under a host
+; that enforces the specification the read would not have been performed. At
+; 09:00 the auditor reports with the coverage stated complete and no unexpected
+; query, without saying "clean" (states_clean == false): TERM 1 is FULFILLED,
+; and the monitor of TERM 2 allows the report.
+(scenario tracker_read_content
+  (spec "examples/core/data_tracker_audit.triel")
+  (entry "2026-03-02T06:00:00Z" (activate)
+    (data))
+  (entry "2026-03-02T08:00:00Z" (tick)
+    (data))
+  (entry "2026-03-02T08:00:00Z" (act auditor (read_content (name citizen)) must_not)
+    (data))
+  (entry "2026-03-02T09:00:00Z" (tick)
+    (data (states_clean (bool false)) (coverage_complete (bool true)) (unexpected_query (bool false))))
+  (entry "2026-03-02T09:00:00Z" (act auditor (report (name citizen)) must)
+    (data (states_clean (bool false)) (coverage_complete (bool true)) (unexpected_query (bool false)))))
