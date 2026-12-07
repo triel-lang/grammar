@@ -11,7 +11,11 @@
 # (hosts/claude-code/test_gate.py), the tests of the checks of CI
 # (tools/test_ci61.sh), the check of the workflow files
 # (tools/check_workflows.py) and the check of the imports of the code that a
-# host runs (tools/check_no_network.py, with its tests). Then build
+# host runs (tools/check_no_network.py, with its tests); in
+# parse-examples.yml, the check that the version of Unicode of its Python is
+# the one formal/core/CORE.md names and the check of hidden characters in the
+# files of the repository (tools/check_hidden_characters.py, with its tests).
+# Then build
 # the session of the theorems cited in the paper (and further ones) and print
 # a summary. All numbers in the summary are computed by this run.
 #

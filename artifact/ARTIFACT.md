@@ -47,8 +47,11 @@ trace of a host (`parser/test_host.py`) and of the adapter for Claude Code
 (`hosts/claude-code/test_gate.py`), the tests of the checks of CI
 (`tools/test_ci61.sh`), the check of the workflow files
 (`tools/check_workflows.py`) and the check of the imports of the code that a
-host runs (`tools/check_no_network.py`, with its tests). It then
-builds `TRIEL_Paper` and prints a
+host runs (`tools/check_no_network.py`, with its tests); in
+`parse-examples.yml`, the check that the version of Unicode of its Python is
+the one `formal/core/CORE.md` names and the check of hidden characters in the
+files of the repository (`tools/check_hidden_characters.py`, with its tests).
+It then builds `TRIEL_Paper` and prints a
 summary whose numbers are all computed by the run.
 
 The artifact does not build the bridge from the core to MFOTL in
@@ -207,6 +210,9 @@ translator and driver tests); their runs are not in the table. Since then the
 example `data_tracker_audit` with 11 scenarios has been added (35 examples,
 138 scenarios, 558 tests of `parser/test_triel_to_core.py` and 684 of
 `parser/test_triel_check.py`, 1242 translator and driver tests); its runs are
+not in the table. Since then the translator rejects a specification with a
+hidden character (642 tests of `parser/test_triel_to_core.py` and 688 of
+`parser/test_triel_check.py`, 1330 translator and driver tests); its runs are
 not in the table. The time on a shared runner varies from run to run, and so
 does its CPU.
 
@@ -242,7 +248,7 @@ paper theorems found, without oracles        107 of 107
 named facts of TRIEL_Core without oracles    4160 (excluded: 55 Quickcheck generator facts with Pure.skip_proof)
 scenarios matching .expected                 138 of 138
 examples accepted by the core                33 of 35
-translator and driver tests (pytest)         1242 passed in ...
+translator and driver tests (pytest)         1330 passed in ...
 examples parsed with one derivation          35 of 35
 ambiguity regression checks passed           244
 document excerpts conforming to the grammar  15
@@ -438,11 +444,11 @@ The results rest on the following, which are not proved here:
   specifications to terms of the core, written in Python. Nothing proves that it
   translates a specification into the core term with the intended meaning, or
   that it rejects exactly the constructs outside the core. It is checked only
-  by tests: the 558 tests of `parser/test_triel_to_core.py`, the classification
+  by tests: the 642 tests of `parser/test_triel_to_core.py`, the classification
   of the 35 examples, and the 138 scenarios. The same holds for
   `parser/triel_eval.py`, which converts a scenario into the input of the
   evaluator, for `parser/triel.py`, which reads a trace as a scenario or in
-  JSON and converts the report to JSON, checked by the 684 tests of
+  JSON and converts the report to JSON, checked by the 688 tests of
   `parser/test_triel_check.py`, and for the grammar `parser/triel.lark` with the parser library
   lark 1.3.1.
 - **The expected outputs** (`examples/core/classification.expected` and the

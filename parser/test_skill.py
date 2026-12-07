@@ -1220,6 +1220,27 @@ def pitfall_host(tmp_path):
     mentions(TITLES["host"], "TRIEL does not check that a trace is true")
 
 
+def pitfall_hidden_character(tmp_path):
+    """A character that does not show is rejected by its code point wherever it
+    stands, also in a comment, before the text is parsed: the translator prints
+    the line REJECTED alone and exits with code 2. A character that shows, such
+    as an accented letter, is not."""
+    source = minimal("agent MUST_NOT pay(supplier) WHEN NOT approved")
+    assert result(source) == "accepted"
+    rlo = chr(0x202E)
+    commented = source.replace("TERMS {", "-- the agent " + rlo + "never pays\nTERMS {")
+    assert result(commented) == "rejected: hidden character U+202E"
+    assert result(source.replace("NOT approved", "NOT " + chr(0x200B) + "approved")) == "rejected: hidden character U+200B"
+    assert result(source.replace("TERMS {", "-- the agent never pays: d\u00e9cision\nTERMS {")) == "accepted"
+    spec = tmp_path / "hidden.triel"
+    spec.write_text(commented, encoding="utf-8")
+    r = subprocess.run([sys.executable, str(REPO / "parser" / "triel_to_core.py"), str(spec)], capture_output=True,
+                       text=True, encoding="utf-8")
+    assert r.returncode == 2 and r.stdout.splitlines() == ["REJECTED: hidden character U+202E"], r.stdout
+    mentions(TITLES["hidden_character"], "also in a comment", "`REJECTED: hidden character U+XXXX`", "U+202E",
+             "delete it")
+
+
 TITLES = {
     "tick": "The `tick` entry at the time of the action",
     "undefined": "An undefined condition blocks.",
@@ -1240,6 +1261,7 @@ TITLES = {
     "binding": "A handler belongs to the rule just before it.",
     "division": "A `PENALTY` amount takes `+`, `-` and `*` only.",
     "hidden": "A hidden factor is named, never read.",
+    "hidden_character": "A hidden character is rejected",
 }
 PITFALLS = {TITLES[k]: f for k, f in (
     ("tick", pitfall_tick), ("undefined", pitfall_undefined), ("not_present", pitfall_not_present),
@@ -1248,7 +1270,8 @@ PITFALLS = {TITLES[k]: f for k, f in (
     ("cure", pitfall_cure), ("no_decision", pitfall_no_decision), ("types", pitfall_types),
     ("handler", pitfall_handler), ("penalty", pitfall_penalty), ("invariants", pitfall_invariants),
     ("names", pitfall_names), ("host", pitfall_host), ("records", pitfall_records),
-    ("binding", pitfall_binding), ("division", pitfall_division), ("hidden", pitfall_hidden))}
+    ("binding", pitfall_binding), ("division", pitfall_division), ("hidden", pitfall_hidden),
+    ("hidden_character", pitfall_hidden_character))}
 
 
 def test_every_pitfall_has_a_run():

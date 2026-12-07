@@ -308,6 +308,11 @@
    "class": "fragment",
    "section": "TECHNICAL_REPORT.md §4 (constructs outside the formal core): arithmetic, IF expressions and function calls in conditions"
   },
+  "hidden character U+XXXX": {
+   "class": "types",
+   "section": "formal/core/CORE.md §10.6, further rejections (hidden characters)",
+   "from": "template f'hidden character U+{cp:04X}'"
+  },
   "nested ZK type": {
    "class": "fragment",
    "section": "TECHNICAL_REPORT.md §4 (constructs outside the formal core): PUBLIC_WITNESS and a ZK<T> type inside another type; formal/core/CORE.md §10.6 rule 13"

@@ -743,7 +743,7 @@ def check_wheel(path, repo, rev, part="71a", local=False):
     return prov, exe
 
 
-STAMP = re.compile(r"^﻿?\d{4}-\d\d-\d\dT[0-9:.]+Z ?")
+STAMP = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT[0-9:.]+Z ?")
 
 
 def parse_run_log(text, raw_job="evaluator-alpine"):
@@ -2277,7 +2277,7 @@ def make_run_log(binary, tweak=None, raw=False):
         out += [(j, step, f"##[group]Run {title}")] + [(j, step, x) for x in echo] + [(j, step, "##[endgroup]")]
         out += [r for r in rows if r[1] == step]
     if raw:  # the raw log of the one job, as the API gives it while the run goes on
-        return "﻿" + "".join(f"2026-12-01T10:00:00.0000000Z {c}\n" for _, _, c in out)
+        return "\ufeff" + "".join(f"2026-12-01T10:00:00.0000000Z {c}\n" for _, _, c in out)
     return "".join(f"{a}\t{b}\t2026-12-01T10:00:00.0000000Z {c}\n" for a, b, c in out)
 
 

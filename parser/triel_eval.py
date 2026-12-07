@@ -26,7 +26,7 @@ from pathlib import Path
 from lark import UnexpectedInput
 
 sys.path.insert(0, str(Path(__file__).parent))
-from triel_to_core import Str, header, iso_seconds, sexp, translate  # noqa: E402
+from triel_to_core import Str, header, iso_seconds, read_specification, sexp, translate  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -237,7 +237,7 @@ def main() -> int:
     try:
         scn = read_sexp(Path(args.scenario).read_text(encoding="utf-8"))
         spec_path, trace = scenario_input(scn)
-        tr = translate(find_spec(spec_path).read_text(encoding="utf-8"))
+        tr = translate(read_specification(find_spec(spec_path)))
     except ScenarioError as e:
         print(f"{args.scenario}: {e}", file=sys.stderr)
         return 1

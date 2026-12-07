@@ -42,13 +42,19 @@ HELPERS = ("referable",)
 #                   k runs over the tuple ("PROOF_SYSTEM", "CURVE") of check_zk;
 #   {what} of a non-DateTime factor
 #                   what is the second argument of time_factor, "deadline" in
-#                   deadline and "FROM" in start.
+#                   deadline and "FROM" in start;
+#   hidden character U+{cp:04X}
+#                   cp is the code point of a hidden character (hidden_characters
+#                   of the translator), four to six upper-case hexadecimal
+#                   digits: one text, U+XXXX standing for them, under which
+#                   classes.json lists every such reason.
 TEMPLATES = {
     "f'type {p}'": ["type Duration"],
     "f'type {kind}'": ["type List", "type Map", "type Progress"],
     "f'ZK type without {k}'": ["ZK type without PROOF_SYSTEM", "ZK type without CURVE"],
     "f'{what} of a non-DateTime factor'": ["deadline of a non-DateTime factor",
                                           "FROM of a non-DateTime factor"],
+    "f'hidden character U+{cp:04X}'": ["hidden character U+XXXX"],
 }
 
 # The computed arguments other than why and PROHIBITION_CONTINUATION: c.value in

@@ -16,7 +16,8 @@ import pytest
 from lark import UnexpectedInput
 
 sys.path.insert(0, str(Path(__file__).parent))
-from triel_to_core import RULES, classify, iso_seconds, sexp, translate  # noqa: E402
+from triel_to_core import (INVISIBLE_CHARACTERS, RULES, classify, hidden_characters,  # noqa: E402
+                           iso_seconds, read_specification, sexp, translate)
 from triel_eval import ScenarioError, default_evaluator, find_spec, read_sexp, scenario_input  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -931,6 +932,303 @@ def test_surrogate_escape_in_an_argument_or_datetime_is_rejected(terms):
 def test_unicode_escape_outside_the_surrogates():
     c = core(spec(invariants='i : ALWAYS(s == "\\u00e9\\uFFFD")', factors="s : String METADATA"))
     assert '(const (str "\u00e9\ufffd"))' in c
+
+
+# --- hidden characters (formal/core/CORE.md, section 10.6) -----------------
+#
+# Every hidden character in this file is written as chr() of its code point, and
+# every TRIEL escape is built by escape(), so the file itself holds none.
+
+HIDDEN_KINDS = {
+    "bidirectional controls": [0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069],
+    "zero width": [0x200B, 0x200C, 0x200D, 0x2060],
+    "byte order mark": [0xFEFF],
+    "soft hyphen": [0x00AD],
+    "no-break space": [0x00A0],
+    "line and paragraph separators": [0x2028, 0x2029],
+    "C0 controls": [0x0000, 0x001B],
+    "DEL": [0x007F],
+    "C1 controls": [0x0085],
+    "private use": [0xE000],
+    "unassigned": [0x0378],
+    "outside the Basic Multilingual Plane": [0xE0001, 0x1D173],
+    "invisible printable characters": [0x034F, 0x115F, 0x1160, 0x17B4, 0x180B, 0x180F, 0x2800, 0x3164,
+                                       0xFE00, 0xFE0F, 0xFFA0, 0xE0100, 0xE01EF],
+}
+HIDDEN_CODE_POINTS = [cp for group in HIDDEN_KINDS.values() for cp in group]
+
+
+def hidden(cp):
+    return f"hidden character U+{cp:04X}"
+
+
+def escape(cp, lower=False):
+    """The escape of a code point of the Basic Multilingual Plane in a TRIEL string."""
+    digits = f"{cp:04X}"
+    return "\\u" + (digits.lower() if lower else digits)
+
+
+def commented(subject="a", line="", block="", string="ok", terms=None):
+    """A specification with a -- comment, a {- -} comment, a subject, a term and
+    a string literal of a condition, each of which a test can fill."""
+    return ("SPECIFICATION t VERSION 1.0.0\n"
+            f"-- a note{line}\n"
+            f"{{- a block{block} -}}\n"
+            f"SUBJECTS {{ {subject} : PARTY, b2 : PARTY }}\n"
+            f"TERMS {{ {terms or subject + ' MUST b'} }}\n"
+            "FACTORS { f : Boolean METADATA, s : String METADATA }\n"
+            f'INVARIANTS {{ i : ALWAYS(s == "{string}") }}\n')
+
+
+IN_DATETIME = "in DATETIME as an escape"
+
+
+def places(cp):
+    """Each place where the character can stand, with a specification that holds it there."""
+    ch = chr(cp)
+    out = {"in a -- comment": commented(line=ch),
+           "in a {- -} comment": commented(block=ch),
+           "in a string literal as itself": commented(string="a" + ch + "b"),
+           "in an identifier": commented(subject="a" + ch)}
+    if cp <= 0xFFFF:
+        out.update({
+            "in a string literal as an escape": commented(string="a" + escape(cp) + "b"),
+            "in a string literal as an escape in lower case": commented(string="a" + escape(cp, lower=True) + "b"),
+            "in a string argument of an action as an escape": commented(terms=f'a MUST pay("x{escape(cp)}")'),
+            IN_DATETIME: commented(terms=f'a MUST b BY DATETIME("2026-01-01T00:00:00Z{escape(cp)}")'),
+        })
+    if cp == 0xFEFF:
+        out["as the first character of a text given to translate"] = ch + commented()
+    return out
+
+
+def test_the_specifications_of_the_places_are_accepted_without_the_character():
+    assert rejected(commented()) == []
+    assert rejected(commented(terms='a MUST pay("x")')) == []
+    assert rejected(commented(terms='a MUST b BY DATETIME("2026-01-01T00:00:00Z")')) == []
+
+
+def test_the_kinds_are_hidden_and_distinct():
+    assert len(set(HIDDEN_CODE_POINTS)) == len(HIDDEN_CODE_POINTS) == 39
+    for cp in HIDDEN_CODE_POINTS:
+        assert hidden_characters("a" + chr(cp)) == [(1, 2, cp)], f"U+{cp:04X}"
+
+
+@pytest.mark.parametrize("cp", HIDDEN_CODE_POINTS, ids=[f"U+{cp:04X}" for cp in HIDDEN_CODE_POINTS])
+def test_a_hidden_character_is_rejected_in_each_place(cp):
+    for where, text in places(cp).items():
+        expected = [hidden(cp)]
+        if where == IN_DATETIME:  # the text is not a date either
+            expected = sorted(expected + ["DATETIME not ISO-8601 UTC"])
+        assert rejected(text) == expected, where
+
+
+@pytest.mark.parametrize("cp", [0x202E, 0x200B, 0x0000, 0xE0001],
+                         ids=["U+202E", "U+200B", "U+0000", "U+E0001"])
+def test_a_raw_hidden_character_leaves_no_header(cp):
+    tr = translate(commented(line=chr(cp)))
+    assert sorted(tr.rejected) == [hidden(cp)] and tr.name is None and tr.metadata == [] and tr.core is None
+
+
+def test_one_reason_for_each_distinct_code_point():
+    raw = commented(line=chr(0x202E) * 2, block=chr(0x200B), string="x" + chr(0x202E) + "y")
+    assert rejected(raw) == [hidden(0x200B), hidden(0x202E)]
+    escaped = commented(string=escape(0x202E) + "x" + escape(0x202E, lower=True) + escape(0x2066))
+    assert rejected(escaped) == [hidden(0x202E), hidden(0x2066)]
+
+
+@pytest.mark.parametrize("terms", ["a MUST b AND a MUST c", "a MUST", "a MUST b BY DATETIME(\"2026\")"],
+                         ids=["a rejected construct", "a parse error", "a bad DATETIME"])
+def test_a_raw_hidden_character_beside_another_defect_gives_its_reason_alone(terms):
+    assert rejected(commented(line=chr(0x202E), terms=terms)) == [hidden(0x202E)]
+    assert rejected(commented(subject="a" + chr(0x200D), terms=terms)) == [hidden(0x200D)]
+
+
+def test_an_escape_gives_its_reason_beside_the_other_reasons():
+    assert rejected(commented(terms="a MUST b AND a MUST c")) == ["AND (term)"]
+    text = commented(string="x" + escape(0x202E) + "y", terms="a MUST b AND a MUST c")
+    assert rejected(text) == ["AND (term)", hidden(0x202E)]
+
+
+@pytest.mark.parametrize("text", [
+    commented(line=chr(9) + "x", block=chr(9) + "x" + chr(10) + "y"),
+    commented(string="a" + chr(9) + "b"),
+    commented(string="a\\tb\\nc"),
+    commented(string="a" + escape(0x9) + "b" + escape(0xA) + "c"),
+    commented(string="a" + escape(0xD) + escape(0xA) + "b"),
+    commented(string="a" + escape(0xD, lower=True) + escape(0xA, lower=True) + "b"),
+    commented().replace("\n", "\r\n"),
+    commented(line=" " + chr(0xE9) + " правило 規則", block=" " + chr(0x2115) + " " + chr(0x1D539)),
+    commented(string=chr(0xE9) + " правило 規則"),
+    commented(string=escape(0xD7FB) + escape(0xF900)),
+    commented(string=escape(0xE9, lower=True) + escape(0xFFFD)),
+    commented(string=chr(0x20) + "~"),
+], ids=["TAB and LF in comments", "TAB in a string", "\\t and \\n in a string",
+        "\\u0009 and \\u000A in a string", "\\u000D\\u000A in a string", "\\u000d\\u000a in a string",
+        "CR LF line ends", "printable characters outside ASCII in comments",
+        "printable characters outside ASCII in a string", "U+D7FB and U+F900 by escape",
+        "U+00E9 and U+FFFD by escape", "U+0020 and U+007E"])
+def test_what_is_not_hidden_is_accepted(text):
+    assert rejected(text) == []
+
+
+def test_the_characters_next_to_the_surrogates_are_in_the_term():
+    c = core(commented(string=escape(0xD7FB) + escape(0xF900)))
+    assert f'(const (str "{chr(0xD7FB)}{chr(0xF900)}"))' in c
+
+
+def test_cr_lf_line_ends_give_the_core_of_lf_line_ends():
+    assert core(commented().replace("\n", "\r\n")) == core(commented())
+
+
+@pytest.mark.parametrize("text", [
+    commented(line="x\ry"),
+    commented(block="x\ry"),
+    commented() + "\r",
+    commented().replace("\n", "\r"),
+    commented(line="x\r\r"),
+    commented(string="a" + escape(0xD) + "b"),
+    commented(string="a" + escape(0xA) + escape(0xD) + "b"),
+    commented(terms=f'a MUST pay("{escape(0xD)}")'),
+], ids=["in a -- comment", "in a {- -} comment", "at the end of the text",
+        "CR line ends", "CR before CR LF", "\\u000D alone in a string", "\\u000A\\u000D in a string",
+        "\\u000D in an action argument"])
+def test_a_cr_not_followed_by_lf_is_rejected(text):
+    assert rejected(text) == [hidden(0x000D)]
+
+
+def test_hidden_characters_gives_line_column_and_code_point():
+    assert hidden_characters("") == []
+    assert hidden_characters("a\tb\r\n c ~\n") == []
+    text = ("ab" + chr(0x202E) + "\n"
+            + "\tc\r\n"
+            + chr(0x1D173) + "d\r\re" + chr(0x0000) + "\n"
+            + chr(0xE9) + chr(0xFEFF) + "\r")
+    assert hidden_characters(text) == [(1, 3, 0x202E), (3, 1, 0x1D173), (3, 3, 0x000D), (3, 4, 0x000D),
+                                       (3, 6, 0x0000), (4, 2, 0xFEFF), (4, 3, 0x000D)]
+
+
+def test_hidden_characters_follows_isprintable_and_the_invisible_characters():
+    invisible = {cp for first, last in INVISIBLE_CHARACTERS for cp in range(first, last + 1)}
+    for cp in range(0x0000, 0x3400):  # the scripts and symbols of the BMP up to the CJK ideographs
+        c = chr(cp)
+        expected = [] if c in "\t\n" or (c.isprintable() and cp not in invisible) else [(1, 1, cp)]
+        assert hidden_characters(c) == expected, f"U+{cp:04X}"
+
+
+def core_md_item():
+    lines = [line for line in (REPO / "formal/core/CORE.md").read_text(encoding="utf-8").splitlines()
+             if line.startswith("- A hidden character is rejected")]
+    assert len(lines) == 1
+    return lines[0]
+
+
+def test_invisible_characters_are_the_ranges_that_core_md_names():
+    assert len(INVISIBLE_CHARACTERS) == 10
+    for first, last in INVISIBLE_CHARACTERS:
+        assert first <= last, f"U+{first:04X}"
+        for cp in range(first, last + 1):
+            assert chr(cp).isprintable(), f"U+{cp:04X}"
+            assert hidden_characters(chr(cp)) == [(1, 1, cp)], f"U+{cp:04X}"
+    item = core_md_item()
+    named = item[item.index("Default_Ignorable_Code_Point"):item.index("(the ranges of `INVISIBLE_CHARACTERS`")]
+    ranges = [(int(a, 16), int(b or a, 16))
+              for a, b in re.findall(r"U\+([0-9A-F]{4,6})(?:[^\x00-\x7f]U\+([0-9A-F]{4,6}))?", named)]
+    assert sorted(ranges) == sorted(INVISIBLE_CHARACTERS)
+    assert ranges == sorted(ranges, key=lambda r: (r[0] == 0x2800, r))  # U+2800 is named last
+    for words in ("TAB (U+0009)", "LF (U+000A)", "CR (U+000D) when the next character is LF",
+                  "Unicode 15.0.0", '"hidden character U+XXXX"'):
+        assert words in item, words
+
+
+@pytest.mark.parametrize("literal", [escape(0xD800), "a" + escape(0xD83D) + escape(0xDE00) + "b",
+                                     escape(0xDFFF, lower=True)],
+                         ids=["\\uD800", "\\uD83D\\uDE00", "\\udfff"])
+def test_a_surrogate_escape_gives_surrogate_escape_alone(literal):
+    assert rejected(commented(string=literal)) == ["surrogate escape"]
+    assert rejected(commented(terms=f'a MUST pay("{literal}")')) == ["surrogate escape"]
+
+
+def test_a_surrogate_escape_beside_another_hidden_escape():
+    # The surrogate keeps its own reason; the other character gives its own.
+    assert rejected(commented(string=escape(0xD800) + escape(0x202E))) == [hidden(0x202E), "surrogate escape"]
+
+
+def test_an_escape_in_a_string_printed_as_metadata_is_printed_as_written():
+    tr = translate(spec(decl=f'JURISDICTION "E{escape(0x202E)}U"'))
+    assert not tr.rejected
+    assert tr.metadata == [f'METADATA JURISDICTION "E{escape(0x202E)}U"']
+
+
+def test_read_specification(tmp_path):
+    f = tmp_path / "s.triel"
+    f.write_bytes(b"\xef\xbb\xbfa\r\nb\rc\n")
+    assert read_specification(f) == "a\r\nb\rc\n"
+    f.write_bytes(b"\xef\xbb\xbf\xef\xbb\xbfa")
+    assert read_specification(f) == chr(0xFEFF) + "a"
+    f.write_bytes(b"a\xffb")
+    with pytest.raises(UnicodeDecodeError):
+        read_specification(f)
+
+
+def write(tmp_path, name, data):
+    f = tmp_path / name
+    f.write_bytes(data.encode("utf-8") if isinstance(data, str) else data)
+    return f
+
+
+def test_a_hidden_character_in_a_file(tmp_path):
+    t2c = str(PARSER / "triel_to_core.py")
+    f = write(tmp_path, "h.triel", commented(line=chr(0x202E)))
+    g = write(tmp_path, "i.triel", commented(subject="a" + chr(0x200B)))
+    k = write(tmp_path, "k.triel", commented(line=chr(0x202E), string="x" + chr(0x2066) + "y"))
+    e = write(tmp_path, "e.triel", commented(string="x" + escape(0x2066) + "y"))
+    r = run([t2c, str(f)])
+    assert (r.returncode, r.stdout) == (2, "REJECTED: hidden character U+202E\n")
+    r = run([t2c, str(e)])
+    assert (r.returncode, r.stdout.splitlines()) == (2, ["SPEC t", "REJECTED: hidden character U+2066"])
+    r = run([t2c, "--actions", str(k)])
+    assert (r.returncode, r.stdout) == (2, "REJECTED: hidden character U+202E; hidden character U+2066\n")
+    r = run([t2c, "--classify", str(f), str(g), str(k), str(e)])
+    assert r.returncode == 0
+    assert r.stdout.splitlines() == [f"{e.as_posix()}: REJECTED: hidden character U+2066",
+                                     f"{f.as_posix()}: REJECTED: hidden character U+202E",
+                                     f"{g.as_posix()}: REJECTED: hidden character U+200B",
+                                     f"{k.as_posix()}: REJECTED: hidden character U+202E; hidden character U+2066"]
+
+
+def test_line_ends_and_byte_order_marks_in_a_file(tmp_path):
+    t2c = str(PARSER / "triel_to_core.py")
+    lf = write(tmp_path, "lf.triel", commented())
+    expected = run([t2c, str(lf)])
+    assert expected.returncode == 0 and expected.stdout.startswith("SPEC t\n")
+    cr = write(tmp_path, "cr.triel", commented(line="x\ry"))
+    crlf = write(tmp_path, "crlf.triel", commented().replace("\n", "\r\n"))
+    bom = write(tmp_path, "bom.triel", chr(0xFEFF) + commented())
+    both = write(tmp_path, "both.triel", chr(0xFEFF) + commented().replace("\n", "\r\n"))
+    two = write(tmp_path, "two.triel", chr(0xFEFF) * 2 + commented())
+    for f in (crlf, bom, both):
+        r = run([t2c, str(f)])
+        assert (r.returncode, r.stdout) == (0, expected.stdout), f.name
+    r = run([t2c, "--actions", str(both)])
+    assert (r.returncode, r.stdout) == (0, run([t2c, "--actions", str(lf)]).stdout)
+    for f, cp in ((cr, 0x000D), (two, 0xFEFF)):
+        r = run([t2c, str(f)])
+        assert (r.returncode, r.stdout) == (2, f"REJECTED: hidden character U+{cp:04X}\n"), f.name
+        r = run([t2c, "--actions", str(f)])
+        assert (r.returncode, r.stdout) == (2, f"REJECTED: hidden character U+{cp:04X}\n"), f.name
+    r = run([t2c, "--classify", str(cr), str(crlf), str(bom), str(two)])
+    assert r.returncode == 0
+    assert r.stdout.splitlines() == [f"{bom.as_posix()}: ACCEPTED",
+                                     f"{cr.as_posix()}: REJECTED: hidden character U+000D",
+                                     f"{crlf.as_posix()}: ACCEPTED",
+                                     f"{two.as_posix()}: REJECTED: hidden character U+FEFF"]
+
+
+def test_a_file_that_is_not_utf8_is_not_read(tmp_path):
+    f = write(tmp_path, "latin1.triel", commented(line=" " + chr(0xE9)).encode("latin-1"))
+    r = run([str(PARSER / "triel_to_core.py"), str(f)])
+    assert r.returncode == 1 and "UnicodeDecodeError" in r.stderr and r.stdout == ""
 
 
 # --- scenarios ------------------------------------------------------------

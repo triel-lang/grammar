@@ -85,6 +85,14 @@ Conventions of the translation (formal/core/CORE.md, section on the evaluator):
     string literal of a condition, of an action argument or of DATETIME in
     which \\u gives a surrogate (U+D800 to U+DFFF) is rejected
     ("surrogate escape"): it is not a character.
+    A hidden character (hidden_characters: one that str.isprintable rejects, or
+    one of INVISIBLE_CHARACTERS; not TAB, LF, or CR before LF) is rejected
+    ("hidden character U+XXXX", one reason per code point): anywhere in the
+    text as it is, which is then not parsed and has no other reason and no
+    header, and in a string literal of a condition, of an action argument or of
+    DATETIME after its escapes are expanded. A file is read by
+    read_specification: UTF-8, its line ends as they are, one byte order mark
+    at the start dropped; CR LF is read as LF.
     By the rules of
     TECHNICAL_REPORT.md section 2.9, a factor whose SOURCE is an ORACLE
     requires PROVENANCE_REQUIRED: true, and a PENALTY requires CURRENCY.
@@ -186,6 +194,51 @@ NUMERIC = (["prim", "int"], ["prim", "decimal"])
 LITERAL_TYPES = {"int": "number", "dec": "number", "bool": ["prim", "bool"],
                  "str": ["prim", "string"], "time": ["prim", "datetime"]}
 ISO_UTC = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+# The printable characters that show nothing or blank space, which str.isprintable
+# accepts: the code points of the property Default_Ignorable_Code_Point of Unicode
+# 15.0.0 that are printable, and U+2800 BRAILLE PATTERN BLANK. Pairs (first, last),
+# inclusive (formal/core/CORE.md, section 10.6, further rejections).
+INVISIBLE_CHARACTERS = ((0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180D),
+                        (0x180F, 0x180F), (0x2800, 0x2800), (0x3164, 0x3164), (0xFE00, 0xFE0F),
+                        (0xFFA0, 0xFFA0), (0xE0100, 0xE01EF))
+# Every character but TAB, LF and printable ASCII: the only ones that can be hidden.
+MAYBE_HIDDEN = re.compile(r"[^\t\n\x20-\x7e]")
+
+
+def hidden_characters(text: str) -> list[tuple[int, int, int]]:
+    """The hidden characters of text: (line, column, code point) of each, line and
+    column from 1, the column counted in characters, in the order of the text. A
+    character is hidden when str.isprintable rejects it (the general categories
+    Cc, Cf, Cs, Co, Cn, Zl, Zp and Zs except U+0020 SPACE, as unicodedata of this
+    Python gives them) or when it is in INVISIBLE_CHARACTERS. TAB, LF, and CR when
+    the next character is LF are not hidden (formal/core/CORE.md, section 10.6)."""
+    out = []
+    line, start, seen = 1, 0, 0  # the line at seen, the index where it starts, the index read up to
+    for m in MAYBE_HIDDEN.finditer(text):
+        pos = m.start()
+        c = text[pos]
+        cp = ord(c)
+        if c.isprintable():
+            if not any(a <= cp <= b for a, b in INVISIBLE_CHARACTERS):
+                continue
+        elif c == "\r" and text.startswith("\n", pos + 1):
+            continue
+        n = text.count("\n", seen, pos)
+        if n:
+            line += n
+            start = text.rfind("\n", seen, pos) + 1
+        seen = pos
+        out.append((line, pos - start + 1, cp))
+    return out
+
+
+def read_specification(path) -> str:
+    """The text of the specification in the file path: its bytes decoded as UTF-8
+    with the line ends as they are (a CR alone stays, and is hidden), and one byte
+    order mark U+FEFF at the start dropped. UnicodeDecodeError for a file that is
+    not UTF-8."""
+    text = Path(path).read_bytes().decode("utf-8")
+    return text[1:] if text.startswith("\ufeff") else text
 
 
 class Str(str):
@@ -315,13 +368,26 @@ class Translation:
         return None
 
     def string(self, tok: str):
-        """The text of a string literal. A \\u escape of a surrogate (U+D800 to
-        U+DFFF) is rejected: a surrogate is not a character, and the core AST
-        with it could not be printed in UTF-8."""
+        """The text of a string literal, its escapes expanded. A \\u escape of a
+        surrogate (U+D800 to U+DFFF) is rejected: a surrogate is not a character,
+        and the core AST with it could not be printed in UTF-8. Every other hidden
+        character of the text, written as itself or as an escape, is rejected by
+        its code point (reject_hidden), and the text is still returned, so that
+        the other reasons of the translation are given beside it."""
         s = unquote(tok)
+        self.reject_hidden(s, surrogates=False)
         if any(0xD800 <= ord(ch) <= 0xDFFF for ch in s):
             return self.reject("surrogate escape")
         return s
+
+    def reject_hidden(self, text: str, surrogates: bool = True) -> bool:
+        """Rejects each hidden character of text (hidden_characters) by its code
+        point, "hidden character U+XXXX", a surrogate only if surrogates; True if
+        one is rejected."""
+        cps = {cp for _, _, cp in hidden_characters(text) if surrogates or not 0xD800 <= cp <= 0xDFFF}
+        for cp in sorted(cps):
+            self.reject(f"hidden character U+{cp:04X}")
+        return bool(cps)
 
     def subject(self, t: Tree):
         """An identifier that must name a subject declared in SUBJECTS."""
@@ -1226,14 +1292,20 @@ def parser() -> Lark:
 
 
 def translate(source: str) -> Translation:
-    tree = parser().parse(source)
+    """The translation of the text of a specification. The text as it is is
+    checked first: a hidden character (hidden_characters) rejects it with no
+    other reason, before it is parsed. Then CR LF is read as LF."""
     tr = Translation()
+    if tr.reject_hidden(source):
+        return tr
+    tree = parser().parse(source.replace("\r\n", "\n"))
     tr.specification(subtrees(tree)[0])
     return tr
 
 
 def header(tr: Translation):
-    return [f"SPEC {tr.name}"] + tr.metadata
+    """The lines SPEC and METADATA; none for a text rejected before it is parsed."""
+    return [] if tr.name is None else [f"SPEC {tr.name}"] + tr.metadata
 
 
 # --- --actions: the actions that the monitors decide ----------------------------
@@ -1362,7 +1434,7 @@ def classify(paths):
     ok = True
     for f in sorted(set(files), key=lambda x: x.as_posix()):
         try:
-            tr = translate(f.read_text(encoding="utf-8"))
+            tr = translate(read_specification(f))
         except UnexpectedInput as e:
             ok = False
             out.append(f"{f.as_posix()}: PARSE ERROR at line {e.line}, column {e.column}")
@@ -1387,7 +1459,7 @@ def actions_command(args) -> int:
         return 1
     path = Path(args.paths[0])
     try:
-        tr = translate(path.read_text(encoding="utf-8"))
+        tr = translate(read_specification(path))
     except UnexpectedInput as e:
         print(f"{path}: parse error at line {e.line}, column {e.column}", file=sys.stderr)
         return 1
@@ -1426,14 +1498,15 @@ def main() -> int:
         ap.error("give one file, or use --classify")
     path = Path(args.paths[0])
     try:
-        tr = translate(path.read_text(encoding="utf-8"))
+        tr = translate(read_specification(path))
     except UnexpectedInput as e:
         print(f"{path}: parse error at line {e.line}, column {e.column}", file=sys.stderr)
         return 1
     except RecursionError:
         print(f"{path}: nested too deeply", file=sys.stderr)
         return 1
-    print("\n".join(header(tr)))
+    if header(tr):
+        print("\n".join(header(tr)))
     if tr.rejected:
         print("REJECTED: " + "; ".join(sorted(tr.rejected)))
         return 2

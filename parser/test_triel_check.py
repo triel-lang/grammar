@@ -827,3 +827,59 @@ def test_actions_is_the_actions_of_the_translator(spec):
                        capture_output=True, cwd=REPO)
     assert (a.returncode, a.stdout, a.stderr) == (b.returncode, b.stdout, b.stderr)
     assert a.returncode == (1 if "no_such_file" in spec else a.returncode)
+
+
+# A specification with a hidden character (formal/core/CORE.md, section 10.6) is
+# rejected before it is parsed: the line REJECTED alone, and exit code 2.
+@pytest.mark.parametrize("note, cp", [(chr(0x202E), 0x202E), ("x\ry", 0x000D)],
+                         ids=["U+202E in a comment", "a CR alone"])
+def test_a_specification_with_a_hidden_character_is_rejected(note, cp, tmp_path):
+    spec = tmp_path / "hidden.triel"
+    spec.write_bytes(("SPECIFICATION hidden VERSION 1.0.0\n"
+                      f"-- a note{note}\n"
+                      "SUBJECTS { a : PARTY, b : PARTY }\nTERMS { a MUST pay }\n"
+                      "FACTORS { f : Boolean METADATA }\nINVARIANTS { i : ALWAYS(f) }\n").encode("utf-8"))
+    scn = tmp_path / "hidden.scn"
+    scn.write_text(f'(scenario hidden (spec "{spec.as_posix()}")\n'
+                   '  (entry "2026-01-01T00:00:00Z" (activate) (data (f (bool true)))))\n', encoding="utf-8")
+    reason = f"hidden character U+{cp:04X}"
+    r = program(spec, scn)
+    assert (r.returncode, r.stdout.splitlines()) == (2, [f"REJECTED: {reason}"]), r.stderr
+    r = program(spec, scn, "--json")
+    assert r.returncode == 2
+    assert json.loads(r.stdout) == [{"line": "REJECTED", "constructs": [reason]}]
+    r = program(spec, scn, "--last")
+    assert (r.returncode, r.stdout.splitlines()) == (2, [f"REJECTED: {reason}"])
+
+
+def test_a_hidden_character_by_escape_is_rejected_after_the_header(tmp_path):
+    spec = tmp_path / "hidden_escape.triel"
+    spec.write_text("SPECIFICATION hidden_escape VERSION 1.0.0\n"
+                    "SUBJECTS { a : PARTY, b : PARTY }\nTERMS { a MUST pay(\"x\\u200By\") }\n"
+                    "FACTORS { f : Boolean METADATA }\nINVARIANTS { i : ALWAYS(f) }\n", encoding="utf-8")
+    scn = tmp_path / "hidden_escape.scn"
+    scn.write_text(f'(scenario hidden_escape (spec "{spec.as_posix()}")\n'
+                   '  (entry "2026-01-01T00:00:00Z" (activate) (data (f (bool true)))))\n', encoding="utf-8")
+    r = program(spec, scn)
+    assert (r.returncode, r.stdout.splitlines()[-1]) == (2, "REJECTED: hidden character U+200B"), r.stderr
+    r = program(spec, scn, "--json")
+    assert r.returncode == 2
+    assert json.loads(r.stdout)[-1] == {"line": "REJECTED", "constructs": ["hidden character U+200B"]}
+
+
+@needs_evaluator
+def test_a_specification_with_one_byte_order_mark_and_cr_lf_is_read(tmp_path):
+    text = ("SPECIFICATION hidden_bom VERSION 1.0.0\n"
+            "SUBJECTS { a : PARTY, b : PARTY }\nTERMS { a MUST pay }\n"
+            "FACTORS { f : Boolean METADATA }\nINVARIANTS { i : ALWAYS(f) }\n")
+    plain, marked = tmp_path / "plain.triel", tmp_path / "marked.triel"
+    plain.write_text(text, encoding="utf-8")
+    marked.write_bytes((chr(0xFEFF) + text.replace("\n", "\r\n")).encode("utf-8"))
+    runs = []
+    for spec in (plain, marked):
+        scn = tmp_path / f"{spec.stem}.scn"
+        scn.write_text(f'(scenario hidden_bom (spec "{spec.as_posix()}")\n'
+                       '  (entry "2026-01-01T00:00:00Z" (activate) (data (f (bool true)))))\n', encoding="utf-8")
+        runs.append(program(spec, scn))
+    assert runs[0].returncode == runs[1].returncode == 0, runs[1].stdout + runs[1].stderr
+    assert runs[0].stdout == runs[1].stdout

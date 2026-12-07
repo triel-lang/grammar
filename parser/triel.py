@@ -58,7 +58,7 @@ from lark import UnexpectedInput
 sys.path.insert(0, str(Path(__file__).parent))
 from triel_eval import (ScenarioError, Sym, default_evaluator, find_spec,  # noqa: E402
                         read_sexp, scenario_input)
-from triel_to_core import Str, actions_command, header, sexp, translate  # noqa: E402
+from triel_to_core import Str, actions_command, header, read_specification, sexp, translate  # noqa: E402
 
 EVALUATED, ERROR, REJECTED, BLOCKED, TRACE_REJECTED, NO_DECISION, VIOLATION = \
     0, 1, 2, 3, 4, 5, 6
@@ -596,7 +596,7 @@ def check(spec: str, trace: str, evaluator=None, last: bool = False):
         named, entries = scenario_input(scn)
         if not os.path.samefile(find_spec(named), spec_path):
             raise ScenarioError(f"the trace is a trace of {named}, not of {spec}")
-        tr = translate(spec_path.read_text(encoding="utf-8"))
+        tr = translate(read_specification(spec_path))
     except ScenarioError as e:
         return error(e)
     except OSError as e:

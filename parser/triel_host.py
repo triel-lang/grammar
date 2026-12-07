@@ -171,10 +171,17 @@ def spec_factors(source: str) -> dict:
     """The declared factors, read with the translator: name -> {"type": the
     type of the core, "stale": "block" (MAX_AGE ... ON_STALE BLOCK), "use_last"
     (MAX_AGE ... ON_STALE USE_LAST) or "none", "max_age": seconds or None}.
-    HostError if the translator rejects the specification."""
-    tree = parser().parse(source)
+    HostError if the translator rejects the specification. source is the text
+    of the file, as read_specification of triel_to_core.py gives it, and is
+    read as translate reads it: one byte order mark at the start is dropped, a
+    hidden character, also by an escape in a string, rejects it, and CR LF is
+    read as LF."""
+    if source.startswith("\ufeff"):
+        source = source[1:]
     tr = Translation()
-    tr.specification(subtrees(tree)[0])
+    if not tr.reject_hidden(source):
+        tree = parser().parse(source.replace("\r\n", "\n"))
+        tr.specification(subtrees(tree)[0])
     if tr.rejected:
         raise HostError("the translator rejects the specification: REJECTED: "
                         + "; ".join(sorted(tr.rejected)))

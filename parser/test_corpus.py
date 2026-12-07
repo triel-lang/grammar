@@ -70,6 +70,19 @@ def case(case_id):
 
 TABLE = json.loads((CORPUS / "classes.json").read_text(encoding="utf-8"))
 CLASSES = TABLE["reasons"]
+# The reasons of the template f"hidden character U+{cp:04X}" of the translator
+# stand in classes.json once, under the text "hidden character U+XXXX" that
+# parser/corpus/rejects.py gives the template.
+HIDDEN_CHARACTER = re.compile(r"^hidden character U\+[0-9A-F]{4,6}$")
+
+
+def entry(reason):
+    """The reason of classes.json under which a reason of the translator stands:
+    "hidden character U+XXXX" for a reason that matches HIDDEN_CHARACTER, and
+    for any other reason the reason itself. Every lookup of a reason in
+    CLASSES goes through it."""
+    return "hidden character U+XXXX" if HIDDEN_CHARACTER.match(reason) else reason
+
 UNREACHABLE = json.loads((CORPUS / "unreachable.json").read_text(encoding="utf-8"))
 SOURCE = (PARSER / "triel_to_core.py").read_text(encoding="utf-8")
 GRAMMAR_RULES = re.findall(r"^([a-z_][a-z0-9_]*)\s*:", (PARSER / "triel.lark").read_text(encoding="utf-8"),
@@ -77,7 +90,7 @@ GRAMMAR_RULES = re.findall(r"^([a-z_][a-z0-9_]*)\s*:", (PARSER / "triel.lark").r
 
 # The arguments of reject that are not string literals, by kind, as counted in
 # the translator (parser/corpus/rejects.py); the test fails if they change.
-ARGUMENT_KINDS = {"rules": 9, "fstring": 4, "why": 1, "c.value": 1, "PROHIBITION_CONTINUATION": 1,
+ARGUMENT_KINDS = {"rules": 9, "fstring": 5, "why": 1, "c.value": 1, "PROHIBITION_CONTINUATION": 1,
                   "other": 0}
 
 FIELDS = {"id", "source", "outcome", "term", "header", "classes", "reasons", "single_defect", "pair",
@@ -164,11 +177,11 @@ def mismatches(c, out):
     if outcome == "rejected":
         if ("header" in c or TERMS_RECORDED) and head != c.get("header"):
             bad.append(f"header {head!r}, not {c.get('header')!r}")
-        unknown = [r for r in reasons if r not in CLASSES]
+        unknown = [r for r in reasons if entry(r) not in CLASSES]
         if unknown:
             bad.append(f"reasons not in classes.json: {unknown}")
-        elif sorted({CLASSES[r]["class"] for r in reasons}) != c.get("classes"):
-            bad.append(f"classes {sorted({CLASSES[r]['class'] for r in reasons})!r}, not {c.get('classes')!r}")
+        elif sorted({CLASSES[entry(r)]["class"] for r in reasons}) != c.get("classes"):
+            bad.append(f"classes {sorted({CLASSES[entry(r)]['class'] for r in reasons})!r}, not {c.get('classes')!r}")
         if reasons != c.get("reasons"):
             bad.append(f"reasons {reasons!r}, not {c.get('reasons')!r}")
         if c.get("single_defect") and len(reasons) != 1:
@@ -236,10 +249,14 @@ def format_errors(cases=None, text=None):
                     err(f"accepted without {k}")
             if "term" in c and not isinstance(c["term"], str):
                 err("term is not a string")
+        # A rejected case whose source as it is holds a hidden character has an
+        # empty header: the translator rejects the text before it is parsed.
+        raw_hidden = isinstance(c.get("source"), str) and triel_to_core.hidden_characters(c["source"])
         if "header" in c and not (isinstance(c["header"], list) and c["header"]
                                   and isinstance(c["header"][0], str) and c["header"][0].startswith("SPEC ")
                                   and all(isinstance(h, str) and h.startswith("METADATA ")
-                                          for h in c["header"][1:])):
+                                          for h in c["header"][1:])) \
+                and not (o == "rejected" and c["header"] == [] and raw_hidden):
             err("header is not SPEC and METADATA lines")
         if TERMS_RECORDED and o in ("accepted", "rejected") and "header" not in c:
             err(f"{o} without header")
@@ -252,9 +269,9 @@ def format_errors(cases=None, text=None):
             rs = c.get("reasons")
             if not (isinstance(rs, list) and rs and rs == sorted(set(rs))):
                 err("reasons is not a sorted list without repetitions")
-            elif any(r not in CLASSES for r in rs):
-                err(f"reasons not in classes.json: {[r for r in rs if r not in CLASSES]}")
-            elif c.get("classes") != sorted({CLASSES[r]["class"] for r in rs}):
+            elif any(entry(r) not in CLASSES for r in rs):
+                err(f"reasons not in classes.json: {[r for r in rs if entry(r) not in CLASSES]}")
+            elif c.get("classes") != sorted({CLASSES[entry(r)]["class"] for r in rs}):
                 err("classes is not the sorted list of the classes of reasons")
             if "single_defect" in c and c["single_defect"] is not True:
                 err("single_defect is not true")
@@ -333,11 +350,12 @@ def test_every_reason_has_a_pair():
     missing = []
     for reason, row in CLASSES.items():
         pairs = [c for c in CASES if c["outcome"] == "rejected" and c.get("single_defect")
-                 and c["reasons"] == [reason] and "pair" in c and BY_ID[c["pair"]]["outcome"] == "accepted"]
+                 and [entry(r) for r in c["reasons"]] == [reason] and "pair" in c
+                 and BY_ID[c["pair"]]["outcome"] == "accepted"]
         if pairs:
             continue
         if "not_single" in row:
-            if any(c["outcome"] == "rejected" and reason in c["reasons"] for c in CASES):
+            if any(c["outcome"] == "rejected" and reason in [entry(r) for r in c["reasons"]] for c in CASES):
                 continue
             missing.append((reason, "no case in which it is among several reasons"))
             continue
@@ -404,8 +422,8 @@ def spoilt(c, **fields):
 
 def another_reason(reason):
     """A reason of the same class as reason, other than it."""
-    cls = CLASSES[reason]["class"]
-    return sorted(r for r, row in CLASSES.items() if row["class"] == cls and r != reason)[0]
+    cls = CLASSES[entry(reason)]["class"]
+    return sorted(r for r, row in CLASSES.items() if row["class"] == cls and r != entry(reason))[0]
 
 
 # name -> (the case spoilt, the fields replaced, the errors of format_errors, after "<id>: ").

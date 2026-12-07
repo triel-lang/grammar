@@ -930,7 +930,7 @@ def test_judge_the_entry_is_an_integer_of_json():
 
 
 def test_judge_every_decision_is_exactly_allow():
-    for bad in ("ALLOW ", " ALLOW", "ALLOW\n", "\tALLOW", "ALLOW\r", "ALLOW ", "NOT ALLOW",
+    for bad in ("ALLOW ", " ALLOW", "ALLOW\n", "\tALLOW", "ALLOW\r", "ALLOW\u00a0", "NOT ALLOW",
                 "ALLOWED", "allow", "Allow", "BLOCK", "NO DECISION", "", None, True, 1, ["ALLOW"]):
         for decisions in ([(1, bad), (2, "ALLOW")], [(1, "ALLOW"), (2, bad)], [(1, bad), (2, bad)]):
             out = report(last_line(2, *decisions))
@@ -1381,3 +1381,31 @@ def test_turn_a_host_that_restarts_keeps_the_same_sequence():
         return json.loads(json.dumps(out))
 
     assert run(Seq(json_=True)) == run(Seq())
+
+
+# --- spec_factors and hidden characters (formal/core/CORE.md, section 10.6) ------
+#
+# The hidden characters are written as chr() of their code points.
+
+def test_spec_factors_reads_one_byte_order_mark_and_cr_lf():
+    plain = seq_factors()
+    assert th.spec_factors(chr(0xFEFF) + SEQ_SPEC) == plain
+    assert th.spec_factors(SEQ_SPEC.replace("\n", "\r\n")) == plain
+    assert th.spec_factors(chr(0xFEFF) + SEQ_SPEC.replace("\n", "\r\n")) == plain
+
+
+@pytest.mark.parametrize("source, cp", [
+    (SEQ_SPEC.replace("SUBJECTS {\n", "SUBJECTS {\r"), 0x000D),
+    (SEQ_SPEC.replace("SUBJECTS {\n", "SUBJECTS {\r\r\n"), 0x000D),
+    ("-- a note" + chr(0x202E) + "\n" + SEQ_SPEC, 0x202E),
+    ("{- a block" + chr(0x2066) + " -}\n" + SEQ_SPEC, 0x2066),
+    (chr(0xFEFF) * 2 + SEQ_SPEC, 0xFEFF),
+    (SEQ_SPEC + chr(0xFEFF), 0xFEFF),
+    (spec_text('agent MUST_NOT pay("x' + "\\u" + '200By") WHEN DEFAULT(f, false)', "f : Boolean METADATA"),
+     0x200B),
+], ids=["a CR alone", "a CR before CR LF", "U+202E in a -- comment", "U+2066 in a {- -} comment",
+        "a second byte order mark", "U+FEFF at the end", "U+200B by an escape in an action argument"])
+def test_spec_factors_rejects_a_hidden_character(source, cp):
+    with pytest.raises(th.HostError) as e:
+        th.spec_factors(source)
+    assert str(e.value) == f"the translator rejects the specification: REJECTED: hidden character U+{cp:04X}"

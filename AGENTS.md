@@ -12,7 +12,7 @@ This repository holds TRIEL: the grammar of the language, the semantics of its c
 - `parser/`: the reference parser, the translator to the core, the scenario driver, `triel check` and their tests (`parser/README.md`).
 - `examples/`: example specifications; `examples/core/` holds those inside the core, with scenarios, expected reports and the conformance suite.
 - `hosts/`: adapters that call `triel check` from the system that runs an agent; `hosts/claude-code/` holds the hooks for Claude Code (`hosts/claude-code/README.md`).
-- `artifact/`: Docker image and `run.sh`, which repeats the checks of the CI workflows `isabelle.yml`, `evaluator.yml` and `parse-examples.yml` in one command, except the jobs build-log, afp, afp-2026 and afp-2026-lint of `isabelle.yml` (the build with the PDF document, and the build and the lint of the copy for the AFP that `tools/make_afp_copy.sh` writes) and, of `evaluator.yml`, `parser/test_parser_cli.py`, `parser/test_corpus.py`, `parser/test_skill.py`, `parser/test_host.py`, `hosts/claude-code/test_gate.py`, `tools/test_ci61.sh`, `tools/check_workflows.py` and `tools/check_no_network.py` with `tools/test_check_no_network.py`.
+- `artifact/`: Docker image and `run.sh`, which repeats the checks of the CI workflows `isabelle.yml`, `evaluator.yml` and `parse-examples.yml` in one command, except the jobs build-log, afp, afp-2026 and afp-2026-lint of `isabelle.yml` (the build with the PDF document, and the build and the lint of the copy for the AFP that `tools/make_afp_copy.sh` writes) and, of `evaluator.yml`, `parser/test_parser_cli.py`, `parser/test_corpus.py`, `parser/test_skill.py`, `parser/test_host.py`, `hosts/claude-code/test_gate.py`, `tools/test_ci61.sh`, `tools/check_workflows.py` and `tools/check_no_network.py` with `tools/test_check_no_network.py`, and, of `parse-examples.yml`, the check of the version of Unicode and `tools/check_hidden_characters.py` with `tools/test_check_hidden_characters.py`.
 - `tools/`: helper scripts.
 - `.github/workflows/`: the CI workflows.
 - `.agents/skills/triel/`: the skill for agents that use TRIEL; `.claude/skills/triel` is a link to it.
@@ -49,11 +49,15 @@ The workflow also runs every scenario of `examples/core/scenarios/` with `python
 `parse-examples.yml` (Parse examples against grammar):
 
 ```bash
-pip install lark==1.3.1
+pip install lark==1.3.1 pytest
 python3 parser/triel_parser.py --check-ambiguity examples/*.triel examples/eudi/*.triel examples/semantics/*.triel examples/core/*.triel
 python3 parser/test_ambiguity.py
 python3 parser/test_documents.py
+python3 tools/check_hidden_characters.py
+python3 -m pytest -q tools/test_check_hidden_characters.py
 ```
+
+The workflow also fails unless the version of Unicode of its Python (unicodedata.unidata_version) is the version that `formal/core/CORE.md`, section "10.6 The translator and the trusted base", names for the rule of hidden characters, 15.0.0 for Python 3.12; it reads the version from CORE.md. `tools/check_hidden_characters.py` fails on a hidden character, by the rule of the translator, in the name, the text or the target of a link of any file of the repository; write such a character as an escape.
 
 `isabelle.yml` (Isabelle build of formal/core), job `build`: no `sorry`, `oops` or `axiomatization` in `formal/core/*.thy`, then the session and the check for oracles.
 

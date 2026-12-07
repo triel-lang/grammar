@@ -70,7 +70,7 @@ built in the test.
 | `source` | always | the whole text of a specification |
 | `outcome` | always | `accepted`, `rejected` or `parse_error` |
 | `term` | `accepted` | the core term, `sexp(translate(source).core)` |
-| `header` | `accepted`, `rejected` | the lines `SPEC …` and `METADATA …` (for reference) |
+| `header` | `accepted`, `rejected` | the lines `SPEC …` and `METADATA …` (for reference); empty (`[]`) for a rejected case whose `source`, as it is, holds a hidden character: the translator rejects such a text before it parses it, with no header (`formal/core/CORE.md` §10.6) |
 | `classes` | `rejected` | the sorted list of the classes of the reasons |
 | `reasons` | `rejected` | the sorted list of the reasons of the reference translator (for reference) |
 | `single_defect` | `rejected`, optional | `true`: the input has exactly one defect, and one reason |
@@ -102,7 +102,12 @@ are `time`; the restrictions of `ELSE`, of handlers, of continuations and of
 reason has the class of the section of the text it protects, given in
 `section`. A reason built by the code (from an f-string, from a keyword, from
 `referable`) is listed with each text it can take, and `from` says where it
-comes from. `not_single`, where present, says why the reason cannot be given
+comes from. The one exception is the reason of a hidden character,
+`hidden character U+XXXX` with the code point in four to six upper-case
+hexadecimal digits: it is listed once, as `hidden character U+XXXX`, and
+`parser/test_corpus.py` looks up every reason that matches
+`^hidden character U\+[0-9A-F]{4,6}$` under that entry and no other.
+`not_single`, where present, says why the reason cannot be given
 alone.
 
 ### unreachable.json

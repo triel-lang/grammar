@@ -48,6 +48,12 @@ This part is not decided; it is listed so that comments can come early. Today a 
 
 A specification can guard a prohibition with `NOT PRESENT(x) OR …` so that the action is blocked while `x` is missing. The guard is not needed for that when the rest of the condition is undefined without `x`, since an undefined condition already blocks, and it changes the verdict: an action taken without the value is recorded as a breach (`.agents/skills/triel/SKILL.md`, part 4). Whether the language or the translator should warn about this form is under study.
 
+## Under study: hidden characters in the data of a trace
+
+The translator rejects a hidden character in the text of a specification, as itself or as an escape in a string (`formal/core/CORE.md`, section 10.6, further rejections). Hidden characters in the data of a trace are not checked yet: a string argument of an action given by the host, or a string value of a factor, may hold U+202E or U+200B, and a value that looks like one that a specification names then does not match it. The decision belongs to version 2.6, together with the normalisation of strings (NFC), by which two strings that differ only in their normalisation would be equal, and with strings that need U+200C or U+200D (ZERO WIDTH NON-JOINER and ZERO WIDTH JOINER), as words of Persian and of the scripts of India do, which the translator now rejects even as a `\u` escape.
+
 ## Also planned
 
 A JSON Schema of the trace and of the report of `triel check`, with a version number of the format, is planned for version 2.6 at the latest.
+
+From version 2.6, the wheel `triel` and the image of the artifact are to be built with attestations of their provenance by GitHub (SLSA Build Level 2), which `gh attestation verify` checks.
