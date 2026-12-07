@@ -50,7 +50,7 @@ A specification can guard a prohibition with `NOT PRESENT(x) OR …` so that the
 
 ## Under study: hidden characters in data
 
-The translator rejects a hidden character in the text of a specification, as itself or as an escape in a string (`formal/core/CORE.md`, section 10.6, further rejections). Hidden characters in the data of a trace are not checked yet: a string argument of an action given by the host, or a string value of a factor, may hold U+202E or U+200B, and a value that looks like one that a specification names then does not match it. The decision belongs to version 2.6, together with the normalisation of strings (NFC), by which two strings that differ only in their normalisation would be equal, and with strings that need U+200C or U+200D (ZERO WIDTH NON-JOINER and ZERO WIDTH JOINER), as words of Persian and of the scripts of India do, which the translator now rejects even as a `\u` escape.
+The translator rejects a hidden character in the text of a specification, as itself or as an escape in a string of a condition, of an action argument or of `DATETIME` (`formal/core/CORE.md`, section 10.6, further rejections). Hidden characters in the data of a trace are not checked yet: a string argument of an action given by the host, or a string value of a factor, may hold U+202E or U+200B, and a value that looks like one that a specification names then does not match it. The decision belongs to version 2.6, together with the normalisation of strings (NFC), by which two strings that differ only in their normalisation would be equal, and with strings that need U+200C or U+200D (ZERO WIDTH NON-JOINER and ZERO WIDTH JOINER), as words of Persian and of the scripts of India do, which the translator now rejects even as a `\u` escape.
 
 ## Also planned
 

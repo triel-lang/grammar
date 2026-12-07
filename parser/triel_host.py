@@ -172,10 +172,13 @@ def spec_factors(source: str) -> dict:
     type of the core, "stale": "block" (MAX_AGE ... ON_STALE BLOCK), "use_last"
     (MAX_AGE ... ON_STALE USE_LAST) or "none", "max_age": seconds or None}.
     HostError if the translator rejects the specification. source is the text
-    of the file, as read_specification of triel_to_core.py gives it, and is
-    read as translate reads it: one byte order mark at the start is dropped, a
-    hidden character, also by an escape in a string, rejects it, and CR LF is
-    read as LF."""
+    of the file decoded as UTF-8, with its line ends as they are and its byte
+    order mark not dropped: not the text that read_specification of
+    triel_to_core.py gives, which has dropped one mark already, so that a
+    second mark would pass. It is read as translate reads a file: one byte
+    order mark at the start is dropped, a hidden character, also by an escape
+    in a string of a condition, of an action argument or of DATETIME, rejects
+    it, and CR LF is read as LF."""
     if source.startswith("\ufeff"):
         source = source[1:]
     tr = Translation()

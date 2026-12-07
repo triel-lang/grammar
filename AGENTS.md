@@ -49,7 +49,7 @@ The workflow also runs every scenario of `examples/core/scenarios/` with `python
 `parse-examples.yml` (Parse examples against grammar):
 
 ```bash
-pip install lark==1.3.1 pytest
+pip install lark==1.3.1 pytest==9.2.0
 python3 parser/triel_parser.py --check-ambiguity examples/*.triel examples/eudi/*.triel examples/semantics/*.triel examples/core/*.triel
 python3 parser/test_ambiguity.py
 python3 parser/test_documents.py
@@ -57,7 +57,7 @@ python3 tools/check_hidden_characters.py
 python3 -m pytest -q tools/test_check_hidden_characters.py
 ```
 
-The workflow also fails unless the version of Unicode of its Python (unicodedata.unidata_version) is the version that `formal/core/CORE.md`, section "10.6 The translator and the trusted base", names for the rule of hidden characters, 15.0.0 for Python 3.12; it reads the version from CORE.md. `tools/check_hidden_characters.py` fails on a hidden character, by the rule of the translator, in the name, the text or the target of a link of any file of the repository; write such a character as an escape.
+The workflow also fails unless the version of Unicode of its Python (unicodedata.unidata_version) is the version that `formal/core/CORE.md`, section "10.6 The translator and the trusted base", names for the rule of hidden characters, 15.0.0 for Python 3.12; it reads the version from the one sentence there that ties it to the Python of CI. `tools/check_hidden_characters.py` fails on a hidden character, by the rule of the translator, in the name, the text or the target of a link of any file of the repository; write such a character as an escape.
 
 `isabelle.yml` (Isabelle build of formal/core), job `build`: no `sorry`, `oops` or `axiomatization` in `formal/core/*.thy`, then the session and the check for oracles.
 

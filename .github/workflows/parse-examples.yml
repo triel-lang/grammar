@@ -18,10 +18,11 @@ jobs:
 
       # Pinned: this pipeline is the evidence that the grammar is
       # unambiguous, so it must not silently change under us when a new
-      # lark release alters Earley or the dynamic lexer. pytest runs the
-      # tests of the check of hidden characters.
+      # lark release alters Earley or the dynamic lexer. pytest, pinned to
+      # the version that the tests were run with, runs the tests of the
+      # check of hidden characters.
       - name: Install parser dependencies
-        run: pip install lark==1.3.1 pytest
+        run: pip install lark==1.3.1 pytest==9.2.0
 
       # Every example must parse under the reference grammar.
       - name: Parse every example under parser/triel.lark
@@ -51,7 +52,9 @@ jobs:
       # The rule of hidden characters of the translator (formal/core/CORE.md,
       # section 10.6, further rejections) rests on the general categories of
       # the version of Unicode of the Python that runs it. This Python must
-      # have the version that CORE.md names, read from CORE.md here.
+      # have the version that CORE.md names, read here from the one sentence
+      # of section 10.6 that ties it to the Python of CI; another section may
+      # name other versions.
       - name: The version of Unicode of Python is the one CORE.md names
         run: |
           python3 - <<'PY'
@@ -59,9 +62,14 @@ jobs:
           import sys
           import unicodedata
           text = open("formal/core/CORE.md", encoding="utf-8").read()
-          named = sorted(set(re.findall(r"\bUnicode (\d+\.\d+\.\d+)", text)))
+          section = re.search(r"^### 10\.6 .*?(?=^##|\Z)", text, re.S | re.M)
+          if section is None:
+              sys.exit("formal/core/CORE.md has no section 10.6")
+          named = re.findall(r"\bUnicode (\d+\.\d+\.\d+), the version of the Python [0-9.]+ of CI\b",
+                             section.group(0))
           if len(named) != 1:
-              sys.exit(f"formal/core/CORE.md must name one version of Unicode, not {named}")
+              sys.exit("formal/core/CORE.md, section 10.6, must have exactly one sentence that names "
+                       f"\"Unicode X.Y.Z, the version of the Python ... of CI\", not {len(named)}")
           if named[0] != unicodedata.unidata_version:
               sys.exit(f"Python {sys.version.split()[0]} has Unicode {unicodedata.unidata_version}, "
                        f"formal/core/CORE.md names {named[0]}")
