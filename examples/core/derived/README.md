@@ -2,7 +2,7 @@
 
 A derived factor is a name whose value at an entry is computed from the trace up to that entry: a sum or a count over a window, whether an event happened within k seconds, a period that starts with an event ([`formal/core/CORE.md`](../../../formal/core/CORE.md), section 12; [`PLANNED.md`](../../../PLANNED.md)). The evaluator computes them: its input may carry a table of derived factors, a list `(derived …)` after the factors, and the exported function `run_xe` gives every name of the table its value and removes whatever the trace sends under it. The language has no declaration of a derived factor yet; it is planned for version 2.6. So a case here is not a specification and a scenario but an input of the evaluator, written in its format ([`evaluator/Main.hs`](../../../evaluator/Main.hs)).
 
-- `NAME.in` is the input: the specification as the translator would write it, with a list `(derived …)`, and the trace, times in seconds since 1970-01-01T00:00:00Z. Its comments give the derivation of the report by hand, entry by entry.
+- `NAME.in` is the input: the specification in the form the translator writes, with a list `(derived …)` that no translator writes yet, and the trace, times in seconds since 1970-01-01T00:00:00Z. Its comments give the derivation of the report by hand, entry by entry.
 - `NAME.expected` is the report that the evaluator must print, exactly. A case whose name ends in `_last` is run with `--last`.
 - `NAME.err`, for an input that the evaluator must reject: it must exit with 1, print nothing on standard output, and its message on standard error must start with the first line of this file.
 

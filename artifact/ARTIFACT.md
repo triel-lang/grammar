@@ -438,7 +438,7 @@ The results rest on the following, which are not proved here:
   the Haskell code to the HOL definitions is the code generator's, not a theorem
   of this development.
 - **GHC 9.6.7** and its runtime, which build and run the evaluator.
-- **`evaluator/Main.hs`** (hand-written, 514 lines): reads the input
+- **`evaluator/Main.hs`** (hand-written, 515 lines): reads the input
   S-expression and prints the report; with `--last` it also selects, from the
   `MONITOR` lines, the decisions at the last entry. Every verdict is computed by
   the exported function `run_xe`, which is `run` when the input gives no derived

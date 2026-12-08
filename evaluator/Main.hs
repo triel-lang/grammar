@@ -11,7 +11,8 @@
 --
 -- Only reading the input and printing the report are written here; every
 -- verdict and every decision of a monitor comes from the exported code. The input is produced by
--- parser/triel_eval.py and parser/triel.py. Its grammar:
+-- parser/triel_eval.py and parser/triel.py, which write no list (derived ...); the
+-- cases of examples/core/derived are written in this format directly. Its grammar:
 --
 --   input  ::= (input (spec (factors F*) [(derived DF*)] (terms T*) (invariants I*))
 --                     (trace E*))

@@ -1,4 +1,4 @@
-Started at Tue Dec 8 09:43:06 GMT 2026 (polyml-5.9.2_x86_64_32-linux on 824f9da1efe1)
+Started at Tue Dec 8 17:00:09 GMT 2026 (polyml-5.9.2_x86_64_32-linux on f2b3acc82508)
 ISABELLE_TOOL_JAVA_OPTIONS="-Djava.awt.headless=true -Xms512m -Xmx4g -Xss16m"
 ISABELLE_BUILD_OPTIONS=""
 
@@ -20,8 +20,8 @@ TRIEL_Core: theory HOL-Library.Code_Target_Int
 TRIEL_Core: theory HOL-Library.Code_Target_Numeral
 TRIEL_Core: theory HOL-Library.Conditional_Parametricity
 TRIEL_Core: theory HOL-Library.Nat_Bijection
+TRIEL_Core: theory HOL-Library.Code_Target_Numeral 100% (0.248s cumulated time)
 TRIEL_Core: theory HOL-Library.Old_Datatype
-TRIEL_Core: theory HOL-Library.Code_Target_Numeral 100% (0.231s cumulated time)
 TRIEL_Core: theory TRIEL_Core.TRIEL_Core
 TRIEL_Core: theory HOL-Library.Countable
 TRIEL_Core: theory HOL-Library.FSet
@@ -32,76 +32,78 @@ TRIEL_Core: theory TRIEL_Core.TRIEL_Breach
 TRIEL_Core: theory TRIEL_Core.TRIEL_ND
 TRIEL_Core: theory TRIEL_Core.TRIEL_Terms
 TRIEL_Core: theory TRIEL_Core.TRIEL_Numbers
+TRIEL_Core: theory HOL-Library.Code_Abstract_Nat 100% (0.145s cumulated time)
 TRIEL_Core: theory TRIEL_Core.TRIEL_Completions
 TRIEL_Core: theory TRIEL_Core.TRIEL_Invariants
-TRIEL_Core: theory HOL-Library.Code_Abstract_Nat 100% (0.121s cumulated time)
-TRIEL_Core: theory HOL-Library.Code_Target_Nat 100% (0.449s cumulated time)
 TRIEL_Core: theory TRIEL_Core.TRIEL_Penalty
+TRIEL_Core: theory HOL-Library.Code_Target_Nat 100% (0.508s cumulated time)
 TRIEL_Core: theory TRIEL_Core.TRIEL_Indicators
 TRIEL_Core: theory TRIEL_Core.TRIEL_Derived
 TRIEL_Core: theory TRIEL_Core.TRIEL_Compositions
 TRIEL_Core: theory TRIEL_Core.TRIEL_Exec
-TRIEL_Core: theory HOL-Library.Conditional_Parametricity 100% (0.560s cumulated time)
-TRIEL_Core: theory HOL-Library.Code_Target_Int 100% (0.433s cumulated time)
-TRIEL_Core: theory HOL-Library.Old_Datatype 100% (0.714s cumulated time)
-TRIEL_Core: theory HOL-Library.Nat_Bijection 100% (0.654s cumulated time)
-TRIEL_Core: theory HOL-Library.Countable 100% (1.437s cumulated time)
-TRIEL_Core: theory HOL-Library.AList 100% (4.005s cumulated time)
-TRIEL_Core: theory TRIEL_Core.TRIEL_Core 100% (4.803s cumulated time)
-TRIEL_Core: theory TRIEL_Core.TRIEL_Ex 100% (0.154s cumulated time)
-TRIEL_Core: theory HOL-Library.FSet 100% (7.351s cumulated time)
-TRIEL_Core: theory TRIEL_Core.TRIEL_Trace 100% (4.691s cumulated time)
-TRIEL_Core: theory TRIEL_Core.TRIEL_Terms 100% (3.803s cumulated time)
-TRIEL_Core: theory HOL-Library.Finite_Map 100% (9.687s cumulated time)
-TRIEL_Core: theory TRIEL_Core.TRIEL_ND 100% (3.176s cumulated time)
-TRIEL_Core: theory TRIEL_Core.TRIEL_Numbers 100% (0.538s cumulated time)
+TRIEL_Core: theory HOL-Library.Conditional_Parametricity 100% (0.677s cumulated time)
+TRIEL_Core: theory HOL-Library.Code_Target_Int 100% (0.341s cumulated time)
+TRIEL_Core: theory HOL-Library.Old_Datatype 100% (1.038s cumulated time)
+TRIEL_Core: theory HOL-Library.Nat_Bijection 100% (0.924s cumulated time)
+TRIEL_Core: theory HOL-Library.Countable 100% (1.254s cumulated time)
+TRIEL_Core: theory HOL-Library.AList 100% (4.299s cumulated time)
+TRIEL_Core: theory TRIEL_Core.TRIEL_Core 100% (4.616s cumulated time)
+TRIEL_Core: theory TRIEL_Core.TRIEL_Ex 100% (0.191s cumulated time)
+TRIEL_Core: theory HOL-Library.FSet 100% (8.159s cumulated time)
+TRIEL_Core: theory TRIEL_Core.TRIEL_Trace 100% (5.296s cumulated time)
+TRIEL_Core: theory HOL-Library.Finite_Map 100% (13.368s cumulated time)
+TRIEL_Core: theory TRIEL_Core.TRIEL_Terms 100% (3.899s cumulated time)
+TRIEL_Core: theory TRIEL_Core.TRIEL_ND 100% (2.509s cumulated time)
 TRIEL_Core: theory TRIEL_Core.TRIEL_Derived_Exec
+TRIEL_Core: theory TRIEL_Core.TRIEL_Numbers 100% (0.497s cumulated time)
 TRIEL_Core: theory TRIEL_Core.TRIEL_Signals
-TRIEL_Core: theory TRIEL_Core.TRIEL_Breach 100% (15.016s cumulated time)
-TRIEL_Core: theory TRIEL_Core.TRIEL_Completions 100% (2.553s cumulated time)
-TRIEL_Core: theory TRIEL_Core.TRIEL_Invariants 100% (2.428s cumulated time)
-TRIEL_Core: theory TRIEL_Core.TRIEL_Indicators 100% (3.946s cumulated time)
-TRIEL_Core: theory TRIEL_Core.TRIEL_Penalty 100% (3.531s cumulated time)
-TRIEL_Core: theory TRIEL_Core.TRIEL_Derived 100% (4.505s cumulated time)
-TRIEL_Core: theory TRIEL_Core.TRIEL_Compositions 100% (5.051s cumulated time)
-TRIEL_Core: theory TRIEL_Core.TRIEL_Exec 100% (35.940s cumulated time)
-TRIEL_Core: theory TRIEL_Core.TRIEL_Derived_Exec 100% (8.992s cumulated time)
-TRIEL_Core: command "by" running for 21.611s (line 2967 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 20.378s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 23.617s (line 2967 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 22.384s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 25.620s (line 2967 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 24.387s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 27.622s (line 2967 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 26.389s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 29.624s (line 2967 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 28.391s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 31.626s (line 2967 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 30.393s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 32.394s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 34.396s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 36.397s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 38.399s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 40.401s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 42.402s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 44.404s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 46.406s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 48.409s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 50.411s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 52.412s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 54.413s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 56.415s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 58.416s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 60.418s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 62.418s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 64.420s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: command "by" running for 66.421s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
-TRIEL_Core: theory TRIEL_Core.TRIEL_Signals 100% (130.914s cumulated time)
+TRIEL_Core: theory TRIEL_Core.TRIEL_Breach 100% (17.313s cumulated time)
+TRIEL_Core: theory TRIEL_Core.TRIEL_Completions 100% (2.257s cumulated time)
+TRIEL_Core: theory TRIEL_Core.TRIEL_Invariants 100% (2.474s cumulated time)
+TRIEL_Core: theory TRIEL_Core.TRIEL_Penalty 100% (4.041s cumulated time)
+TRIEL_Core: theory TRIEL_Core.TRIEL_Indicators 100% (4.645s cumulated time)
+TRIEL_Core: theory TRIEL_Core.TRIEL_Derived 100% (4.816s cumulated time)
+TRIEL_Core: theory TRIEL_Core.TRIEL_Compositions 100% (5.472s cumulated time)
+TRIEL_Core: theory TRIEL_Core.TRIEL_Exec 100% (36.466s cumulated time)
+TRIEL_Core: theory TRIEL_Core.TRIEL_Derived_Exec 100% (12.861s cumulated time)
+TRIEL_Core: command "by" running for 20.240s (line 2967 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 22.246s (line 2967 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 20.932s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 24.248s (line 2967 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 22.934s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 26.250s (line 2967 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 24.936s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 28.252s (line 2967 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 26.938s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 30.253s (line 2967 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 28.939s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 32.256s (line 2967 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 30.942s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 34.258s (line 2967 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 32.944s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 34.947s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 36.952s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 38.954s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 40.958s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 42.959s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 44.960s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 46.963s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 48.965s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 50.966s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 52.967s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 54.968s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 56.970s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 58.971s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 60.972s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 62.974s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 64.975s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: command "by" running for 66.976s (line 3008 of theory "TRIEL_Core.TRIEL_Signals")
+TRIEL_Core: theory TRIEL_Core.TRIEL_Signals 100% (134.338s cumulated time)
 Preparing TRIEL_Core/document ...
-Finished TRIEL_Core/document (0:00:12 elapsed time)
+Finished TRIEL_Core/document (0:00:13 elapsed time)
 Document at "/work/formal/core/output/document.pdf"
-Timing TRIEL_Core (2 threads, 159.689s elapsed time, 287.570s cpu time, 35.047s GC time, factor 1.80)
-Finished TRIEL_Core (0:02:42 elapsed time, 0:04:51 cpu time, factor 1.80)
+Timing TRIEL_Core (2 threads, 168.537s elapsed time, 301.813s cpu time, 36.132s GC time, factor 1.79)
+Finished TRIEL_Core (0:02:51 elapsed time, 0:05:06 cpu time, factor 1.78)
 
-Finished at Tue Dec 8 09:46:07 GMT 2026
-0:03:00 elapsed time, 0:04:51 cpu time, factor 1.62
+Finished at Tue Dec 8 17:03:22 GMT 2026
+0:03:12 elapsed time, 0:05:06 cpu time, factor 1.59

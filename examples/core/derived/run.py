@@ -16,7 +16,8 @@ the first line of NAME.err.
 
 The evaluator is PATH, else the environment variable TRIEL_EVALUATOR, else
 evaluator/triel-eval (triel-eval.exe on Windows), as for parser/triel_eval.py; a
-relative PATH is read from the current directory. Every NAME.in needs its
+relative PATH with a directory part (./triel-eval) is read from the current
+directory, and a bare name is looked up on the PATH of the shell. Every NAME.in needs its
 NAME.expected, and every NAME.expected and NAME.err its NAME.in, and the cases
 are exactly those of the table of README.md (rows that begin with | `NAME` |). Prints PASS or FAIL for every case, the first line that differs for a
 FAIL, and "N/M passed" at the end. Exit code: 0 if every case passes, 1 if any
