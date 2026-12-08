@@ -7,8 +7,8 @@ module
          Continuation(..), Status(..), Amount(..), Ract(..), Cstatus(..),
          Line(..), Prim(..), Deadline(..), Inv(..), Sinv(..), Baction(..),
          Sterm(..), Pexp(..), Pen(..), Fdecl(..), Spec(..), Polarity(..),
-         Event(..), Dfactor, Evspec(..), Wspec(..), Dspec(..), nat_of_integer,
-         num_of, run, dec_atom, enforce, check_action, run_xe)
+         Event(..), Evspec(..), Wspec(..), Dspec(..), nat_of_integer, num_of,
+         run, dec_atom, enforce, check_action, run_xe)
   where {
 
 import Prelude ((==), (/=), (<), (<=), (>=), (>), (+), (-), (*), (/), (**),
@@ -2187,64 +2187,52 @@ max_age fs f = (case find (\ x -> fd_name x == f) fs of {
                  Just a -> fd_age a;
                });
 
-equal_polarity :: Polarity -> Polarity -> Bool;
-equal_polarity May MustNot = False;
-equal_polarity MustNot May = False;
-equal_polarity Must MustNot = False;
-equal_polarity MustNot Must = False;
-equal_polarity Must May = False;
-equal_polarity May Must = False;
-equal_polarity MustNot MustNot = True;
-equal_polarity May May = True;
-equal_polarity Must Must = True;
+xwithin :: Int -> Int -> Maybe Int -> Bool;
+xwithin k tau c = (case c of {
+                    Nothing -> False;
+                    Just t -> less_eq_int (minus_int tau t) k;
+                  });
 
-equal_event ::
-  forall a b c. (Eq a, Eq b, Eq c) => Event a b c -> Event a b c -> Bool;
-equal_event (Arrival x2) Tick = False;
-equal_event Tick (Arrival x2) = False;
-equal_event (Deontic x11 x12 x13) Tick = False;
-equal_event Tick (Deontic x11 x12 x13) = False;
-equal_event (Deontic x11 x12 x13) (Arrival x2) = False;
-equal_event (Arrival x2) (Deontic x11 x12 x13) = False;
-equal_event (Arrival x2) (Arrival y2) = x2 == y2;
-equal_event (Deontic x11 x12 x13) (Deontic y11 y12 y13) =
-  x11 == y11 && x12 == y12 && equal_polarity x13 y13;
-equal_event Tick Tick = True;
+xscan :: forall a b c. (a -> b -> a) -> (a -> b -> c) -> a -> [b] -> [c];
+xscan f g c [] = [];
+xscan f g c (e : es) = let {
+                         ca = f c e;
+                       } in g ca e : xscan f g ca es;
 
-fresh ::
+xarr ::
   forall a b c d.
-    (Eq a, Eq c,
-      Eq d) => Int -> a -> [(a -> Maybe b, (Int, Event a c d))] -> Nat -> Bool;
-fresh m x pi j =
-  any (\ i ->
-        equal_event (evt (nth pi i)) (Arrival x) &&
-          less_eq_int (minus_int (time pi j) (time pi i)) m)
-    (upt zero_nat (suc j));
-
-blockp ::
-  forall a b c d.
-    (Eq a, Eq c,
-      Eq d) => (a -> Maybe Int) ->
-                 [([a] -> Maybe b, (Int, Event [a] c d))] ->
-                   Nat -> [a] -> Maybe b;
-blockp m pi j p =
-  (case p of {
-    [] -> st pi j p;
-    f : _ -> (case m f of {
-               Nothing -> st pi j p;
-               Just ma -> (if fresh ma [f] pi j then st pi j p else Nothing);
-             });
+    (Eq a) => [(a, Int)] -> (a -> Maybe b, (Int, Event a c d)) -> [(a, Int)];
+xarr a e =
+  (case evt e of {
+    Deontic _ _ _ -> a;
+    Arrival x ->
+      (x, (case map_of a x of {
+            Nothing -> tstamp e;
+            Just t -> max t (tstamp e);
+          })) :
+        filter (\ (z, _) -> not (z == x)) a;
+    Tick -> a;
   });
 
 btrace ::
   forall a b c d.
-    (Eq a, Eq c,
-      Eq d) => (a -> Maybe Int) ->
-                 [([a] -> Maybe b, (Int, Event [a] c d))] ->
-                   [([a] -> Maybe b, (Int, Event [a] c d))];
+    (Eq a) => (a -> Maybe Int) ->
+                [([a] -> Maybe b, (Int, Event [a] c d))] ->
+                  [([a] -> Maybe b, (Int, Event [a] c d))];
 btrace m pi =
-  map (\ j -> (blockp m pi j, (time pi j, evt (nth pi j))))
-    (upt zero_nat (size_list pi));
+  map (\ (a, (sigma, (tau, e))) ->
+        ((\ p ->
+           (case p of {
+             [] -> sigma p;
+             f : _ ->
+               (case m f of {
+                 Nothing -> sigma p;
+                 Just ma ->
+                   (if xwithin ma tau (map_of a [f]) then sigma p else Nothing);
+               });
+           })),
+          (tau, e)))
+    (zip (xscan xarr (\ a _ -> a) [] pi) pi);
 
 evaluate_trace ::
   Spec -> [(Nd String Atom, (Int, Event [String] String Act))] -> [Line];
@@ -2309,181 +2297,9 @@ run sp obs = (case sp of {
                Spec fs _ _ -> evaluate sp (erase_obs (hidden fs) obs);
              });
 
-raw ::
-  forall a b c d. [(a -> Maybe b, (Int, Event a c d))] -> Nat -> a -> Maybe b;
-raw pi j = st pi j;
-
-equal_phase :: Phase -> Phase -> Bool;
-equal_phase Running Over = False;
-equal_phase Over Running = False;
-equal_phase NotYet Over = False;
-equal_phase Over NotYet = False;
-equal_phase NotYet Running = False;
-equal_phase Running NotYet = False;
-equal_phase Over Over = True;
-equal_phase Running Running = True;
-equal_phase NotYet NotYet = True;
-
-occurred_within ::
-  forall a b c d.
-    (Event a b c -> Bool) ->
-      Int -> [(a -> Maybe d, (Int, Event a b c))] -> Nat -> Bool;
-occurred_within e k pi j =
-  any (\ i ->
-        e (evt (nth pi i)) && less_eq_int (minus_int (time pi j) (time pi i)) k)
-    (upt zero_nat (suc j));
-
-map_prod :: forall a b c d. (a -> b) -> (c -> d) -> (a, c) -> (b, d);
-map_prod f g (a, b) = (f a, g b);
-
-divmod_nat :: Nat -> Nat -> (Nat, Nat);
-divmod_nat m n =
-  let {
-    k = integer_of_nat m;
-    l = integer_of_nat n;
-  } in map_prod nat_of_integer nat_of_integer
-         (if k == (0 :: Integer) then ((0 :: Integer), (0 :: Integer))
-           else (if l == (0 :: Integer) then ((0 :: Integer), k)
-                  else divMod (abs k) (abs l)));
-
-numeral :: forall a. (Numeral a) => Num -> a;
-numeral One = one;
-numeral (Bit0 n) = let {
-                     m = numeral n;
-                   } in plus m m;
-numeral (Bit1 n) = let {
-                     m = numeral n;
-                   } in plus (plus m m) one;
-
-of_nat :: forall a. (Semiring_1 a) => Nat -> a;
-of_nat n =
-  (if equal_nat n zero_nat then zero
-    else (case divmod_nat n (nat_of_integer (2 :: Integer)) of {
-           (m, q) -> let {
-                       ma = times (numeral (Bit0 One)) (of_nat m);
-                     } in (if equal_nat q zero_nat then ma else plus ma one);
-         }));
-
-seg_start ::
-  forall a b c d.
-    (Event a b c -> Bool) -> [(a -> Maybe d, (Int, Event a b c))] -> Nat -> Nat;
-seg_start r pi j =
-  (if equal_nat j zero_nat
-    then (if r (evt (nth pi zero_nat)) then one_nat else zero_nat)
-    else (if r (evt (nth pi (suc (minus_nat j one_nat))))
-           then suc (suc (minus_nat j one_nat))
-           else seg_start r pi (minus_nat j one_nat)));
-
-phase_since ::
-  forall a b c d.
-    (Event a b c -> Bool) ->
-      (Event a b c -> Bool) ->
-        Int -> [(a -> Maybe d, (Int, Event a b c))] -> Nat -> Phase;
-phase_since e r k pi j =
-  (case find (\ i -> less_eq_nat (seg_start r pi j) i && e (evt (nth pi i)))
-          (upt zero_nat (suc j))
-    of {
-    Nothing -> NotYet;
-    Just i ->
-      (if less_eq_int (minus_int (time pi j) (time pi i)) k then Running
-        else Over);
-  });
-
-first_ev ::
-  forall a b c d.
-    (Event a b c -> Bool) -> [(a -> Maybe d, (Int, Event a b c))] -> Maybe Nat;
-first_ev e pi = find (\ i -> e (evt (nth pi i))) (upt zero_nat (size_list pi));
-
-phase_at ::
-  forall a b c d.
-    (Event a b c -> Bool) ->
-      Int -> [(a -> Maybe d, (Int, Event a b c))] -> Nat -> Phase;
-phase_at e k pi j =
-  (case first_ev e (take (suc j) pi) of {
-    Nothing -> NotYet;
-    Just i ->
-      (if less_eq_int (minus_int (time pi j) (time pi i)) k then Running
-        else Over);
-  });
-
-wentries ::
-  forall a b c d.
-    (Int -> Int -> Bool) ->
-      (Event a b c -> Bool) ->
-        [(a -> Maybe d, (Int, Event a b c))] -> Nat -> [Nat];
-wentries r e pi j =
-  filter (\ i -> e (evt (nth pi i)) && r (time pi i) (time pi j))
-    (upt zero_nat (suc j));
-
 ssum :: [Maybe Rat] -> Maybe Rat;
 ssum [] = Just zero_rat;
 ssum (x : xs) = lift2 plus_rat x (ssum xs);
-
-wsum ::
-  forall a b c d.
-    (a -> Maybe Rat) ->
-      ([(b -> Maybe a, (Int, Event b c d))] -> Nat -> b -> Maybe a) ->
-        b -> (Int -> Int -> Bool) ->
-               (Event b c d -> Bool) ->
-                 [(b -> Maybe a, (Int, Event b c d))] -> Nat -> Maybe Rat;
-wsum num b x r e pi j =
-  ssum (map (\ i -> bind (b pi i x) num) (wentries r e pi j));
-
-wtot ::
-  forall a b c d.
-    (a -> Maybe Rat) ->
-      ([(b -> Maybe a, (Int, Event b c d))] -> Nat -> b -> Maybe a) ->
-        b -> (Int -> Int -> Bool) ->
-               (Event b c d -> Bool) ->
-                 [(b -> Maybe a, (Int, Event b c d))] -> Nat -> Maybe Rat;
-wtot num b x r e pi j =
-  (if e (evt (nth pi j)) then wsum num b x r e pi j
-    else lift2 plus_rat (wsum num b x r e pi j) (bind (b pi j x) num));
-
-wcnt ::
-  forall a b c d.
-    (Int -> Int -> Bool) ->
-      (Event a b c -> Bool) ->
-        [(a -> Maybe d, (Int, Event a b c))] -> Nat -> Nat;
-wcnt r e pi j = size_list (wentries r e pi j);
-
-dval ::
-  forall a b c d.
-    (a -> Maybe Rat) ->
-      (a -> Maybe Int) ->
-        (Rat -> a) ->
-          (Bool -> a) ->
-            ([(b -> Maybe a, (Int, Event b c d))] -> Nat -> b -> Maybe a) ->
-              Dfactor b c d ->
-                [(b -> Maybe a, (Int, Event b c d))] -> Nat -> Maybe a;
-dval num t nv bv b (DSum x r e) pi j = map_option nv (wsum num b x r e pi j);
-dval num t nv bv b (DTot x r e) pi j = map_option nv (wtot num b x r e pi j);
-dval num t nv bv b (DCnt r e) pi j = Just (nv (of_nat (wcnt r e pi j)));
-dval num t nv bv b (DRecent e k) pi j = Just (bv (occurred_within e k pi j));
-dval num t nv bv b (DRunning e k) pi j =
-  Just (bv (equal_phase (phase_at e k pi j) Running));
-dval num t nv bv b (DOver e k) pi j =
-  Just (bv (equal_phase (phase_at e k pi j) Over));
-dval num t nv bv b (DSince e r k) pi j =
-  Just (bv (equal_phase (phase_since e r k pi j) Running));
-dval num t nv bv b (DPast x k) pi j =
-  map_option (\ ta -> bv (less_int (plus_int ta k) (time pi j)))
-    (bind (b pi j x) t);
-
-dread ::
-  forall a b c d.
-    (a -> Maybe Rat) ->
-      (a -> Maybe Int) ->
-        (Rat -> a) ->
-          (Bool -> a) ->
-            (b -> Maybe (Dfactor b c d)) ->
-              ([(b -> Maybe a, (Int, Event b c d))] -> Nat -> b -> Maybe a) ->
-                [(b -> Maybe a, (Int, Event b c d))] -> Nat -> b -> Maybe a;
-dread num t nv bv delta b pi j =
-  (\ x -> (case delta x of {
-            Nothing -> b pi j x;
-            Just d -> dval num t nv bv b d pi j;
-          }));
 
 divide_rat :: Rat -> Rat -> Rat;
 divide_rat p q =
@@ -2526,14 +2342,8 @@ enforce s a c pi =
           else nth pi j))
     (upt zero_nat (size_list pi));
 
-dtrace ::
-  forall a b c d.
-    ([(a -> Maybe b, (Int, Event a c d))] -> Nat -> a -> Maybe b) ->
-      [(a -> Maybe b, (Int, Event a c d))] ->
-        [(a -> Maybe b, (Int, Event a c d))];
-dtrace f pi =
-  map (\ j -> (f pi j, (time pi j, evt (nth pi j))))
-    (upt zero_nat (size_list pi));
+map_prod :: forall a b c d. (a -> b) -> (c -> d) -> (a, c) -> (b, d);
+map_prod f g (a, b) = (f a, g b);
 
 sliding :: Int -> Int -> Int -> Bool;
 sliding w ti tj = less_eq_int (minus_int tj ti) w;
@@ -2542,9 +2352,158 @@ calendar :: Int -> Int -> Int -> Int -> Bool;
 calendar p phi ti tj =
   equal_int (divide_int (minus_int ti phi) p) (divide_int (minus_int tj phi) p);
 
+equal_polarity :: Polarity -> Polarity -> Bool;
+equal_polarity May MustNot = False;
+equal_polarity MustNot May = False;
+equal_polarity Must MustNot = False;
+equal_polarity MustNot Must = False;
+equal_polarity Must May = False;
+equal_polarity May Must = False;
+equal_polarity MustNot MustNot = True;
+equal_polarity May May = True;
+equal_polarity Must Must = True;
+
+equal_event ::
+  forall a b c. (Eq a, Eq b, Eq c) => Event a b c -> Event a b c -> Bool;
+equal_event (Arrival x2) Tick = False;
+equal_event Tick (Arrival x2) = False;
+equal_event (Deontic x11 x12 x13) Tick = False;
+equal_event Tick (Deontic x11 x12 x13) = False;
+equal_event (Deontic x11 x12 x13) (Arrival x2) = False;
+equal_event (Arrival x2) (Deontic x11 x12 x13) = False;
+equal_event (Arrival x2) (Arrival y2) = x2 == y2;
+equal_event (Deontic x11 x12 x13) (Deontic y11 y12 y13) =
+  x11 == y11 && x12 == y12 && equal_polarity x13 y13;
+equal_event Tick Tick = True;
+
 evp :: Evspec -> Event [String] String Act -> Bool;
 evp (EvAct s a) = does s a;
 evp (EvArrive x) = (\ e -> equal_event e (Arrival x));
+
+equal_phase :: Phase -> Phase -> Bool;
+equal_phase Running Over = False;
+equal_phase Over Running = False;
+equal_phase NotYet Over = False;
+equal_phase Over NotYet = False;
+equal_phase NotYet Running = False;
+equal_phase Running NotYet = False;
+equal_phase Over Over = True;
+equal_phase Running Running = True;
+equal_phase NotYet NotYet = True;
+
+divmod_nat :: Nat -> Nat -> (Nat, Nat);
+divmod_nat m n =
+  let {
+    k = integer_of_nat m;
+    l = integer_of_nat n;
+  } in map_prod nat_of_integer nat_of_integer
+         (if k == (0 :: Integer) then ((0 :: Integer), (0 :: Integer))
+           else (if l == (0 :: Integer) then ((0 :: Integer), k)
+                  else divMod (abs k) (abs l)));
+
+numeral :: forall a. (Numeral a) => Num -> a;
+numeral One = one;
+numeral (Bit0 n) = let {
+                     m = numeral n;
+                   } in plus m m;
+numeral (Bit1 n) = let {
+                     m = numeral n;
+                   } in plus (plus m m) one;
+
+of_nat :: forall a. (Semiring_1 a) => Nat -> a;
+of_nat n =
+  (if equal_nat n zero_nat then zero
+    else (case divmod_nat n (nat_of_integer (2 :: Integer)) of {
+           (m, q) -> let {
+                       ma = times (numeral (Bit0 One)) (of_nat m);
+                     } in (if equal_nat q zero_nat then ma else plus ma one);
+         }));
+
+xphase :: Int -> Int -> Maybe Int -> Phase;
+xphase k tau c =
+  (case c of {
+    Nothing -> NotYet;
+    Just t -> (if less_eq_int (minus_int tau t) k then Running else Over);
+  });
+
+xfirst ::
+  forall a b c d.
+    (Event a b c -> Bool) ->
+      Maybe Int -> (a -> Maybe d, (Int, Event a b c)) -> Maybe Int;
+xfirst ea c e = (case c of {
+                  Nothing -> (if ea (evt e) then Just (tstamp e) else Nothing);
+                  Just a -> Just a;
+                });
+
+xpush :: forall a b. (a -> Bool) -> (a -> b) -> [b] -> a -> [b];
+xpush p h c e = (if p e then h e : c else c);
+
+xsum :: (Int -> Int -> Bool) -> Int -> [(Int, Maybe Rat)] -> Maybe Rat;
+xsum r tau c =
+  ssum (map_filter
+         (\ x -> (if (case x of {
+                       (t, _) -> r t tau;
+                     })
+                   then Just (snd x) else Nothing))
+         c);
+
+xseg ::
+  forall a b c d.
+    (Event a b c -> Bool) ->
+      (Event a b c -> Bool) ->
+        Maybe Int -> (a -> Maybe d, (Int, Event a b c)) -> Maybe Int;
+xseg ea r c e = (if r (evt e) then Nothing else xfirst ea c e);
+
+xmax ::
+  forall a b c d.
+    (Event a b c -> Bool) ->
+      Maybe Int -> (a -> Maybe d, (Int, Event a b c)) -> Maybe Int;
+xmax ea c e = (if ea (evt e) then Just (case c of {
+ Nothing -> tstamp e;
+ Just t -> max t (tstamp e);
+                                       })
+                else c);
+
+dcol ::
+  Dfactor [String] String Act ->
+    [([String] -> Maybe Atom, (Int, Event [String] String Act))] ->
+      [Maybe Atom];
+dcol (DSum x r e) pi =
+  xscan (xpush (\ ea -> e (evt ea))
+          (\ ea -> (tstamp ea, bind (sta ea x) num_of)))
+    (\ c ea -> map_option ANum (xsum r (tstamp ea) c)) [] pi;
+dcol (DTot x r e) pi =
+  xscan (xpush (\ ea -> e (evt ea))
+          (\ ea -> (tstamp ea, bind (sta ea x) num_of)))
+    (\ c ea ->
+      map_option ANum
+        (if e (evt ea) then xsum r (tstamp ea) c
+          else lift2 plus_rat (xsum r (tstamp ea) c) (bind (sta ea x) num_of)))
+    [] pi;
+dcol (DCnt r e) pi =
+  xscan (xpush (\ ea -> e (evt ea)) tstamp)
+    (\ c ea ->
+      Just (ANum (of_nat (size_list (filter (\ t -> r t (tstamp ea)) c)))))
+    [] pi;
+dcol (DRecent e k) pi =
+  xscan (xmax e) (\ c ea -> Just (ABool (xwithin k (tstamp ea) c))) Nothing pi;
+dcol (DRunning e k) pi =
+  xscan (xfirst e)
+    (\ c ea -> Just (ABool (equal_phase (xphase k (tstamp ea) c) Running)))
+    Nothing pi;
+dcol (DOver e k) pi =
+  xscan (xfirst e)
+    (\ c ea -> Just (ABool (equal_phase (xphase k (tstamp ea) c) Over))) Nothing
+    pi;
+dcol (DSince e r k) pi =
+  xscan (xseg e r)
+    (\ c ea -> Just (ABool (equal_phase (xphase k (tstamp ea) c) Running)))
+    Nothing pi;
+dcol (DPast x k) pi =
+  map (\ e ->
+        map_option (\ t -> ABool (less_int (plus_int t k) (tstamp e)))
+          (bind (sta e x) time_of))
+    pi;
 
 wrel :: Wspec -> Int -> Int -> Bool;
 wrel (WSliding w) = sliding w;
@@ -2559,11 +2518,6 @@ dfac (XRunning e k) = DRunning (evp e) k;
 dfac (XOver e k) = DOver (evp e) k;
 dfac (XSince e r k) = DSince (evp e) (evp r) k;
 dfac (XPast x k) = DPast x k;
-
-dtab :: [(String, Dspec)] -> [String] -> Maybe (Dfactor [String] String Act);
-dtab ds [y] = map_option dfac (map_of ds y);
-dtab ds [] = Nothing;
-dtab ds (v : vb : vc) = Nothing;
 
 check_action :: Expr [String] Atom -> ([String] -> Maybe Atom) -> Bool;
 check_action c sigma = (case eval c sigma of {
@@ -2627,23 +2581,37 @@ run_r t sp obs = (case sp of {
                    Spec fs _ _ -> evaluate_r t sp (erase_obs (hidden fs) obs);
                  });
 
-run_d ::
-  ([String] -> Maybe (Dfactor [String] String Act)) ->
-    Spec -> [(Nd String Atom, (Int, Event [String] String Act))] -> [Line];
-run_d delta =
-  run_r (\ fs pi ->
-          dtrace (dread num_of time_of ANum ABool delta raw)
-            (btrace (max_age fs) pi));
+xrows ::
+  [(String, Dspec)] ->
+    [([String] -> Maybe Atom, (Int, Event [String] String Act))] ->
+      [[(String, Maybe Atom)]];
+xrows ds pi =
+  foldr (\ (y, s) rs ->
+          map (\ (v, a) -> (y, v) : a) (zip (dcol (dfac s) pi) rs))
+    ds (map (\ _ -> []) pi);
 
-run_e ::
-  [String] ->
-    ([String] -> Maybe (Dfactor [String] String Act)) ->
-      Spec -> [(Nd String Atom, (Int, Event [String] String Act))] -> [Line];
-run_e d delta sp obs = run_d delta sp (erase_obs d obs);
+xtrace ::
+  [(String, Dspec)] ->
+    [([String] -> Maybe Atom, (Int, Event [String] String Act))] ->
+      [([String] -> Maybe Atom, (Int, Event [String] String Act))];
+xtrace ds pi =
+  map (\ (r, (sigma, (tau, e))) ->
+        ((\ p -> (case p of {
+                   [] -> sigma p;
+                   [y] -> (case map_of r y of {
+                            Nothing -> sigma p;
+                            Just v -> v;
+                          });
+                   _ : _ : _ -> sigma p;
+                 })),
+          (tau, e)))
+    (zip (xrows ds pi) pi);
 
 run_xe ::
   [(String, Dspec)] ->
     Spec -> [(Nd String Atom, (Int, Event [String] String Act))] -> [Line];
-run_xe ds = run_e (map fst ds) (dtab ds);
+run_xe ds sp obs =
+  run_r (\ fs pi -> xtrace ds (btrace (max_age fs) pi)) sp
+    (erase_obs (map fst ds) obs);
 
 }
