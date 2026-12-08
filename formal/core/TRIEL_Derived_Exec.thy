@@ -2565,6 +2565,415 @@ theorem run_xe_allowed_spend_le:
   by simp
 
 
+section \<open>Code equations for long traces\<close>
+
+text \<open>The definitions above read the entries of a trace by their index, from the head of the
+  list, and a derived value at an entry is computed again, from the whole trace up to the
+  entry, every time a condition reads the state of that entry. The code of the exported
+  evaluator is that of two code equations instead, each proved equal to the definition for
+  every argument: \<open>btrace_xscan\<close> for the blocked trace and \<open>run_xe_xtrace\<close> for the evaluator
+  with derived factors. Both read the trace in one pass from left to right: \<open>xscan f g c \<pi>\<close>
+  carries a value along the entries of \<open>\<pi>\<close>, starting from \<open>c\<close>, updates it with \<open>f\<close> at every
+  entry and gives at every entry \<open>g\<close> of the updated value and the entry.\<close>
+
+fun xscan :: "('c \<Rightarrow> 'e \<Rightarrow> 'c) \<Rightarrow> ('c \<Rightarrow> 'e \<Rightarrow> 'r) \<Rightarrow> 'c \<Rightarrow> 'e list \<Rightarrow> 'r list" where
+  "xscan f g c [] = []"
+| "xscan f g c (e # es) = (let c' = f c e in g c' e # xscan f g c' es)"
+
+lemma xscan_length [simp]: "length (xscan f g c es) = length es"
+  by (induction es arbitrary: c) (simp_all add: Let_def)
+
+lemma xscan_nth:
+  "j < length es \<Longrightarrow> xscan f g c es ! j = g (fold (\<lambda>e c. f c e) (take (Suc j) es) c) (es ! j)"
+proof (induction es arbitrary: c j)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons e es)
+  then show ?case by (cases j) (simp_all add: Let_def)
+qed
+
+text \<open>The value carried to entry \<open>j\<close> is that of the prefix of the trace up to \<open>j\<close>; an
+  existential over the indices up to \<open>j\<close>, and a window of indices read at the entries, are the
+  same over the elements of the prefix.\<close>
+
+lemma ex_set_take:
+  assumes n: "n \<le> length xs"
+  shows "(\<exists>e \<in> set (take n xs). P e) \<longleftrightarrow> (\<exists>i < n. P (xs ! i))"
+proof
+  assume "\<exists>e \<in> set (take n xs). P e"
+  then obtain i where "i < length (take n xs)" and "P (take n xs ! i)"
+    by (auto simp: in_set_conv_nth)
+  then show "\<exists>i < n. P (xs ! i)" by auto
+next
+  assume "\<exists>i < n. P (xs ! i)"
+  then obtain i where i: "i < n" "P (xs ! i)" by blast
+  then have "take n xs ! i \<in> set (take n xs)" using n by (intro nth_mem) simp
+  with i show "\<exists>e \<in> set (take n xs). P e" by auto
+qed
+
+lemma wentries_take:
+  assumes j: "j < length \<pi>"
+  shows "map (\<lambda>i. h (\<pi> ! i)) (wentries R E \<pi> j)
+    = map h (filter (\<lambda>e. E (evt e) \<and> R (tstamp e) (time \<pi> j)) (take (Suc j) \<pi>))"
+proof -
+  let ?P = "\<lambda>e. E (evt e) \<and> R (tstamp e) (time \<pi> j)"
+  have t: "map (\<lambda>i. \<pi> ! i) [0..<Suc j] = take (Suc j) \<pi>"
+    using j by (intro nth_equalityI) (simp_all del: upt_Suc)
+  have "wentries R E \<pi> j = filter (?P \<circ> (\<lambda>i. \<pi> ! i)) [0..<Suc j]"
+    by (simp add: wentries_def comp_def time_def[symmetric])
+  then have "map (\<lambda>i. h (\<pi> ! i)) (wentries R E \<pi> j)
+      = map h (map (\<lambda>i. \<pi> ! i) (filter (?P \<circ> (\<lambda>i. \<pi> ! i)) [0..<Suc j]))"
+    by simp
+  also have "\<dots> = map h (filter ?P (take (Suc j) \<pi>))"
+    by (simp only: filter_map[symmetric] t)
+  finally show ?thesis .
+qed
+
+text \<open>The blocked trace. \<open>xarr\<close> keeps, for every name that has arrived, the greatest time
+  of its arrivals up to the current entry: a factor \<open>f\<close> with maximum age \<open>m\<close> is fresh at an
+  entry exactly if that time for \<open>[f]\<close> is at most \<open>m\<close> before the time of the entry
+  (\<open>fresh_xarr\<close>), and \<open>xwithin\<close> is that comparison.\<close>
+
+definition xwithin :: "int \<Rightarrow> int \<Rightarrow> int option \<Rightarrow> bool" where
+  "xwithin k \<tau> c = (case c of None \<Rightarrow> False | Some t \<Rightarrow> \<tau> - t \<le> k)"
+
+lemma xwithin_simps [simp]: "xwithin k \<tau> None = False" "xwithin k \<tau> (Some t) = (\<tau> - t \<le> k)"
+  by (simp_all add: xwithin_def)
+
+definition xarr :: "('n \<times> int) list \<Rightarrow> ('n, 'v, int, 's, 'a) entry \<Rightarrow> ('n \<times> int) list" where
+  "xarr A e = (case evt e of
+       Arrival x \<Rightarrow> (x, case map_of A x of None \<Rightarrow> tstamp e | Some t \<Rightarrow> max t (tstamp e))
+                     # filter (\<lambda>(z, _). z \<noteq> x) A
+     | _ \<Rightarrow> A)"
+
+lemma map_of_filter_other: "x \<noteq> y \<Longrightarrow> map_of (filter (\<lambda>(z, _). z \<noteq> y) A) x = map_of A x"
+  by (induction A) auto
+
+lemma xwithin_max: "\<tau> - (case c of None \<Rightarrow> t | Some u \<Rightarrow> max u t) \<le> k \<longleftrightarrow> xwithin k \<tau> c \<or> \<tau> - t \<le> k"
+  by (cases c) (auto simp: max_def)
+
+lemma xwithin_xarr:
+  "xwithin k \<tau> (map_of (xarr A e) x) \<longleftrightarrow> xwithin k \<tau> (map_of A x) \<or> (evt e = Arrival x \<and> \<tau> - tstamp e \<le> k)"
+proof (cases "evt e")
+  case (Arrival y)
+  show ?thesis
+  proof (cases "x = y")
+    case True
+    with Arrival show ?thesis by (simp add: xarr_def xwithin_max)
+  next
+    case False
+    with Arrival show ?thesis by (simp add: xarr_def map_of_filter_other)
+  qed
+qed (simp_all add: xarr_def)
+
+lemma fold_xarr:
+  "xwithin k \<tau> (map_of (fold (\<lambda>e A. xarr A e) es A) x)
+    \<longleftrightarrow> xwithin k \<tau> (map_of A x) \<or> (\<exists>e \<in> set es. evt e = Arrival x \<and> \<tau> - tstamp e \<le> k)"
+  by (induction es arbitrary: A) (auto simp: xwithin_xarr)
+
+lemma fresh_xarr:
+  assumes j: "j < length \<pi>"
+  shows "fresh m x \<pi> j \<longleftrightarrow> xwithin m (time \<pi> j) (map_of (fold (\<lambda>e A. xarr A e) (take (Suc j) \<pi>) []) x)"
+proof -
+  have "fresh m x \<pi> j \<longleftrightarrow> (\<exists>i < Suc j. evt (\<pi> ! i) = Arrival x \<and> time \<pi> j - tstamp (\<pi> ! i) \<le> m)"
+    by (simp add: fresh_def time_def less_Suc_eq_le)
+  also have "\<dots> \<longleftrightarrow> (\<exists>e \<in> set (take (Suc j) \<pi>). evt e = Arrival x \<and> time \<pi> j - tstamp e \<le> m)"
+    using j by (simp add: ex_set_take)
+  finally show ?thesis by (simp add: fold_xarr)
+qed
+
+text \<open>The blocked trace in one pass: the state of an entry is its recorded state, read
+  directly, and a stale factor is found by the latest arrivals up to the entry.\<close>
+
+lemma btrace_xscan [code]:
+  "btrace M \<pi> = map (\<lambda>(A, \<sigma>, \<tau>, e).
+       (\<lambda>p. case p of
+              [] \<Rightarrow> \<sigma> p
+            | f # q \<Rightarrow> (case M f of None \<Rightarrow> \<sigma> p | Some m \<Rightarrow> if xwithin m \<tau> (map_of A [f]) then \<sigma> p else None),
+        \<tau>, e))
+     (zip (xscan xarr (\<lambda>A e. A) [] \<pi>) \<pi>)"
+proof (rule nth_equalityI)
+  fix j assume "j < length (btrace M \<pi>)"
+  then have j: "j < length \<pi>" by simp
+  obtain \<sigma> \<tau> e where e: "\<pi> ! j = (\<sigma>, \<tau>, e)" by (cases "\<pi> ! j") auto
+  let ?A = "fold (\<lambda>e A. xarr A e) (take (Suc j) \<pi>) []"
+  have fr: "fresh m [f] \<pi> j \<longleftrightarrow> xwithin m \<tau> (map_of ?A [f])" for m f
+    using fresh_xarr[OF j] e by (simp add: time_def)
+  have "blockp M \<pi> j = (\<lambda>p. case p of
+              [] \<Rightarrow> \<sigma> p
+            | f # q \<Rightarrow> (case M f of None \<Rightarrow> \<sigma> p | Some m \<Rightarrow> if xwithin m \<tau> (map_of ?A [f]) then \<sigma> p else None))"
+    by (rule ext) (simp add: blockp_def st_def e fr split: list.split option.split)
+  then show "btrace M \<pi> ! j = map (\<lambda>(A, \<sigma>, \<tau>, e).
+       (\<lambda>p. case p of
+              [] \<Rightarrow> \<sigma> p
+            | f # q \<Rightarrow> (case M f of None \<Rightarrow> \<sigma> p | Some m \<Rightarrow> if xwithin m \<tau> (map_of A [f]) then \<sigma> p else None),
+        \<tau>, e))
+     (zip (xscan xarr (\<lambda>A e. A) [] \<pi>) \<pi>) ! j"
+    using j e by (simp add: btrace_def xscan_nth time_def)
+qed simp
+
+text \<open>The derived values. A sum and a count carry the contributing entries up to the current
+  one, the latest first (\<open>xpush\<close>): the time and the summand of each for a sum, the time for a
+  count; at the entry, those in the window of its time are summed (\<open>xsum\<close>, strictly) or
+  counted. The strict sum does not depend on the order of the summands (\<open>ssum_rev\<close>).\<close>
+
+definition xpush :: "('e \<Rightarrow> bool) \<Rightarrow> ('e \<Rightarrow> 'b) \<Rightarrow> 'b list \<Rightarrow> 'e \<Rightarrow> 'b list" where
+  "xpush P h c e = (if P e then h e # c else c)"
+
+lemma fold_xpush: "fold (\<lambda>e c. xpush P h c e) es c = rev (map h (filter P es)) @ c"
+  by (induction es arbitrary: c) (simp_all add: xpush_def)
+
+definition xsum :: "(int \<Rightarrow> int \<Rightarrow> bool) \<Rightarrow> int \<Rightarrow> (int \<times> rat option) list \<Rightarrow> rat option" where
+  "xsum R \<tau> c = ssum (map snd (filter (\<lambda>(t, _). R t \<tau>) c))"
+
+lemma ssum_rev: "ssum (rev xs) = ssum xs"
+proof (cases "None \<in> set xs")
+  case True
+  then have "ssum xs = None" "ssum (rev xs) = None" by (simp_all add: ssum_None_iff)
+  then show ?thesis by simp
+next
+  case False
+  then show ?thesis by (simp add: ssum_Some rev_map[symmetric])
+qed
+
+lemma xsum_wsum:
+  assumes j: "j < length \<pi>"
+  shows "xsum R (time \<pi> j)
+      (rev (map (\<lambda>e. (tstamp e, Option.bind (sta e x) num)) (filter (\<lambda>e. E (evt e)) (take (Suc j) \<pi>))))
+    = wsum num raw x R E \<pi> j"
+proof -
+  let ?h = "\<lambda>e. Option.bind (sta e x) num"
+  have "map snd (filter (\<lambda>(t, _). R t (time \<pi> j))
+          (rev (map (\<lambda>e. (tstamp e, ?h e)) (filter (\<lambda>e. E (evt e)) (take (Suc j) \<pi>)))))
+      = rev (map ?h (filter (\<lambda>e. E (evt e) \<and> R (tstamp e) (time \<pi> j)) (take (Suc j) \<pi>)))"
+    by (simp add: rev_filter[symmetric] filter_map filter_filter comp_def rev_map conj_commute)
+  moreover have "map (\<lambda>i. ?h (\<pi> ! i)) (wentries R E \<pi> j)
+      = map ?h (filter (\<lambda>e. E (evt e) \<and> R (tstamp e) (time \<pi> j)) (take (Suc j) \<pi>))"
+    by (rule wentries_take[OF j])
+  ultimately show ?thesis
+    by (simp add: xsum_def wsum_def raw_def st_def ssum_rev)
+qed
+
+lemma xcnt_wcnt:
+  assumes j: "j < length \<pi>"
+  shows "length (filter (\<lambda>t. R t (time \<pi> j)) (rev (map tstamp (filter (\<lambda>e. E (evt e)) (take (Suc j) \<pi>)))))
+    = wcnt R E \<pi> j"
+proof -
+  have "length (wentries R E \<pi> j) = length (filter (\<lambda>e. E (evt e) \<and> R (tstamp e) (time \<pi> j)) (take (Suc j) \<pi>))"
+    using arg_cong[where f = length, OF wentries_take[OF j, of "\<lambda>e. e"]] by simp
+  then show ?thesis
+    by (simp add: wcnt_def rev_filter[symmetric] filter_map filter_filter comp_def conj_commute)
+qed
+
+text \<open>An event at most \<open>k\<close> ago: \<open>xmax\<close> keeps the greatest time of the event up to the
+  current entry.\<close>
+
+definition xmax :: "('n, 's, 'a) evp \<Rightarrow> int option \<Rightarrow> ('n, 'v, int, 's, 'a) entry \<Rightarrow> int option" where
+  "xmax E c e = (if E (evt e) then Some (case c of None \<Rightarrow> tstamp e | Some t \<Rightarrow> max t (tstamp e)) else c)"
+
+lemma fold_xmax:
+  "xwithin k \<tau> (fold (\<lambda>e c. xmax E c e) es c)
+    \<longleftrightarrow> xwithin k \<tau> c \<or> (\<exists>e \<in> set es. E (evt e) \<and> \<tau> - tstamp e \<le> k)"
+  by (induction es arbitrary: c) (auto simp: xmax_def xwithin_max)
+
+lemma xmax_occurred_within:
+  assumes j: "j < length \<pi>"
+  shows "xwithin k (time \<pi> j) (fold (\<lambda>e c. xmax E c e) (take (Suc j) \<pi>) None) = occurred_within E k \<pi> j"
+proof -
+  have "occurred_within E k \<pi> j \<longleftrightarrow> (\<exists>i < Suc j. E (evt (\<pi> ! i)) \<and> time \<pi> j - tstamp (\<pi> ! i) \<le> k)"
+    by (simp add: occurred_within_def time_def less_Suc_eq_le)
+  also have "\<dots> \<longleftrightarrow> (\<exists>e \<in> set (take (Suc j) \<pi>). E (evt e) \<and> time \<pi> j - tstamp e \<le> k)"
+    using j by (simp add: ex_set_take)
+  finally show ?thesis by (simp add: fold_xmax)
+qed
+
+text \<open>The phases: \<open>xfirst\<close> keeps the time of the first event, \<open>xseg\<close> the time of the first
+  event after the last reset, and \<open>xphase\<close> gives the phase from it. The window from the first
+  event is the window after the last reset with no reset (\<open>since_no_reset\<close>).\<close>
+
+definition xfirst :: "('n, 's, 'a) evp \<Rightarrow> int option \<Rightarrow> ('n, 'v, int, 's, 'a) entry \<Rightarrow> int option" where
+  "xfirst E c e = (case c of None \<Rightarrow> if E (evt e) then Some (tstamp e) else None | Some t \<Rightarrow> Some t)"
+
+definition xseg :: "('n, 's, 'a) evp \<Rightarrow> ('n, 's, 'a) evp \<Rightarrow> int option \<Rightarrow> ('n, 'v, int, 's, 'a) entry \<Rightarrow> int option" where
+  "xseg E R c e = (if R (evt e) then None else xfirst E c e)"
+
+definition xphase :: "int \<Rightarrow> int \<Rightarrow> int option \<Rightarrow> phase" where
+  "xphase k \<tau> c = (case c of None \<Rightarrow> NotYet | Some t \<Rightarrow> if \<tau> - t \<le> k then Running else Over)"
+
+lemma find_snoc: "find P (xs @ [y]) = (case find P xs of None \<Rightarrow> if P y then Some y else None | Some x \<Rightarrow> Some x)"
+  by (induction xs) simp_all
+
+lemma fold_xseg:
+  "j < length \<pi> \<Longrightarrow> fold (\<lambda>e c. xseg E R c e) (take (Suc j) \<pi>) None
+    = map_option (time \<pi>) (find (\<lambda>i. seg_start R \<pi> j \<le> i \<and> E (evt (\<pi> ! i))) [0..<Suc j])"
+proof (induction j)
+  case 0
+  then have t: "take (Suc 0) \<pi> = [\<pi> ! 0]" by (simp add: take_Suc_conv_app_nth)
+  show ?case by (simp add: t xseg_def xfirst_def time_def)
+next
+  case (Suc j)
+  have j: "j < length \<pi>" using Suc.prems by simp
+  have t: "take (Suc (Suc j)) \<pi> = take (Suc j) \<pi> @ [\<pi> ! Suc j]"
+    using Suc.prems by (simp add: take_Suc_conv_app_nth)
+  have s: "seg_start R \<pi> j \<le> Suc j" by (rule seg_start_le)
+  show ?case
+  proof (cases "R (evt (\<pi> ! Suc j))")
+    case True
+    have "find (\<lambda>i. Suc (Suc j) \<le> i \<and> E (evt (\<pi> ! i))) [0..<Suc (Suc j)] = None"
+      by (simp add: find_None_iff del: upt_Suc)
+    with True show ?thesis by (simp add: t xseg_def del: upt_Suc)
+  next
+    case False
+    have u: "[0..<Suc (Suc j)] = [0..<Suc j] @ [Suc j]" by simp
+    from False have "seg_start R \<pi> (Suc j) = seg_start R \<pi> j" by simp
+    with False Suc.IH[OF j] s show ?thesis
+      by (simp add: t u xseg_def xfirst_def find_snoc time_def split: option.split del: upt_Suc)
+  qed
+qed
+
+lemma xseg_phase_since:
+  "j < length \<pi> \<Longrightarrow> xphase k (time \<pi> j) (fold (\<lambda>e c. xseg E R c e) (take (Suc j) \<pi>) None) = phase_since E R k \<pi> j"
+  by (simp add: fold_xseg phase_since_def xphase_def split: option.split del: upt_Suc)
+
+lemma xseg_never: "xseg E (\<lambda>e. False) = xfirst E"
+  by (intro ext) (simp add: xseg_def)
+
+lemma xfirst_phase_at:
+  assumes j: "j < length \<pi>"
+  shows "xphase k (time \<pi> j) (fold (\<lambda>e c. xfirst E c e) (take (Suc j) \<pi>) None) = phase_at E k \<pi> j"
+proof -
+  have "phase_at E k \<pi> j = phase_since E (\<lambda>e. False) k \<pi> j"
+    using since_no_reset[OF j, of "\<lambda>e. False" E k] by simp
+  with xseg_phase_since[OF j, of k E "\<lambda>e. False"] show ?thesis by (simp add: xseg_never)
+qed
+
+text \<open>The column of a derived factor: its values at all the entries of a trace, in one pass,
+  read in the recorded states of the trace (the reading \<open>raw\<close> of \<open>run_d\<close>).\<close>
+
+fun dcol :: "(path, name, act) dfactor \<Rightarrow> ctrace \<Rightarrow> atom option list" where
+  "dcol (DSum x R E) \<pi> =
+     xscan (xpush (\<lambda>e. E (evt e)) (\<lambda>e. (tstamp e, Option.bind (sta e x) num_of)))
+       (\<lambda>c e. map_option ANum (xsum R (tstamp e) c)) [] \<pi>"
+| "dcol (DTot x R E) \<pi> =
+     xscan (xpush (\<lambda>e. E (evt e)) (\<lambda>e. (tstamp e, Option.bind (sta e x) num_of)))
+       (\<lambda>c e. map_option ANum (if E (evt e) then xsum R (tstamp e) c
+                               else lift2 (+) (xsum R (tstamp e) c) (Option.bind (sta e x) num_of))) [] \<pi>"
+| "dcol (DCnt R E) \<pi> =
+     xscan (xpush (\<lambda>e. E (evt e)) tstamp)
+       (\<lambda>c e. Some (ANum (of_nat (length (filter (\<lambda>t. R t (tstamp e)) c))))) [] \<pi>"
+| "dcol (DRecent E k) \<pi> = xscan (xmax E) (\<lambda>c e. Some (ABool (xwithin k (tstamp e) c))) None \<pi>"
+| "dcol (DRunning E k) \<pi> = xscan (xfirst E) (\<lambda>c e. Some (ABool (xphase k (tstamp e) c = Running))) None \<pi>"
+| "dcol (DOver E k) \<pi> = xscan (xfirst E) (\<lambda>c e. Some (ABool (xphase k (tstamp e) c = Over))) None \<pi>"
+| "dcol (DSince E R k) \<pi> = xscan (xseg E R) (\<lambda>c e. Some (ABool (xphase k (tstamp e) c = Running))) None \<pi>"
+| "dcol (DPast x k) \<pi> = map (\<lambda>e. map_option (\<lambda>t. ABool (t + k < tstamp e)) (Option.bind (sta e x) time_of)) \<pi>"
+
+lemma dcol_length [simp]: "length (dcol d \<pi>) = length \<pi>"
+  by (cases d) simp_all
+
+lemma dcol_nth:
+  assumes j: "j < length \<pi>"
+  shows "dcol d \<pi> ! j = dval num_of time_of ANum ABool raw d \<pi> j"
+proof -
+  have tj: "tstamp (\<pi> ! j) = time \<pi> j" by (simp add: time_def)
+  have rj: "sta (\<pi> ! j) = raw \<pi> j" by (simp add: raw_def st_def)
+  show ?thesis
+  proof (cases d)
+    case (DSum x R E)
+    with j show ?thesis by (simp add: xscan_nth fold_xpush tj xsum_wsum)
+  next
+    case (DTot x R E)
+    with j show ?thesis by (simp add: xscan_nth fold_xpush tj rj xsum_wsum[symmetric] wtot_def)
+  next
+    case (DCnt R E)
+    with j show ?thesis by (simp add: xscan_nth fold_xpush tj xcnt_wcnt)
+  next
+    case (DRecent E k)
+    with j show ?thesis by (simp add: xscan_nth tj xmax_occurred_within)
+  next
+    case (DRunning E k)
+    with j show ?thesis by (simp add: xscan_nth tj xfirst_phase_at)
+  next
+    case (DOver E k)
+    with j show ?thesis by (simp add: xscan_nth tj xfirst_phase_at)
+  next
+    case (DSince E R k)
+    with j show ?thesis by (simp add: xscan_nth tj xseg_phase_since)
+  next
+    case (DPast x k)
+    with j show ?thesis by (simp add: tj rj)
+  qed
+qed
+
+text \<open>The values of the table at every entry, computed once: \<open>xrows ds \<pi> ! j\<close> pairs every
+  name of the table with its value at entry \<open>j\<close>, and \<open>xtrace\<close> gives a derived name that value
+  and every other name its value in the recorded state. On every trace, \<open>xtrace ds\<close> is the
+  derived trace of \<open>run_d\<close> at the table \<open>dtab ds\<close> (\<open>dtrace_xtrace\<close>).\<close>
+
+definition xrows :: "(name \<times> dspec) list \<Rightarrow> ctrace \<Rightarrow> (name \<times> atom option) list list" where
+  "xrows ds \<pi> =
+     foldr (\<lambda>(y, s) rs. map (\<lambda>(v, r). (y, v) # r) (zip (dcol (dfac s) \<pi>) rs)) ds (map (\<lambda>e. []) \<pi>)"
+
+lemma xrows_length [simp]: "length (xrows ds \<pi>) = length \<pi>"
+  by (induction ds) (auto simp: xrows_def)
+
+lemma xrows_Cons:
+  "xrows ((y, s) # ds) \<pi> = map (\<lambda>(v, r). (y, v) # r) (zip (dcol (dfac s) \<pi>) (xrows ds \<pi>))"
+  by (simp add: xrows_def)
+
+lemma xrows_nth:
+  "j < length \<pi> \<Longrightarrow> xrows ds \<pi> ! j = map (\<lambda>(y, s). (y, dcol (dfac s) \<pi> ! j)) ds"
+proof (induction ds)
+  case Nil
+  then show ?case by (simp add: xrows_def)
+next
+  case (Cons d ds)
+  then show ?case by (cases d) (simp add: xrows_Cons)
+qed
+
+definition xtrace :: "(name \<times> dspec) list \<Rightarrow> ctrace \<Rightarrow> ctrace" where
+  "xtrace ds \<pi> = map (\<lambda>(r, \<sigma>, \<tau>, e).
+       (\<lambda>p. case p of [y] \<Rightarrow> (case map_of r y of None \<Rightarrow> \<sigma> p | Some v \<Rightarrow> v) | _ \<Rightarrow> \<sigma> p, \<tau>, e))
+     (zip (xrows ds \<pi>) \<pi>)"
+
+lemma dtrace_xtrace: "dtrace (dread num_of time_of ANum ABool (dtab ds) raw) \<pi> = xtrace ds \<pi>"
+proof (rule nth_equalityI)
+  show "length (dtrace (dread num_of time_of ANum ABool (dtab ds) raw) \<pi>) = length (xtrace ds \<pi>)"
+    by (simp add: xtrace_def)
+next
+  fix j assume "j < length (dtrace (dread num_of time_of ANum ABool (dtab ds) raw) \<pi>)"
+  then have j: "j < length \<pi>" by simp
+  obtain \<sigma> \<tau> e where e: "\<pi> ! j = (\<sigma>, \<tau>, e)" by (cases "\<pi> ! j") auto
+  have m: "map_of (xrows ds \<pi> ! j) y
+      = map_option (\<lambda>s. dval num_of time_of ANum ABool raw (dfac s) \<pi> j) (map_of ds y)" for y
+    using j by (simp add: xrows_nth map_of_map dcol_nth)
+  have "dread num_of time_of ANum ABool (dtab ds) raw \<pi> j
+      = (\<lambda>p. case p of [y] \<Rightarrow> (case map_of (xrows ds \<pi> ! j) y of None \<Rightarrow> \<sigma> p | Some v \<Rightarrow> v) | _ \<Rightarrow> \<sigma> p)"
+  proof (rule ext)
+    fix p
+    show "dread num_of time_of ANum ABool (dtab ds) raw \<pi> j p
+        = (case p of [y] \<Rightarrow> (case map_of (xrows ds \<pi> ! j) y of None \<Rightarrow> \<sigma> p | Some v \<Rightarrow> v) | _ \<Rightarrow> \<sigma> p)"
+    proof (cases p)
+      case Nil
+      then show ?thesis by (simp add: dread_def raw_def st_def e)
+    next
+      case (Cons y q)
+      then show ?thesis by (cases q) (simp_all add: dread_def raw_def st_def e m split: option.split)
+    qed
+  qed
+  then show "dtrace (dread num_of time_of ANum ABool (dtab ds) raw) \<pi> ! j = xtrace ds \<pi> ! j"
+    using j e by (simp add: dtrace_nth xtrace_def time_def)
+qed
+
+text \<open>The evaluator with derived factors: \<open>run_xe\<close> with \<open>xtrace\<close> in the place of the derived
+  trace, on the blocked trace, whose code is \<open>btrace_xscan\<close>. A value of the table at an entry is
+  computed once, however often the conditions read it.\<close>
+
+lemma run_xe_xtrace [code]:
+  "run_xe ds sp obs = run_r (\<lambda>fs \<pi>. xtrace ds (btrace (max_age fs) \<pi>)) sp (erase_obs (map fst ds) obs)"
+  by (simp add: run_xe_def run_e_def run_d_def dtrace_xtrace)
+
+
 section \<open>Export\<close>
 
 text \<open>The only \<open>export_code\<close> of formal/core: the evaluator \<open>run_xe\<close> with the twelve
