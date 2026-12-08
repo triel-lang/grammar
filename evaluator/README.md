@@ -1,6 +1,6 @@
 # Evaluator of the TRIEL core
 
-`generated/TRIEL.hs` is exported by Isabelle from [`formal/core/TRIEL_Exec.thy`](../formal/core/TRIEL_Exec.thy) and must not be edited. CI checks that it is exactly what `isabelle build -e -D formal/core` produces. `Main.hs` reads the input and prints the report; every verdict and every decision of a monitor is computed by the exported function `run` (`formal/core/CORE.md`, section 10); the module also exports `check_action` and `enforce`, the fail-closed monitor of a prohibition as a decision on one action (`blocks`, executed by a code equation) and as a function on traces (sections 8 and 9, decision 37).
+`generated/TRIEL.hs` is exported by Isabelle from the theories of `formal/core`, by the `export_code` at the end of [`formal/core/TRIEL_Derived_Exec.thy`](../formal/core/TRIEL_Derived_Exec.thy), and must not be edited. CI checks that it is exactly what `isabelle build -e -D formal/core` produces. `Main.hs` reads the input and prints the report; every verdict and every decision of a monitor is computed by the exported function `run_xe`, the evaluator `run` of `formal/core/CORE.md`, section 10, with a table of derived factors (section 12). An input without a table of derived factors, which is every input that `parser/triel_eval.py` and `triel check` write, gets the report of `run` (`run_xe_conservative`: `run_xe [] = run`), so below `run` is named for it. The module also exports `run`, `check_action` and `enforce`, the fail-closed monitor of a prohibition as a decision on one action (`blocks`, executed by a code equation) and as a function on traces (sections 8 and 9, decision 37).
 
 Build with GHC (checked with 9.6.7; only `base` is needed):
 
@@ -16,7 +16,17 @@ python3 parser/triel_eval.py examples/core/scenarios/deadline_cure_ok.scn
 
 The input format is described at the top of `Main.hs`, the scenario and report formats in [`examples/core/README.md`](../examples/core/README.md).
 
-`triel-eval --last` prints the report followed by one more line, `LAST ENTRY J : ...`, with the decisions of the `MONITOR` lines at the last entry J of the trace ([`examples/core/README.md`](../examples/core/README.md#output)). `Main.hs` selects these decisions from the `MONITOR` lines that `run` computed; it does not compute or change them.
+`triel-eval --last` prints the report followed by one more line, `LAST ENTRY J : ...`, with the decisions of the `MONITOR` lines at the last entry J of the trace ([`examples/core/README.md`](../examples/core/README.md#output)). `Main.hs` selects these decisions from the `MONITOR` lines that `run_xe` computed; it does not compute or change them.
+
+## Derived factors
+
+The input may carry a table of derived factors, a list `(derived DF*)` after `(factors F*)`; its grammar is at the top of `Main.hs`. Each entry names a derived factor, `(path NAME)` with one name, and gives its kind: `sum` (the sum of a factor over the entries of a window), `tot` (the same sum with the amount of the action being checked), `cnt` (the number of entries of a window), `recent`, `running`, `over` and `since` (whether an event happened, or a period that starts with an event is running or over, within k seconds) or `past` (a time factor is more than k seconds past), with a window `(sliding W)` or `(calendar P F)` and an event `(act SUBJECT ACTION)` or `(arrive FACTOR)` (`formal/core/CORE.md`, section 12.1). A name given twice, a window W < 0, a period below 1 and a number of seconds k below 0 are rejected. `run_xe` removes whatever the trace sends under the names of the table, then gives each of these names the value computed from the trace, and the conditions read it as any other factor. A name of the table that is also declared as a factor is a name of the table: its declared type and `MAX_AGE` are not used. The summand of a sum is read in the data of the trace, where the names of the table are removed, so a sum over another derived name has a value only on an empty window, and a limit on it blocks. The theorems of finality, of stability under more data (for specifications whose conditions have no `PRESENT` and `DEFAULT`) and of noninterference of `run` are proved for `run_xe` as well (`run_xe_final`, `run_xe_data_mono`, `run_xe_noninterference`), with two more: what is sent under a derived name changes nothing (`run_xe_sent_ignored`), and an allowed action under a limit on the total of a sliding window leaves the amounts of every interval of that length within the limit (`run_xe_allowed_spend_le`; section 12.2 lists its assumptions).
+
+No specification can declare a derived factor yet: the grammar and the translator are those of version 2.5.1, and the declaration is planned for version 2.6 ([`PLANNED.md`](../PLANNED.md)). The cases in [`examples/core/derived`](../examples/core/derived/README.md) are written in the input format of the evaluator. The evaluator is slow on long traces with a sum, a total or a count: about 2.5 s for 1,000 entries and 19 s for 2,000 (`formal/core/CORE.md`, section 12.4).
+
+```bash
+python3 examples/core/derived/run.py
+```
 
 ## triel check
 

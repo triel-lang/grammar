@@ -12,8 +12,9 @@ behind the paper. It contains:
 - `formal/checks/`: the session `TRIEL_Core_Checks` (`No_Oracles.thy`), built on top of `TRIEL_Core`, which checks that no named theorem of the theories of `formal/core/ROOT` depends on an oracle, except the equations of the Quickcheck generators (`full_exhaustive`, `narrowing`) which Isabelle/HOL generates for a datatype and asserts with the oracle `Pure.skip_proof` instead of proving them; no other named theorem depends on them.
 - `evaluator/`: an evaluator of the core. Its Haskell code
   (`evaluator/generated/TRIEL.hs`) is exported by Isabelle from
-  `formal/core/TRIEL_Exec.thy`; `evaluator/Main.hs` only reads the input and
-  prints the report.
+  `formal/core/TRIEL_Derived_Exec.thy`: the evaluator `run_xe`, which is `run` of
+  `formal/core/TRIEL_Exec.thy` when its input gives no derived factor;
+  `evaluator/Main.hs` only reads the input and prints the report.
 - `parser/`: the reference parser of the TRIEL 2.5 grammar (which 2.5.1 does
   not change), the translator
   `parser/triel_to_core.py` from TRIEL specifications to terms of the core, and
@@ -21,7 +22,8 @@ behind the paper. It contains:
   the evaluator on a trace and prints the report as text or JSON.
 - `examples/`: 35 TRIEL specifications and 138 scenarios (implementation traces
   with expected reports written by hand, except four that are the evaluator's
-  output, checked against a derivation by hand).
+  output, checked against a derivation by hand), and 30 cases of the evaluator
+  with derived factors, written in its input format (`examples/core/derived`).
 - `artifact/`: the Docker image (`Dockerfile`), the script that runs the checks
   of three CI workflows, with the exceptions listed below (`run.sh`), and the
   Isabelle session `TRIEL_Paper`
@@ -279,7 +281,7 @@ docker run --rm -it --entrypoint bash triel-artifact
 | 09-ambiguity-tests | the ambiguity regression tests and the LALR(1) check of the grammar | parse-examples.yml |
 | 10-document-excerpts | every TRIEL excerpt of the documents, every grammar excerpt of `TECHNICAL_REPORT.md` and every usage example of the grammar file conforms to the grammar | parse-examples.yml |
 | 11-paper-theorems | the session `TRIEL_Paper` builds: each of the 107 names is a theorem of `TRIEL_Core` that depends on no oracle, and each of the 21 definitions and 5 functions exists | — |
-| 12-conformance | the conformance suite (`examples/core/conformance/run.py`) with the reference implementation, on the levels `verdicts` and `monitor` | evaluator.yml |
+| 12-conformance | the conformance suite (`examples/core/conformance/run.py`) with the reference implementation, on the levels `verdicts` and `monitor`, and the cases of derived factors (`examples/core/derived/run.py`) | evaluator.yml |
 | 13-conformance-manifest | `examples/core/conformance/manifest.json` names the committed evaluator and exactly the scenarios on disk, each with the specification it names and its expected report; the sha256 of every file it lists matches; every level has lines, each with a word; and every expected report has a line of every level | evaluator.yml |
 | 14-conformance-self-check | `run.py` passes a command that prints the expected reports, on both levels, fails a command that prints nothing, on both levels, and passes a command that prints the expected reports without the `MONITOR` lines on the level `verdicts` and fails it on the level `monitor` | evaluator.yml |
 | 15-no-oracles | the imports of `formal/checks/No_Oracles.thy` are the theories of `formal/core/ROOT`; the session `TRIEL_Core_Checks` builds on the heap of `TRIEL_Core`: no named theorem of these theories depends on an oracle, except the equations of the Quickcheck generators (`full_exhaustive`, `narrowing`) which Isabelle/HOL generates for a datatype and asserts with the oracle `Pure.skip_proof` instead of proving them, and no other named theorem depends on them; the theories in `no_oracles.txt` are those of `ROOT` | isabelle.yml |
@@ -432,14 +434,15 @@ The results rest on the following, which are not proved here:
 - **Isabelle2025-2**: the kernel of Isabelle/HOL and Poly/ML. This is the
   usual trusted base of an Isabelle development.
 - **Code export**: Isabelle's code generator, which turns the definitions of
-  `TRIEL_Exec.thy` into `evaluator/generated/TRIEL.hs`. The correspondence of
+  `TRIEL_Exec.thy` and `TRIEL_Derived_Exec.thy` into `evaluator/generated/TRIEL.hs`. The correspondence of
   the Haskell code to the HOL definitions is the code generator's, not a theorem
   of this development.
 - **GHC 9.6.7** and its runtime, which build and run the evaluator.
-- **`evaluator/Main.hs`** (hand-written, 446 lines): reads the input
+- **`evaluator/Main.hs`** (hand-written, 514 lines): reads the input
   S-expression and prints the report; with `--last` it also selects, from the
   `MONITOR` lines, the decisions at the last entry. Every verdict is computed by
-  the exported function `run`, but the reading, the selection and the printing
+  the exported function `run_xe`, which is `run` when the input gives no derived
+  factor (`run_xe_conservative`), but the reading, the selection and the printing
   are not proved.
 - **`parser/triel_to_core.py` is not proved.** It is the translator from TRIEL
   specifications to terms of the core, written in Python. Nothing proves that it

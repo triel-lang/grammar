@@ -1,0 +1,12 @@
+; Rejected: a window is (sliding N) or (calendar P F).
+(input
+  (spec
+    (factors
+      (factor "amount" (prim decimal) (none)))
+    (derived
+      (sum (path "paid") (path "amount") (tumbling 100) (act "agent" "pay")))
+    (terms
+      (must_not "agent" "pay" (lt (const (dec 1000 2)) (name (path "paid")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data))))

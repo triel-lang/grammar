@@ -207,7 +207,8 @@ paper_theorems() {
 # reference implementation, on both levels.
 conformance() {
   python3 examples/core/conformance/run.py --level verdicts || return 1
-  python3 examples/core/conformance/run.py --level monitor
+  python3 examples/core/conformance/run.py --level monitor || return 1
+  python3 examples/core/derived/run.py
 }
 
 # evaluator.yml: manifest.json names the committed evaluator, every scenario,

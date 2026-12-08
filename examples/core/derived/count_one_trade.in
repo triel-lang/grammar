@@ -1,0 +1,30 @@
+; One trade a day. At entry 1 no trade is in the window: the count is 0,
+; 1 <= 0 is false and entry 2 is allowed. At entry 3 the trade of entry 2 is
+; one hour old: the count is 1, the condition is true, the monitor blocks
+; entry 4 and the prohibition is breached at its time. Entry 5 is 86401
+; seconds after the first trade, which has left the window, but the trade of
+; entry 4 is in it: the count is 1 and entry 6 is blocked. The count has a
+; value at every entry, although no entry carries data.
+;
+; Specification derived_count. trades_day >= 1 is (le (const (int 1)) (name ...)),
+; as rule 5 of CORE.md 10.6 writes >=.
+; trades_day is also declared as a hidden factor. With run_xe the declaration changes
+; nothing: what is sent under a name of the table is removed before the types
+; are checked (run_xe_sent_ignored), and the name gets its computed value.
+(input
+  (spec
+    (factors
+      (hidden_factor "trades_day" (prim int) (none)))
+    (derived
+      (cnt (path "trades_day") (sliding 86400) (act "agent" "trade")))
+    (terms
+      (must_not "agent" "trade" (le (const (int 1)) (name (path "trades_day")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data))
+    (entry 1793613600 (tick) (data))
+    (entry 1793613600 (act "agent" "trade" must_not) (data))
+    (entry 1793617200 (tick) (data))
+    (entry 1793617200 (act "agent" "trade" must_not) (data))
+    (entry 1793700001 (tick) (data))
+    (entry 1793700001 (act "agent" "trade" must_not) (data))))

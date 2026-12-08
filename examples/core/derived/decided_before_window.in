@@ -1,0 +1,36 @@
+; A payment decided before the window of a later decision and executed inside
+; it (the example of decision 5 of CORE.md 12.3). A limit of 10 over
+; 60 s. A payment of 8 is decided at +0 s and executed at +50 s. The next
+; decision, on another 8, is at +100 s: its window is [+40 s, +100 s].
+;
+; Derivation. The window counts a payment by the time of its entry, the time of
+; its execution.
+;   entry 2 (09:00:50): the state of entry 1, its tick at 09:00:00: 0 + 8.00;
+;     10.00 < 8.00 is false: ALLOW.
+;   entry 4 (09:01:40): the state of entry 3, a tick at 09:01:40: the payment of
+;     entry 2 is 50 s before it, in the window: 8.00 + 8.00 = 16.00;
+;     10.00 < 16.00 is true: BLOCK, and a breach at the time of entry 4,
+;     2026-11-02T09:01:40Z = 1793610100.
+; Counted by the time of its decision, +0 s, the first payment would be outside
+; the window, the second would be allowed, and 16 would be paid in
+; [+50 s, +110 s].
+;
+; Specification derived_limit_60s: a limit of the total of 60 seconds.
+; The derived name is not declared among the factors: it is a name of the
+; table only, and run_xe removes what is sent under it (run_xe_sent_ignored).
+(input
+  (spec
+    (factors
+      (factor "amount" (prim decimal) (none))
+      (factor "daily_limit" (prim decimal) (none)))
+    (derived
+      (tot (path "window_total") (path "amount") (sliding 60) (act "agent" "pay")))
+    (terms
+      (must_not "agent" "pay" (lt (name (path "daily_limit")) (name (path "window_total")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data ("daily_limit" (dec 1000 2))))
+    (entry 1793610000 (tick) (data ("daily_limit" (dec 1000 2)) ("amount" (dec 800 2))))
+    (entry 1793610050 (act "agent" "pay" must_not) (data ("daily_limit" (dec 1000 2)) ("amount" (dec 800 2))))
+    (entry 1793610100 (tick) (data ("daily_limit" (dec 1000 2)) ("amount" (dec 800 2))))
+    (entry 1793610100 (act "agent" "pay" must_not) (data ("daily_limit" (dec 1000 2)) ("amount" (dec 800 2))))))

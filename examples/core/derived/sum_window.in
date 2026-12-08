@@ -1,0 +1,34 @@
+; The sum without the candidate (sum) over a sliding window of 100 seconds,
+; next to the total with the candidate (tot) of the other cases. paid is the
+; sum of the amounts of the payments in the window that ends at an entry; the
+; amount of the entry itself is not added. Times are 09:00:00 + seconds.
+;
+; Derivation. The monitor reads the state of the entry before the action.
+;   entry 2 (+10): the state of entry 1: no payment yet, paid = 0;
+;     10.00 < 0 is false: ALLOW.
+;   entry 4 (+20): the state of entry 3: the payment of entry 2 (10 s before),
+;     paid = 6.00; 10.00 < 6.00 is false: ALLOW. A total with the candidate
+;     would be 12.00 here and block.
+;   entry 6 (+30): the state of entry 5: entries 2 and 4, paid = 12.00;
+;     10.00 < 12.00 is true: BLOCK, and the prohibition is breached at +30.
+;   entry 8 (+200): the state of entry 7: the payments at +10, +20 and +30 are
+;     more than 100 s before +200, paid = 0: ALLOW. The breach stays.
+(input
+  (spec
+    (factors
+      (factor "amount" (prim decimal) (none)))
+    (derived
+      (sum (path "paid") (path "amount") (sliding 100) (act "agent" "pay")))
+    (terms
+      (must_not "agent" "pay" (lt (const (dec 1000 2)) (name (path "paid")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data))
+    (entry 1793610010 (tick) (data ("amount" (dec 600 2))))
+    (entry 1793610010 (act "agent" "pay" must_not) (data ("amount" (dec 600 2))))
+    (entry 1793610020 (tick) (data ("amount" (dec 600 2))))
+    (entry 1793610020 (act "agent" "pay" must_not) (data ("amount" (dec 600 2))))
+    (entry 1793610030 (tick) (data ("amount" (dec 600 2))))
+    (entry 1793610030 (act "agent" "pay" must_not) (data ("amount" (dec 600 2))))
+    (entry 1793610200 (tick) (data ("amount" (dec 600 2))))
+    (entry 1793610200 (act "agent" "pay" must_not) (data ("amount" (dec 600 2))))))

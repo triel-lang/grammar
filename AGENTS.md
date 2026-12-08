@@ -33,6 +33,7 @@ python3 parser/triel_to_core.py --classify examples > /tmp/classification.txt
 diff -u examples/core/classification.expected /tmp/classification.txt
 python3 examples/core/conformance/run.py --level verdicts
 python3 examples/core/conformance/run.py --level monitor
+python3 examples/core/derived/run.py
 python3 -m pytest -q parser/test_triel_to_core.py
 python3 -m pytest -q parser/test_parser_cli.py
 python3 -m pytest -q parser/test_corpus.py
@@ -68,7 +69,7 @@ isabelle build -e -v -d formal/core -D formal/checks
 
 ## What must not break
 
-- `evaluator/generated/TRIEL.hs` is exported by Isabelle from `formal/core/TRIEL_Exec.thy` and is never edited by hand. Change the theories and export it again; CI checks that the committed file is exactly what Isabelle exports.
+- `evaluator/generated/TRIEL.hs` is exported by Isabelle from the theories of `formal/core` (the `export_code` at the end of `formal/core/TRIEL_Derived_Exec.thy`) and is never edited by hand. Change the theories and export it again; CI checks that the committed file is exactly what Isabelle exports.
 - `parser/triel.lark` and `TRIEL-grammar-v2_5-core.ebnf` are kept in step by hand: change both.
 - The expected reports `examples/core/scenarios/*.expected` and the expected classification `examples/core/classification.expected` were written by hand from the text of the specifications, so that the evaluator is not checked against its own output. The exceptions, and which expected reports were committed before the evaluator was run on them, are listed in `examples/core/README.md`, in the paragraph that begins "The expected outputs": among them are the scenarios added after the independent reviews of `sensor_overheat` and of the merchant examples, the 26 scenarios `examples/core/scenarios/treasury_*.scn`, and the four scenarios `examples/core/scenarios/purpose_*.scn`, whose expected outputs are the reports printed by the evaluator, which agreed with the derivation by hand. Do not write an expected report from the output of the evaluator.
 - The three files of the Specification are listed in `LICENSE.md`, section 1. Version 2.5.1 is these files at tag v2.5.1: a change of the grammar or of the semantics of the formal core on `main` is not part of it and is not covered by its OWFa 1.0 statement (`README.md`, section "Status").

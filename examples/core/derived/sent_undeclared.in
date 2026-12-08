@@ -1,0 +1,38 @@
+; A limit of 0.05 a day and three payments of 0.02. The derived name day_total is
+; not declared as a factor. The host sends something under it at every entry:
+; 0.00 at the activation, 9.99 at entries 1 and 2, a string at entry 3, a record
+; at entry 4, 0.00 at entries 5 and 6. The evaluator removes the names of the
+; table from the data of every entry before anything else, so nothing of this is
+; read or type-checked.
+;
+; Derivation. After the removal the data are daily_limit and amount; both are
+; Decimal, TYPES OK. day_total at a tick is the sum of the amounts of the
+; payments of the last 86400 s plus the amount of the tick.
+;   entry 2 (10:00:00): the state of entry 1 gives 0 + 0.02 = 0.02; 0.05 < 0.02 is
+;     false: ALLOW. (Had 9.99 been read, 0.05 < 9.99 would block here.)
+;   entry 4 (11:00:00): the state of entry 3 gives 0.02 + 0.02 = 0.04: ALLOW.
+;   entry 6 (12:00:00): the state of entry 5 gives 0.04 + 0.02 = 0.06; 0.05 < 0.06
+;     is true: BLOCK, and the payment of entry 6 is a breach at its time,
+;     2026-11-02T12:00:00Z = 1793620800.
+;
+; Specification derived_limit_undeclared: the limit of derived_limit.
+; The derived name is not declared among the factors: it is a name of the
+; table only, and run_xe removes what is sent under it (run_xe_sent_ignored).
+(input
+  (spec
+    (factors
+      (factor "amount" (prim decimal) (none))
+      (factor "daily_limit" (prim decimal) (none)))
+    (derived
+      (tot (path "day_total") (path "amount") (sliding 86400) (act "agent" "pay")))
+    (terms
+      (must_not "agent" "pay" (lt (name (path "daily_limit")) (name (path "day_total")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data ("daily_limit" (dec 5 2)) ("day_total" (dec 0 2))))
+    (entry 1793613600 (tick) (data ("daily_limit" (dec 5 2)) ("amount" (dec 2 2)) ("day_total" (dec 999 2))))
+    (entry 1793613600 (act "agent" "pay" must_not) (data ("daily_limit" (dec 5 2)) ("amount" (dec 2 2)) ("day_total" (dec 999 2))))
+    (entry 1793617200 (tick) (data ("daily_limit" (dec 5 2)) ("amount" (dec 2 2)) ("day_total" (str "n/a"))))
+    (entry 1793617200 (act "agent" "pay" must_not) (data ("daily_limit" (dec 5 2)) ("amount" (dec 2 2)) ("day_total" (record ("sum" (dec 0 2))))))
+    (entry 1793620800 (tick) (data ("daily_limit" (dec 5 2)) ("amount" (dec 2 2)) ("day_total" (dec 0 2))))
+    (entry 1793620800 (act "agent" "pay" must_not) (data ("daily_limit" (dec 5 2)) ("amount" (dec 2 2)) ("day_total" (dec 0 2))))))

@@ -15,8 +15,8 @@
 #                     document files; no export_files, no document options
 #                     (the AFP sets them for all entries)
 #   *.thy             the theories of formal/core, unchanged; export_code in
-#                     TRIEL_Exec.thy stays, so the AFP build checks the export of
-#                     the evaluator, which writes no file
+#                     TRIEL_Derived_Exec.thy stays, so the AFP build checks the
+#                     export of the evaluator, which writes no file
 #   document/         the document files of formal/core/ROOT (root.bib and
 #                     root.tex); root.tex gives the address of the repository
 #

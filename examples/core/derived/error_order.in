@@ -1,0 +1,12 @@
+; Rejected: the list (derived ...) stands after (factors ...), not after (terms ...).
+(input
+  (spec
+    (factors
+      (factor "amount" (prim decimal) (none)))
+    (terms
+      (must_not "agent" "pay" (lt (const (dec 1000 2)) (name (path "paid")))))
+    (derived
+      (sum (path "paid") (path "amount") (sliding 100) (act "agent" "pay")))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data))))

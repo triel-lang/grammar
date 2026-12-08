@@ -1,0 +1,42 @@
+; The case transfers run with --last (a case whose name ends in _last is run
+; with --last): the report is followed by the decisions at the last entry, 7,
+; a transfer to account 1 that the monitor of TERM 1 allows.
+;
+; Two derived names in one table, events that are actions with arguments, and
+; values sent under a derived name. to_1 counts the transfers to account 1 in
+; the last hour, to_2 those to account 2; an action matches the event of a
+; table as does matches it, by subject, name and arguments, so a transfer to
+; account 2 is not counted in to_1. At most two transfers to account 1 and one
+; to account 2 an hour. The host sends a string and then 0 under to_1: they are
+; removed, not read and not type-checked (run_xe_sent_ignored), and to_1 has its
+; computed value. Times are 09:00:00 + seconds.
+;
+; Derivation. Each monitor reads the state of the entry before its action.
+;   entry 1, to 1 (+10): state of entry 0: to_1 = 0, 2 <= 0 false: ALLOW.
+;   entry 2, to 2 (+20): state of entry 1: to_2 = 0 (entry 1 is to 1): ALLOW.
+;   entry 3, to 1 (+30): state of entry 2: to_1 = 1 (entry 1): ALLOW.
+;   entry 4, to 1 (+40): state of entry 3: to_1 = 2 (entries 1, 3): BLOCK,
+;     breach at +40.
+;   entry 5, to 2 (+50): state of entry 4: to_2 = 1 (entry 2), 1 <= 1: BLOCK,
+;     breach at +50.
+;   entry 7, to 1 (+4000): state of entry 6 (+4000): the transfers at +10, +30
+;     and +40 are more than 3600 s before: to_1 = 0: ALLOW.
+(input
+  (spec
+    (factors)
+    (derived
+      (cnt (path "to_1") (sliding 3600) (act "agent" (action "transfer" (int 1))))
+      (cnt (path "to_2") (sliding 3600) (act "agent" (action "transfer" (int 2)))))
+    (terms
+      (must_not "agent" (action "transfer" (int 1)) (le (const (int 2)) (name (path "to_1"))))
+      (must_not "agent" (action "transfer" (int 2)) (le (const (int 1)) (name (path "to_2")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data))
+    (entry 1793610010 (act "agent" (action "transfer" (int 1)) must_not) (data ("to_1" (str "sent by the host"))))
+    (entry 1793610020 (act "agent" (action "transfer" (int 2)) must_not) (data))
+    (entry 1793610030 (act "agent" (action "transfer" (int 1)) must_not) (data ("to_1" (int 0))))
+    (entry 1793610040 (act "agent" (action "transfer" (int 1)) must_not) (data))
+    (entry 1793610050 (act "agent" (action "transfer" (int 2)) must_not) (data))
+    (entry 1793614000 (tick) (data))
+    (entry 1793614000 (act "agent" (action "transfer" (int 1)) must_not) (data))))

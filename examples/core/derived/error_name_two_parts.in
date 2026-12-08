@@ -1,0 +1,12 @@
+; Rejected: the name of a derived factor is one name, (path NAME).
+(input
+  (spec
+    (factors
+      (factor "amount" (prim decimal) (none)))
+    (derived
+      (sum (path "paid" "today") (path "amount") (sliding 100) (act "agent" "pay")))
+    (terms
+      (must_not "agent" "pay" (lt (const (dec 1000 2)) (name (path "paid")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data))))

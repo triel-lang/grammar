@@ -125,6 +125,10 @@ The `LAST` line is printed only when the evaluator is run with `--last` (`triel 
 
 `classification.expected` lists every example. A file is either ACCEPTED, or REJECTED with the sorted list of rejected constructs. Only the outermost unsupported construct is reported: the translator does not look inside a construct it rejects.
 
+## Derived factors
+
+[`derived/`](derived/README.md) holds cases of the evaluator with derived factors, planned for version 2.6 (`formal/core/CORE.md`, section 12): no specification can declare one yet, so each case is an input of the evaluator, written in its format with a list `(derived …)` (`evaluator/Main.hs`), and the report it must print.
+
 ## Conformance suite
 
 [`conformance/`](conformance/README.md) is the core conformance suite: a manifest of the scenarios, their specifications and their expected reports, with their sha256, and a runner that compares the reports of any implementation with them.

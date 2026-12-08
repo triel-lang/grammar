@@ -253,6 +253,18 @@ jobs:
           python3 examples/core/conformance/run.py --level verdicts
           python3 examples/core/conformance/run.py --level monitor
 
+      # The cases of derived factors (examples/core/derived): the inputs of the
+      # evaluator with a list (derived ...), each against its expected report,
+      # and the inputs that the evaluator must reject. run.py must fail an
+      # evaluator that prints nothing and exits with 0.
+      - name: Cases of derived factors with the evaluator
+        run: |
+          python3 examples/core/derived/run.py
+          if python3 examples/core/derived/run.py --evaluator true > /tmp/derived_self.txt; then
+            echo "examples/core/derived/run.py passed an evaluator that prints nothing"; exit 1
+          fi
+          tail -n 1 /tmp/derived_self.txt
+
       # manifest.json names the committed evaluator, every scenario, and the
       # sha256 of every file it lists; every level names lines, each with a
       # word (an entry without a word would match every line), and every

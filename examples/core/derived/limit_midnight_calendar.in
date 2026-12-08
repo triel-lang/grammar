@@ -1,0 +1,28 @@
+; The trace of limit_midnight_sliding with the calendar day of UTC. The
+; payment of entry 2 is in the day 20759 (1793663999 div 86400) and the tick
+; of entry 3 in the day 20760, so the window of entry 3 holds no payment: the
+; total is 0 + 0.02, the limit is not exceeded, and both payments are allowed.
+; Twice the limit is spent in two seconds: the calendar window bounds the
+; payments of a day of UTC, not those of every 24 hours.
+;
+; Specification derived_limit_calendar: the same limit over the calendar day.
+; day_total is also declared as a hidden factor. With run_xe the declaration changes
+; nothing: what is sent under a name of the table is removed before the types
+; are checked (run_xe_sent_ignored), and the name gets its computed value.
+(input
+  (spec
+    (factors
+      (factor "amount" (prim decimal) (none))
+      (factor "daily_limit" (prim decimal) (none))
+      (hidden_factor "day_total" (prim decimal) (none)))
+    (derived
+      (tot (path "day_total") (path "amount") (calendar 86400 0) (act "agent" "pay")))
+    (terms
+      (must_not "agent" "pay" (lt (name (path "daily_limit")) (name (path "day_total")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data ("daily_limit" (dec 2 2))))
+    (entry 1793663999 (tick) (data ("daily_limit" (dec 2 2)) ("amount" (dec 2 2))))
+    (entry 1793663999 (act "agent" "pay" must_not) (data ("daily_limit" (dec 2 2)) ("amount" (dec 2 2))))
+    (entry 1793664001 (tick) (data ("daily_limit" (dec 2 2)) ("amount" (dec 2 2))))
+    (entry 1793664001 (act "agent" "pay" must_not) (data ("daily_limit" (dec 2 2)) ("amount" (dec 2 2))))))

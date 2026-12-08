@@ -1,0 +1,13 @@
+; Rejected: a sliding window of -1 seconds would hold no entry, and a limit on it
+; would never block.
+(input
+  (spec
+    (factors
+      (factor "amount" (prim decimal) (none)))
+    (derived
+      (tot (path "paid") (path "amount") (sliding -1) (act "agent" "pay")))
+    (terms
+      (must_not "agent" "pay" (lt (const (dec 1000 2)) (name (path "paid")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data))))

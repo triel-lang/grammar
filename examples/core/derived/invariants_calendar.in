@@ -1,0 +1,53 @@
+; Derived names read by invariants, a calendar window with an offset, two
+; kinds in one table and a number of seconds other than 60. The periods of
+; (calendar 100 50) start at 50 modulo 100: +40 is in one period, +60 and +90
+; in the next. Times are 09:00:00 + seconds.
+;   period_fees  the total of the fees of the charges of the period, with the
+;                fee of the entry when the entry is not a charge (tot);
+;   charges      the number of charges of the last 1000 s (cnt);
+;   answering    the first complaint has arrived, at most 25 s ago (running).
+;
+; Derivation. Each monitor reads the state of the entry before its action.
+;   entry 2, charge (+40): state of entry 1 (+40): no charge in its period,
+;     0 + 6 = 6; 10 < 6 is false: ALLOW.
+;   entry 4, charge (+60): state of entry 3 (+60), a new period: the charge of
+;     +40 is not in it, 0 + 6 = 6: ALLOW. Without the offset +40 and +60 would
+;     share a period, 6 + 6 = 12, and the charge would be blocked.
+;   entry 6, charge (+90): state of entry 5 (+90): the charge of +60, 6 + 6 = 12;
+;     10 < 12: BLOCK, breach at +90.
+;   entry 8, reply (+120): state of entry 7, the complaint at +100, 0 s before:
+;     running, answering = false is false: ALLOW.
+;   entry 10, reply (+130): state of entry 9 (+130): 30 s after the complaint,
+;     more than 25: over, answering = false is true: BLOCK, breach at +130.
+;   count_defined: a count has a value at every entry and is never negative, so
+;     the condition is true at every entry; ALWAYS on a finite trace is never T
+;     (always_never_true), so the verdict is U.
+;   fees_within: period_fees at entry 5 is 12, more than 10: F (at entry 0 it
+;     has no value, since entry 0 has no fee, but one false entry decides it).
+(input
+  (spec
+    (factors
+      (factor "fee" (prim int) (none))
+      (factor "complaint" (prim bool) (none)))
+    (derived
+      (tot (path "period_fees") (path "fee") (calendar 100 50) (act "shop" "charge"))
+      (cnt (path "charges") (sliding 1000) (act "shop" "charge"))
+      (running (path "answering") (arrive "complaint") 25))
+    (terms
+      (must_not "shop" "charge" (lt (const (int 10)) (name (path "period_fees"))))
+      (must_not "shop" "reply" (eq (name (path "answering")) (const (bool false)))))
+    (invariants
+      (invariant "count_defined" (always (le (const (int 0)) (name (path "charges")))))
+      (invariant "fees_within" (always (le (name (path "period_fees")) (const (int 10)))))))
+  (trace
+    (entry 1793610000 (tick) (data))
+    (entry 1793610040 (tick) (data ("fee" (int 6))))
+    (entry 1793610040 (act "shop" "charge" must_not) (data ("fee" (int 6))))
+    (entry 1793610060 (tick) (data ("fee" (int 6))))
+    (entry 1793610060 (act "shop" "charge" must_not) (data ("fee" (int 6))))
+    (entry 1793610090 (tick) (data ("fee" (int 6))))
+    (entry 1793610090 (act "shop" "charge" must_not) (data ("fee" (int 6))))
+    (entry 1793610100 (arrive "complaint") (data ("fee" (int 6)) ("complaint" (bool true))))
+    (entry 1793610120 (act "shop" "reply" must_not) (data ("fee" (int 6))))
+    (entry 1793610130 (tick) (data ("fee" (int 6))))
+    (entry 1793610130 (act "shop" "reply" must_not) (data ("fee" (int 6))))))

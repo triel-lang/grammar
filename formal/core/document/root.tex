@@ -348,7 +348,8 @@ its time (for a limit read from a factor, it suffices that the amount is not und
 \texttt{MAX\_AGE}), and that the recorded amounts are not negative. Then an accepted
 report whose monitor line has no decision to block implies that the amounts of the actions
 of every interval of the length of the window are numbers and add up to at most the limit.
-This evaluator is not exported yet.
+This evaluator, \texttt{run\_xe} with a table of derived factors, is the one exported
+to Haskell; with an empty table it is \texttt{run} (\texttt{run\_xe\_conservative}).
 
 \paragraph{Not formalised.}
 Arithmetic in a specification occurs only in the amount of a \texttt{PENALTY}; elsewhere the translator

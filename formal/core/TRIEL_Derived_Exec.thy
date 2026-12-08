@@ -16,7 +16,7 @@
                     length of the window.
                 (4) run_e: the evaluator removes what is sent under the derived names; all
                     of the above for run_e.
-                (5) The table of first order and the evaluator run_xe; it is not exported yet.
+                (5) The table of first order, the evaluator run_xe, and the export to Haskell.
     Decisions:  A derived name is not declared as a factor and is not a hidden factor: the
                 evaluator itself removes what a host sends under the names of the table.
                 A window counts an action by the time of its entry in the trace, the time of
@@ -2167,7 +2167,7 @@ section \<open>The evaluator that removes the derived names\<close>
 text \<open>\<open>D\<close> is a list of names of factors. The evaluator removes them from the data of every
   observation before it does anything else, as the evaluator of the core removes the hidden
   factors (\<open>erase_obs\<close>, TRIEL_Exec), and then computes as \<open>run_d \<Delta>\<close>. Nothing is assumed
-  about \<open>D\<close> and \<open>\<Delta>\<close> here; the evaluator to be exported \<open>run_xe\<close> below takes for \<open>D\<close> the names
+  about \<open>D\<close> and \<open>\<Delta>\<close> here; the exported evaluator \<open>run_xe\<close> below takes for \<open>D\<close> the names
   of its table.\<close>
 
 definition run_e :: "name list \<Rightarrow> dtable \<Rightarrow> spec \<Rightarrow> observation list \<Rightarrow> line list" where
@@ -2448,9 +2448,9 @@ next
 qed
 
 
-section \<open>The table of first order and the evaluator to be exported\<close>
+section \<open>The table of first order and the exported evaluator\<close>
 
-text \<open>The table of a specification as a host can give it to an evaluator to be exported. A window is
+text \<open>The table of a specification as a host can give it to the exported evaluator. A window is
   sliding or calendar; an event that fills or anchors a window is an action of a subject
   (matched as \<open>does\<close> matches it: subject, action name and arguments) or the arrival of a
   factor. A derived factor is a factor: its name is the name of a factor, and the derived
@@ -2492,7 +2492,7 @@ fun dtab :: "(name \<times> dspec) list \<Rightarrow> dtable" where
   "dtab ds [y] = map_option dfac (map_of ds y)"
 | "dtab ds p = None"
 
-text \<open>The evaluator to be exported: \<open>run_e\<close> at the table that the list denotes, with the names of
+text \<open>The exported evaluator: \<open>run_e\<close> at the table that the list denotes, with the names of
   the table removed from the data of every observation.\<close>
 
 definition run_xe :: "(name \<times> dspec) list \<Rightarrow> spec \<Rightarrow> observation list \<Rightarrow> line list" where
@@ -2523,7 +2523,7 @@ theorem run_xe_data_mono:
          \<or> (\<exists>e. LTypes (Some e) \<in> set (run_xe ds sp obs'))"
   using assms unfolding run_xe_def by (rule run_e_data_mono)
 
-text \<open>With the empty table the evaluator to be exported is the evaluator \<open>run\<close>: a specification
+text \<open>With the empty table the exported evaluator is the evaluator \<open>run\<close>: a specification
   without derived factors gets the report it gets today.\<close>
 
 theorem run_xe_conservative: "run_xe [] = run"
@@ -2563,5 +2563,31 @@ theorem run_xe_allowed_spend_le:
   using run_e_allowed_spend_le[where \<Delta> = "dtab ds" and D = "map fst ds" and y = "[y]", OF _ i bi
       ok[unfolded run_xe_def] mon[unfolded run_xe_def] ht nn l0] y
   by simp
+
+
+section \<open>Export\<close>
+
+text \<open>The only \<open>export_code\<close> of formal/core: the evaluator \<open>run_xe\<close> with the twelve
+  constructors of its table, and everything that TRIEL_Exec exports, under the module name
+  \<open>TRIEL\<close>. \<open>Main.hs\<close> of the evaluator calls \<open>run_xe\<close>; with no derived factors the
+  table is empty and \<open>run_xe [] = run\<close> (\<open>run_xe_conservative\<close>).\<close>
+
+export_code run_xe WSliding WCalendar EvAct EvArrive XSum XTot XCnt XRecent XRunning XOver XSince XPast
+  run Spec Fdecl Act ArgName ArgVal Pen PVal PAdd PSub PMul PNeg num_of
+  PAmount PUndefined PNegative RNotify RPenalty
+  SMust SMustNot SMay SThen SOr SAnd SUnless SOnBreach SIf SSkip SRef SMustElse DAt DAfter DFactor
+  Notify Penalty Terminate CureBy EscalateTo
+  ETrue EFalse EEq ELt ELe ENot EAnd EOr EImp EPresent VConst VName VDefault
+  Always Eventually Next SInv SEventuallyWithin TPrim TOptional TRecord PBool PInt PDec PStr PTime
+  ABool ANum AStr ATime dec_atom quotient_of Atom Nom fmap_of_list Deontic Arrival Tick
+  Must May MustNot
+  LTimeOrder LActivation LBlock LTypes LMust LMustNot LMay LMustElse LOnBreach LComposite LInvariant LMonitor
+  CAt COpen CUnknown Done Interrupted Violated
+  check_action enforce
+  EFulfilled EPending EElse
+  SFulfilled SPending SBreached NoContinuation Terminated Cure Escalated
+  Fulfilled Breached Pending
+  integer_of_nat nat_of_integer int_of_integer integer_of_int
+  in Haskell module_name TRIEL
 
 end

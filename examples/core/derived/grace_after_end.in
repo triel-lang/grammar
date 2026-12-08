@@ -1,0 +1,40 @@
+; Ninety days from the end of the basis. The identity is used while the basis
+; is valid (entry 2): NOT basis_valid is false, so the condition is false and
+; the use is allowed. The notice of the end arrives on 2026-03-01 (entry 3).
+; The identity is used 45 days later (entry 5) and exactly 90 days later
+; (entry 7, 7776000 seconds after the notice): in_grace is true, the bound
+; included, the condition is false and both uses are allowed. One second
+; later (entry 9) in_grace is false and the basis is not valid: the condition
+; is true, the monitor blocks the use and the prohibition is breached at its
+; time. The condition has no PRESENT and no DEFAULT.
+;
+; Specification derived_grace. NOT basis_valid is (not (eq basis_valid true)),
+; as rule 2 of CORE.md 10.6 writes NOT.
+; in_grace is also declared as a hidden factor. With run_xe the declaration changes
+; nothing: what is sent under a name of the table is removed before the types
+; are checked (run_xe_sent_ignored), and the name gets its computed value.
+(input
+  (spec
+    (factors
+      (factor "basis_valid" (prim bool) (none))
+      (factor "basis_end_notice" (prim bool) (none))
+      (factor "basis_restored_notice" (prim bool) (none))
+      (hidden_factor "in_grace" (prim bool) (none)))
+    (derived
+      (since (path "in_grace") (arrive "basis_end_notice") (arrive "basis_restored_notice") 7776000))
+    (terms
+      (must_not "program" "use_identity"
+        (and (not (eq (name (path "basis_valid")) (const (bool true))))
+             (not (eq (name (path "in_grace")) (const (bool true)))))))
+    (invariants))
+  (trace
+    (entry 1768003200 (tick) (data ("basis_valid" (bool true))))
+    (entry 1769947200 (tick) (data ("basis_valid" (bool true))))
+    (entry 1769947200 (act "program" "use_identity" must_not) (data ("basis_valid" (bool true))))
+    (entry 1772323200 (arrive "basis_end_notice") (data ("basis_valid" (bool false)) ("basis_end_notice" (bool true))))
+    (entry 1776211200 (tick) (data ("basis_valid" (bool false)) ("basis_end_notice" (bool true))))
+    (entry 1776211200 (act "program" "use_identity" must_not) (data ("basis_valid" (bool false)) ("basis_end_notice" (bool true))))
+    (entry 1780099200 (tick) (data ("basis_valid" (bool false)) ("basis_end_notice" (bool true))))
+    (entry 1780099200 (act "program" "use_identity" must_not) (data ("basis_valid" (bool false)) ("basis_end_notice" (bool true))))
+    (entry 1780099201 (tick) (data ("basis_valid" (bool false)) ("basis_end_notice" (bool true))))
+    (entry 1780099201 (act "program" "use_identity" must_not) (data ("basis_valid" (bool false)) ("basis_end_notice" (bool true))))))

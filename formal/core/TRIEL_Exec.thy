@@ -1,5 +1,6 @@
 (*  Title:      TRIEL_Exec.thy
-    Purpose:    An executable evaluator for the formal core and its export to Haskell.
+    Purpose:    An executable evaluator for the formal core; it is exported to Haskell at the end
+                of TRIEL_Derived_Exec.thy, with the evaluator of derived factors.
                 Every function the evaluator uses is either defined in the other theories
                 of formal/core, or proved equal to such a function by a code equation in
                 this theory. Membership of a trace in the denotation of a composite term
@@ -4247,25 +4248,5 @@ proof -
     with l' show ?thesis by simp
   qed
 qed
-
-
-subsection \<open>Export\<close>
-
-export_code run Spec Fdecl Act ArgName ArgVal Pen PVal PAdd PSub PMul PNeg num_of
-  PAmount PUndefined PNegative RNotify RPenalty
-  SMust SMustNot SMay SThen SOr SAnd SUnless SOnBreach SIf SSkip SRef SMustElse DAt DAfter DFactor
-  Notify Penalty Terminate CureBy EscalateTo
-  ETrue EFalse EEq ELt ELe ENot EAnd EOr EImp EPresent VConst VName VDefault
-  Always Eventually Next SInv SEventuallyWithin TPrim TOptional TRecord PBool PInt PDec PStr PTime
-  ABool ANum AStr ATime dec_atom quotient_of Atom Nom fmap_of_list Deontic Arrival Tick
-  Must May MustNot
-  LTimeOrder LActivation LBlock LTypes LMust LMustNot LMay LMustElse LOnBreach LComposite LInvariant LMonitor
-  CAt COpen CUnknown Done Interrupted Violated
-  check_action enforce
-  EFulfilled EPending EElse
-  SFulfilled SPending SBreached NoContinuation Terminated Cure Escalated
-  Fulfilled Breached Pending
-  integer_of_nat nat_of_integer int_of_integer integer_of_int
-  in Haskell module_name TRIEL
 
 end

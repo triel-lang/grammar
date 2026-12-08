@@ -1,0 +1,34 @@
+; The basis ends (entry 1), is restored one second later (entry 2) and ends
+; again a year later (entry 3); the identity is used one day after the second
+; end (entry 5). The notice of the restoration is a reset: the 90 days are
+; counted from the first end after it, the notice of entry 3, which is one
+; day old at entry 4. in_grace is true, the condition is false and the use is
+; allowed. Counted from the first end of the whole trace the 90 days would be
+; long over.
+;
+; Specification derived_grace. NOT basis_valid is (not (eq basis_valid true)),
+; as rule 2 of CORE.md 10.6 writes NOT.
+; in_grace is also declared as a hidden factor. With run_xe the declaration changes
+; nothing: what is sent under a name of the table is removed before the types
+; are checked (run_xe_sent_ignored), and the name gets its computed value.
+(input
+  (spec
+    (factors
+      (factor "basis_valid" (prim bool) (none))
+      (factor "basis_end_notice" (prim bool) (none))
+      (factor "basis_restored_notice" (prim bool) (none))
+      (hidden_factor "in_grace" (prim bool) (none)))
+    (derived
+      (since (path "in_grace") (arrive "basis_end_notice") (arrive "basis_restored_notice") 7776000))
+    (terms
+      (must_not "program" "use_identity"
+        (and (not (eq (name (path "basis_valid")) (const (bool true))))
+             (not (eq (name (path "in_grace")) (const (bool true)))))))
+    (invariants))
+  (trace
+    (entry 1768003200 (tick) (data ("basis_valid" (bool true))))
+    (entry 1768003201 (arrive "basis_end_notice") (data ("basis_valid" (bool false)) ("basis_end_notice" (bool true))))
+    (entry 1768003202 (arrive "basis_restored_notice") (data ("basis_valid" (bool true)) ("basis_restored_notice" (bool true))))
+    (entry 1799539200 (arrive "basis_end_notice") (data ("basis_valid" (bool false)) ("basis_end_notice" (bool true))))
+    (entry 1799625600 (tick) (data ("basis_valid" (bool false)) ("basis_end_notice" (bool true))))
+    (entry 1799625600 (act "program" "use_identity" must_not) (data ("basis_valid" (bool false)) ("basis_end_notice" (bool true))))))

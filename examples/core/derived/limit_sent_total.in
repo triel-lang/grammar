@@ -1,0 +1,29 @@
+; As limit_day_total, but the host also sends a value of its own under the
+; derived name day_total: 0.00 at every entry, and a string at entry 3. The
+; derived name is declared as a hidden factor in the input of the evaluator,
+; so what is sent under it is removed before anything else: it is neither
+; read nor type-checked, and the report is that of limit_day_total.
+;
+; Specification derived_limit: a limit on the total of a day with the candidate.
+; day_total is also declared as a hidden factor. With run_xe the declaration changes
+; nothing: what is sent under a name of the table is removed before the types
+; are checked (run_xe_sent_ignored), and the name gets its computed value.
+(input
+  (spec
+    (factors
+      (factor "amount" (prim decimal) (none))
+      (factor "daily_limit" (prim decimal) (none))
+      (hidden_factor "day_total" (prim decimal) (none)))
+    (derived
+      (tot (path "day_total") (path "amount") (sliding 86400) (act "agent" "pay")))
+    (terms
+      (must_not "agent" "pay" (lt (name (path "daily_limit")) (name (path "day_total")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data ("daily_limit" (dec 2 2)) ("day_total" (dec 0 2))))
+    (entry 1793613600 (tick) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2)) ("day_total" (dec 0 2))))
+    (entry 1793613600 (act "agent" "pay" must_not) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2)) ("day_total" (dec 0 2))))
+    (entry 1793617200 (tick) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2)) ("day_total" (str "n/a"))))
+    (entry 1793617200 (act "agent" "pay" must_not) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2)) ("day_total" (dec 0 2))))
+    (entry 1793620800 (tick) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2)) ("day_total" (dec 0 2))))
+    (entry 1793620800 (act "agent" "pay" must_not) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2)) ("day_total" (dec 0 2))))))

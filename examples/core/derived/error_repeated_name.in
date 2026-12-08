@@ -1,0 +1,14 @@
+; Rejected: a derived name is given once; with two entries under one name only one
+; would be read, and which one would depend on their order.
+(input
+  (spec
+    (factors
+      (factor "amount" (prim decimal) (none)))
+    (derived
+      (cnt (path "paid") (sliding 100) (act "agent" "pay"))
+      (tot (path "paid") (path "amount") (sliding 100) (act "agent" "pay")))
+    (terms
+      (must_not "agent" "pay" (lt (const (dec 1000 2)) (name (path "paid")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data))))

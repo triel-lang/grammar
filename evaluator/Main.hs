@@ -1,14 +1,20 @@
 {-# OPTIONS_GHC -Wall #-}
 -- The TRIEL core evaluator: reads a core specification and an implementation
--- trace as one S-expression on standard input, runs the function "run"
--- exported from formal/core/TRIEL_Exec.thy (generated/TRIEL.hs), and prints
--- the report in the format of examples/core/README.md.
+-- trace as one S-expression on standard input, runs the function "run_xe"
+-- exported from formal/core/TRIEL_Derived_Exec.thy (generated/TRIEL.hs), and
+-- prints the report in the format of examples/core/README.md. run_xe is the
+-- evaluator "run" of formal/core/TRIEL_Exec.thy with a table of derived
+-- factors: it removes what the trace sends under the names of the table and
+-- gives each of these names the value computed from the trace (CORE.md,
+-- section 12). With no (derived ...) list the table is empty, and
+-- run_xe [] = run (theorem run_xe_conservative).
 --
 -- Only reading the input and printing the report are written here; every
 -- verdict and every decision of a monitor comes from the exported code. The input is produced by
 -- parser/triel_eval.py and parser/triel.py. Its grammar:
 --
---   input  ::= (input (spec (factors F*) (terms T*) (invariants I*)) (trace E*))
+--   input  ::= (input (spec (factors F*) [(derived DF*)] (terms T*) (invariants I*))
+--                     (trace E*))
 --   F      ::= (factor NAME TY AGE) | (hidden_factor NAME TY AGE)
 --   AGE    ::= (none) | (block INT)
 --   TY     ::= (prim bool|int|decimal|string|datetime) | (optional TY)
@@ -29,6 +35,12 @@
 --   V      ::= (const VAL) | (name PATH) | (default PATH V)
 --   PATH   ::= (path NAME*)
 --   VAL    ::= (bool true|false) | (int INT) | (dec INT INT) | (str NAME) | (time INT)
+--   DF     ::= (sum Y PATH W EVS) | (tot Y PATH W EVS) | (cnt Y W EVS)
+--            | (recent Y EVS INT) | (running Y EVS INT) | (over Y EVS INT)
+--            | (since Y EVS EVS INT) | (past Y PATH INT)  -- every INT >= 0
+--   Y      ::= (path NAME)              -- the derived name: one name, once
+--   W      ::= (sliding INT) | (calendar INT INT)  -- W >= 0, period >= 1
+--   EVS    ::= (act NAME ACT) | (arrive NAME)
 --   I      ::= (invariant NAME (always X)|(eventually X)|(next X)
 --                          |(eventually_within X DL))       -- DL not (none)
 --   E      ::= (entry INT EV (data (NAME D)*))
@@ -42,7 +54,7 @@
 -- Usage: triel-eval [--last]. With --last, the report is followed by one line,
 -- LAST ENTRY J : ..., with the decisions of the MONITOR lines at the last entry
 -- J of the trace (examples/core/README.md, Output). They are selected from the
--- lines computed by run, not computed here.
+-- lines computed by run_xe, not computed here.
 
 module Main (main) where
 
@@ -240,6 +252,52 @@ factor (List [Sym k, f, t, a])
     age x = bad "(none) or (block N)" x
 factor x = bad "a factor" x
 
+-- The table of derived factors (CORE.md, section 12: wspec, evspec, dspec).
+wspec :: Conv T.Wspec
+wspec (List [Sym "sliding", n]) = T.WSliding <$> atLeast 0 "a length of a window W >= 0" n
+wspec (List [Sym "calendar", p, f]) = T.WCalendar <$> atLeast 1 "a period P >= 1" p <*> int f
+wspec x = bad "a window, (sliding N) or (calendar P F)" x
+
+evspec :: Conv T.Evspec
+evspec (List [Sym "act", s, a]) = T.EvAct <$> name s <*> act a
+evspec (List [Sym "arrive", f]) = (\n -> T.EvArrive [n]) <$> name f
+evspec x = bad "an event of a derived factor, (act NAME ACT) or (arrive NAME)" x
+
+-- A length of a window, a period or a number of seconds k: an INT at least lo.
+-- The definitions of CORE.md, section 12, give every integer a meaning (a
+-- negative window is empty, a period 0 is one period); such a table is not what
+-- its writer meant, so it is rejected here.
+atLeast :: Integer -> String -> Conv T.Int
+atLeast lo what x = integer x >>= \n -> if n >= lo then Right (T.Int_of_integer n) else bad what x
+
+-- The name of a derived factor is the name of a factor, written (path NAME).
+dname :: Conv String
+dname (List [Sym "path", n]) = name n
+dname x = bad "the name of a derived factor, (path NAME)" x
+
+derived :: Conv (String, T.Dspec)
+derived (List [Sym "sum", y, x, w, e]) = (,) <$> dname y <*> (T.XSum <$> path x <*> wspec w <*> evspec e)
+derived (List [Sym "tot", y, x, w, e]) = (,) <$> dname y <*> (T.XTot <$> path x <*> wspec w <*> evspec e)
+derived (List [Sym "cnt", y, w, e]) = (,) <$> dname y <*> (T.XCnt <$> wspec w <*> evspec e)
+derived (List [Sym "recent", y, e, k]) = (,) <$> dname y <*> (T.XRecent <$> evspec e <*> secs k)
+derived (List [Sym "running", y, e, k]) = (,) <$> dname y <*> (T.XRunning <$> evspec e <*> secs k)
+derived (List [Sym "over", y, e, k]) = (,) <$> dname y <*> (T.XOver <$> evspec e <*> secs k)
+derived (List [Sym "since", y, e, r, k]) = (,) <$> dname y <*> (T.XSince <$> evspec e <*> evspec r <*> secs k)
+derived (List [Sym "past", y, x, k]) = (,) <$> dname y <*> (T.XPast <$> path x <*> secs k)
+derived x = bad "a derived factor" x
+
+secs :: Conv T.Int
+secs = atLeast 0 "a number of seconds k >= 0"
+
+-- Each derived name is given once.
+table :: [SExp] -> Either String [(String, T.Dspec)]
+table ds = do
+  dt <- mapM derived ds
+  let names = map fst dt
+  case [n | (i, n) <- zip [0 :: Int ..] names, n `elem` take i names] of
+    n : _ -> Left ("the derived name " ++ show n ++ " is given twice in (derived ...)")
+    [] -> Right dt
+
 invariant :: Conv (String, T.Sinv [String] T.Atom)
 invariant (List [Sym "invariant", n, List [Sym "eventually_within", e, d]]) = do
   n' <- name n
@@ -285,14 +343,24 @@ entry (List [Sym "entry", t, e, List (Sym "data" : ds)]) = do
   return (d, (t', e'))
 entry x = bad "an entry" x
 
-input :: Conv (T.Spec, [(T.Nd String T.Atom, (T.Int, T.Event [String] String T.Act))])
+type Input = ([(String, T.Dspec)], T.Spec, [(T.Nd String T.Atom, (T.Int, T.Event [String] String T.Act))])
+
+input :: Conv Input
+input (List [Sym "input",
+             List [Sym "spec", List (Sym "factors" : fs), List (Sym "derived" : ds),
+                   List (Sym "terms" : ts), List (Sym "invariants" : is)],
+             List (Sym "trace" : es)]) = do
+  dt <- table ds
+  sp <- T.Spec <$> mapM factor fs <*> mapM term ts <*> mapM invariant is
+  tr <- mapM entry es
+  return (dt, sp, tr)
 input (List [Sym "input",
              List [Sym "spec", List (Sym "factors" : fs), List (Sym "terms" : ts),
                    List (Sym "invariants" : is)],
              List (Sym "trace" : es)]) = do
   sp <- T.Spec <$> mapM factor fs <*> mapM term ts <*> mapM invariant is
   tr <- mapM entry es
-  return (sp, tr)
+  return ([], sp, tr)
 input x = bad "(input (spec ...) (trace ...))" x
 
 -- Printing the report.
@@ -412,7 +480,7 @@ line (T.LMonitor i ds) =
 -- The decisions at entry J of the MONITOR lines of a report, in the order of the
 -- lines: for each top-level prohibition I whose monitor decided on entry J,
 -- MONITOR I BLOCK or MONITOR I ALLOW; NO DECISION if there is none. The
--- decisions are those of the LMonitor lines computed by run; this function only
+-- decisions are those of the LMonitor lines computed by run_xe; this function only
 -- selects the ones at entry J.
 lastLine :: Integer -> [T.Line] -> String
 lastLine j ls =
@@ -433,9 +501,9 @@ main = do
   src <- getContents
   case tokenize src >>= one >>= input of
     Left e -> failWith ("evaluator: " ++ e)
-    Right (_, []) | lastEntry -> failWith "evaluator: --last needs a trace with an entry"
-    Right (sp, tr) -> do
-      let ls = T.run sp tr
+    Right (_, _, []) | lastEntry -> failWith "evaluator: --last needs a trace with an entry"
+    Right (dt, sp, tr) -> do
+      let ls = T.run_xe dt sp tr
       mapM_ (putStrLn . line) ls
       if lastEntry then putStrLn (lastLine (toInteger (length tr) - 1) ls) else return ()
   where

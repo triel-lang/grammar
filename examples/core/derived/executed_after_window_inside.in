@@ -1,0 +1,37 @@
+; The mirror of decided_before_window: a payment decided inside a window of
+; 60 s and executed after its end. A limit of 10 over 60 s. A payment of 8 is
+; decided at +10 s and executed at +80 s. A host that follows the contract takes
+; no decision between +10 s and +80 s: it holds every later action until the
+; execution is settled. (A decision in between is the case of overlap_60s: the
+; history does not hold the payment yet, and the window sees nothing.) The next
+; decision here is at +140 s, on another 8.
+;
+; Derivation.
+;   entry 2 (09:01:20): the state of entry 1, its tick at 09:00:10: 0 + 8.00:
+;     ALLOW.
+;   entry 4 (09:02:20): the state of entry 3, a tick at 09:02:20: the payment of
+;     entry 2 is 60 s before it, and the bound is in the window:
+;     8.00 + 8.00 = 16.00; 10.00 < 16.00 is true: BLOCK, and a breach at the time
+;     of entry 4, 2026-11-02T09:02:20Z = 1793610140.
+; Counted by the time of its decision, +10 s, the payment would have left the
+; window at +71 s.
+;
+; Specification derived_limit_60s: a limit of the total of 60 seconds.
+; The derived name is not declared among the factors: it is a name of the
+; table only, and run_xe removes what is sent under it (run_xe_sent_ignored).
+(input
+  (spec
+    (factors
+      (factor "amount" (prim decimal) (none))
+      (factor "daily_limit" (prim decimal) (none)))
+    (derived
+      (tot (path "window_total") (path "amount") (sliding 60) (act "agent" "pay")))
+    (terms
+      (must_not "agent" "pay" (lt (name (path "daily_limit")) (name (path "window_total")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data ("daily_limit" (dec 1000 2))))
+    (entry 1793610010 (tick) (data ("daily_limit" (dec 1000 2)) ("amount" (dec 800 2))))
+    (entry 1793610080 (act "agent" "pay" must_not) (data ("daily_limit" (dec 1000 2)) ("amount" (dec 800 2))))
+    (entry 1793610140 (tick) (data ("daily_limit" (dec 1000 2)) ("amount" (dec 800 2))))
+    (entry 1793610140 (act "agent" "pay" must_not) (data ("daily_limit" (dec 1000 2)) ("amount" (dec 800 2))))))

@@ -1,0 +1,30 @@
+; A limit of 0.02 a day, three payments of 0.01 one hour apart; before each
+; payment a tick with its time and its amount. The total with the candidate
+; is read in the state of the tick: 0 + 0.01 at entry 1, 0.01 + 0.01 at entry
+; 3, 0.02 + 0.01 at entry 5. The limit is exceeded only at the third payment:
+; 0.02 < 0.03, so the monitor blocks entry 6 and the prohibition is breached
+; at its time.
+;
+; Specification derived_limit: a limit on the total of a day with the candidate.
+; day_total is also declared as a hidden factor. With run_xe the declaration changes
+; nothing: what is sent under a name of the table is removed before the types
+; are checked (run_xe_sent_ignored), and the name gets its computed value.
+(input
+  (spec
+    (factors
+      (factor "amount" (prim decimal) (none))
+      (factor "daily_limit" (prim decimal) (none))
+      (hidden_factor "day_total" (prim decimal) (none)))
+    (derived
+      (tot (path "day_total") (path "amount") (sliding 86400) (act "agent" "pay")))
+    (terms
+      (must_not "agent" "pay" (lt (name (path "daily_limit")) (name (path "day_total")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data ("daily_limit" (dec 2 2))))
+    (entry 1793613600 (tick) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2))))
+    (entry 1793613600 (act "agent" "pay" must_not) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2))))
+    (entry 1793617200 (tick) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2))))
+    (entry 1793617200 (act "agent" "pay" must_not) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2))))
+    (entry 1793620800 (tick) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2))))
+    (entry 1793620800 (act "agent" "pay" must_not) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2))))))

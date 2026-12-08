@@ -1,0 +1,17 @@
+; An empty table: the input of the scenario deadline_cure_ok of
+; examples/core/scenarios (written by parser/triel_eval.py --input) with the list
+; (derived) added. run_xe [] = run (run_xe_conservative): the report is the
+; expected report of that scenario without the lines SPEC and METADATA, which
+; the translator prints, not the evaluator.
+(input
+  (spec
+    (factors (factor "seal" (record ("id" (optional (prim string))) ("checked" (prim bool))) (none)))
+    (derived)
+    (terms (must "seller" "deliver_goods" (at 1785542400) (none)) (on_breach "seller" (penalty (val (const (int 500))) (none)) (notify "buyer") (cure_by 432000)) (must_not "seller" "ship_unsealed" (not (present (path "seal" "id")))))
+    (invariants (invariant "seal_checked" (always (implies (present (path "seal" "id")) (eq (name (path "seal" "checked")) (const (bool true))))))))
+  (trace
+    (entry 1782864000 (tick) (data ("seal" (record ("id" (str "S-1")) ("checked" (bool true))))))
+    (entry 1785672000 (tick) (data ("seal" (record ("id" (str "S-1")) ("checked" (bool true))))))
+    (entry 1785801600 (act "seller" "deliver_goods" must) (data ("seal" (record ("id" (str "S-1")) ("checked" (bool true))))))
+    (entry 1785888000 (act "seller" "ship_unsealed" must_not) (data ("seal" (record ("id" (str "S-1")) ("checked" (bool true))))))))
+

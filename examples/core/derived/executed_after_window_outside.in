@@ -1,0 +1,30 @@
+; As executed_after_window_inside, with the next decision one second later, at
+; +141 s: the payment executed at +80 s is 61 s before it and has left the
+; window.
+;
+; Derivation.
+;   entry 2 (09:01:20): the state of entry 1, its tick at 09:00:10: 0 + 8.00:
+;     ALLOW.
+;   entry 4 (09:02:21): the state of entry 3, a tick at 09:02:21: the payment of
+;     entry 2 is 61 s before it, outside the window: 0 + 8.00 = 8.00;
+;     10.00 < 8.00 is false: ALLOW. Nothing is breached.
+;
+; Specification derived_limit_60s: a limit of the total of 60 seconds.
+; The derived name is not declared among the factors: it is a name of the
+; table only, and run_xe removes what is sent under it (run_xe_sent_ignored).
+(input
+  (spec
+    (factors
+      (factor "amount" (prim decimal) (none))
+      (factor "daily_limit" (prim decimal) (none)))
+    (derived
+      (tot (path "window_total") (path "amount") (sliding 60) (act "agent" "pay")))
+    (terms
+      (must_not "agent" "pay" (lt (name (path "daily_limit")) (name (path "window_total")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data ("daily_limit" (dec 1000 2))))
+    (entry 1793610010 (tick) (data ("daily_limit" (dec 1000 2)) ("amount" (dec 800 2))))
+    (entry 1793610080 (act "agent" "pay" must_not) (data ("daily_limit" (dec 1000 2)) ("amount" (dec 800 2))))
+    (entry 1793610141 (tick) (data ("daily_limit" (dec 1000 2)) ("amount" (dec 800 2))))
+    (entry 1793610141 (act "agent" "pay" must_not) (data ("daily_limit" (dec 1000 2)) ("amount" (dec 800 2))))))

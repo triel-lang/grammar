@@ -1,0 +1,36 @@
+; The amount is under MAX_AGE 1 HOURS and ON_STALE BLOCK. It arrives at
+; 10:00:00 (entry 1); the first payment is made at once, with a fresh amount:
+; the total at entry 2 is 0 + 0.01 and entry 3 is allowed. At 12:00:00 the
+; amount is two hours old, so it is absent at entries 4 and 5 although the
+; data carry it: the candidate has no value at entry 4, and the monitor blocks
+; entry 5 without a breach. The amount arrives again at 12:01:40 (entry 6).
+; At entry 7 the candidate is fresh, but the window holds the payment of
+; entry 5, whose amount was stale at its own entry and is absent there: the
+; strict sum has no value, and the monitor blocks entry 8. A summand is read
+; in the state of its own entry, with the stale factors removed.
+;
+; Specification derived_limit_stale: the same limit, amount under MAX_AGE 1 HOUR.
+; day_total is also declared as a hidden factor. With run_xe the declaration changes
+; nothing: what is sent under a name of the table is removed before the types
+; are checked (run_xe_sent_ignored), and the name gets its computed value.
+(input
+  (spec
+    (factors
+      (factor "amount" (prim decimal) (block 3600))
+      (factor "daily_limit" (prim decimal) (none))
+      (hidden_factor "day_total" (prim decimal) (none)))
+    (derived
+      (tot (path "day_total") (path "amount") (sliding 86400) (act "agent" "pay")))
+    (terms
+      (must_not "agent" "pay" (lt (name (path "daily_limit")) (name (path "day_total")))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data ("daily_limit" (dec 2 2))))
+    (entry 1793613600 (arrive "amount") (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2))))
+    (entry 1793613600 (tick) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2))))
+    (entry 1793613600 (act "agent" "pay" must_not) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2))))
+    (entry 1793620800 (tick) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2))))
+    (entry 1793620800 (act "agent" "pay" must_not) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2))))
+    (entry 1793620900 (arrive "amount") (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2))))
+    (entry 1793620900 (tick) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2))))
+    (entry 1793620900 (act "agent" "pay" must_not) (data ("daily_limit" (dec 2 2)) ("amount" (dec 1 2))))))

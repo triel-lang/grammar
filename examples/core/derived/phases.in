@@ -1,0 +1,54 @@
+; Events and phases: recent, running and over over the arrivals of an alarm,
+; and past over a time factor. Four prohibitions of a robot arm, one action
+; each, so that each has its own monitor. The alarm arrives at +10 and +100;
+; valid_until is 09:00:50 at every entry. Times are 09:00:00 + seconds.
+;   alarm_recent  an alarm at most 60 s ago (the window restarts at each one);
+;   alarm_running the first alarm has occurred, at most 60 s ago;
+;   alarm_over    more than 60 s have passed since the first alarm;
+;   expired       valid_until + 0 is before the time of the entry.
+;
+; Derivation. Each monitor reads the state of the entry before its action.
+;   entry 1, move (+5): state of entry 0, no alarm: recent false: ALLOW.
+;   entry 2, use (+5): state of entry 1 (+5): +50 < +5 is false: ALLOW.
+;   entry 4, move (+20): state of entry 3, the alarm at +10, 0 s before:
+;     recent true: BLOCK, breach at +20.
+;   entry 5, lift (+20): state of entry 4 (+20): first alarm 10 s before:
+;     running true: BLOCK, breach at +20.
+;   entry 6, rest (+30): state of entry 5 (+20): still running, over false,
+;     the condition over = false is true: BLOCK, breach at +30.
+;   entry 8, lift (+105): state of entry 7 (+100): the first alarm is 90 s
+;     before: over, running false: ALLOW.
+;   entry 9, move (+105): state of entry 8 (+105): the alarm at +100 is 5 s
+;     before: recent true: BLOCK (the second alarm restarts recent, not running).
+;   entry 10, rest (+105): state of entry 9: over true: ALLOW.
+;   entry 11, use (+105): state of entry 10 (+105): +50 < +105: expired true:
+;     BLOCK, breach at +105.
+(input
+  (spec
+    (factors
+      (factor "alarm" (prim bool) (none))
+      (factor "valid_until" (prim datetime) (none)))
+    (derived
+      (recent (path "alarm_recent") (arrive "alarm") 60)
+      (running (path "alarm_running") (arrive "alarm") 60)
+      (over (path "alarm_over") (arrive "alarm") 60)
+      (past (path "expired") (path "valid_until") 0))
+    (terms
+      (must_not "arm" "move" (eq (name (path "alarm_recent")) (const (bool true))))
+      (must_not "arm" "lift" (eq (name (path "alarm_running")) (const (bool true))))
+      (must_not "arm" "rest" (eq (name (path "alarm_over")) (const (bool false))))
+      (must_not "arm" "use" (eq (name (path "expired")) (const (bool true)))))
+    (invariants))
+  (trace
+    (entry 1793610000 (tick) (data ("valid_until" (time 1793610050))))
+    (entry 1793610005 (act "arm" "move" must_not) (data ("valid_until" (time 1793610050))))
+    (entry 1793610005 (act "arm" "use" must_not) (data ("valid_until" (time 1793610050))))
+    (entry 1793610010 (arrive "alarm") (data ("valid_until" (time 1793610050)) ("alarm" (bool true))))
+    (entry 1793610020 (act "arm" "move" must_not) (data ("valid_until" (time 1793610050))))
+    (entry 1793610020 (act "arm" "lift" must_not) (data ("valid_until" (time 1793610050))))
+    (entry 1793610030 (act "arm" "rest" must_not) (data ("valid_until" (time 1793610050))))
+    (entry 1793610100 (arrive "alarm") (data ("valid_until" (time 1793610050)) ("alarm" (bool true))))
+    (entry 1793610105 (act "arm" "lift" must_not) (data ("valid_until" (time 1793610050))))
+    (entry 1793610105 (act "arm" "move" must_not) (data ("valid_until" (time 1793610050))))
+    (entry 1793610105 (act "arm" "rest" must_not) (data ("valid_until" (time 1793610050))))
+    (entry 1793610105 (act "arm" "use" must_not) (data ("valid_until" (time 1793610050))))))
