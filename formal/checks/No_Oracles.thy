@@ -45,7 +45,9 @@ theory No_Oracles
     TRIEL_Core.TRIEL_Compositions
     TRIEL_Core.TRIEL_Numbers
     TRIEL_Core.TRIEL_Penalty
+    TRIEL_Core.TRIEL_Derived
     TRIEL_Core.TRIEL_Exec
+    TRIEL_Core.TRIEL_Derived_Exec
     TRIEL_Core.TRIEL_Signals
 begin
 

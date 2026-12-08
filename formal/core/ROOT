@@ -15,7 +15,9 @@ session TRIEL_Core = HOL +
     TRIEL_Compositions
     TRIEL_Numbers
     TRIEL_Penalty
+    TRIEL_Derived
     TRIEL_Exec
+    TRIEL_Derived_Exec
     TRIEL_Signals
   document_files
     "root.bib"

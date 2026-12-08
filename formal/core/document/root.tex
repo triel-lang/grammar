@@ -275,6 +275,19 @@ reported as negative and not replaced by 0; once a norm
 is breached, later entries change neither the state of the breach nor the reported actions
 and amounts (for those of an obligation, when the timestamps do not decrease).
 
+\paragraph{Derived factors (theory \texttt{TRIEL\_Derived}).}
+A derived factor is a name whose value at an entry is computed from the trace up to that
+entry: the strict sum of a numeric factor over the entries of a window, the number of those
+entries, the sum together with the amount of the action that is about to be taken, whether an
+event happened at most $k$ seconds ago, whether the first such event happened at most or more
+than $k$ seconds ago, whether the first such event after the last reset happened at most
+$k$ seconds ago, and whether a time that a
+factor holds is more than $k$ seconds past. A window is
+sliding, with its bound included, or a calendar period; it reads only the times and the
+events of the entries. A sum is undefined when one of its summands is. Proved: every
+derived value depends only on the entries up to the current one, and a defined value is
+not changed by more data; counts and phases do not read data at all.
+
 \paragraph{The evaluator (theory \texttt{TRIEL\_Exec}).}
 Executable equations, each proved equal to a definition of the other theories, replace
 unbounded quantifiers, \texttt{LEAST} and \texttt{GREATEST}. Membership of a trace in the
@@ -316,8 +329,29 @@ the flow rule of Section~2.7 requires, has the same value at every entry with th
 factors removed and with them left in (\texttt{flow\_safe\_eval}). The flow rule itself is
 checked by the translator.
 
+\paragraph{The evaluator with derived factors (theory \texttt{TRIEL\_Derived\_Exec}).}
+The evaluator \texttt{run} is generalised to any reading of the trace that keeps its
+length, times and events: finality of the report holds for every causal reading, and the
+stability of the report under more data, for an accepted report of a specification
+without \texttt{PRESENT} and \texttt{DEFAULT} in its conditions, for every monotone one
+(\texttt{run\_r\_final}, \texttt{run\_r\_data\_mono}); \texttt{run} is the case of the reading that blocks stale
+factors. The evaluator with derived factors, \texttt{run\_e}, first removes what a host
+sends under the names of a given list (for \texttt{run\_xe}, the derived names of its
+table), then blocks stale factors and computes the derived values;
+it has the finality and the stability of \texttt{run}, and with no names to remove and
+no derived factor it is \texttt{run}. Take a top-level prohibition whose condition says
+that a limit is below the sum of an amount over the earlier actions of a sliding window
+together with the amount of the action, the limit being a non-negative constant or a factor
+whose recorded values are at most such a constant. Suppose that before every such action
+the host recorded an entry that is not such an action and has the amount of the action and
+its time (for a limit read from a factor, it suffices that the amount is not under
+\texttt{MAX\_AGE}), and that the recorded amounts are not negative. Then an accepted
+report whose monitor line has no decision to block implies that the amounts of the actions
+of every interval of the length of the window are numbers and add up to at most the limit.
+This evaluator is not exported yet.
+
 \paragraph{Not formalised.}
-Arithmetic occurs only in the amount of a \texttt{PENALTY}; elsewhere the translator
+Arithmetic in a specification occurs only in the amount of a \texttt{PENALTY}; elsewhere the translator
 rejects it, as it rejects function calls, \texttt{LET} and the \texttt{IF} expression. A
 deadline or \texttt{FROM} inside a composite term is rejected, since the trace semantics
 of Section~2.5 has no time, and so is \texttt{WITHIN \dots\ ELSE} inside a composite term.
