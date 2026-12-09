@@ -398,7 +398,7 @@ excerpts=$(sed -nE 's/^All ([0-9]+) excerpts conform to the grammar\.$/\1/p' "$R
   printf '%-44s %s\n' "scenarios matching .expected" "${scn_ok:-0} of $scn_total"
   printf '%-44s %s\n' "examples accepted by the core" "${ex_accepted:-0} of ${ex_total:-0}"
   printf '%-44s %s\n' "translator and driver tests (pytest)" "${tests_line:-?}"
-  printf '%-44s %s\n' "examples parsed with one derivation" "${parsed:-0} of $(ls "$WORK"/examples/*.triel "$WORK"/examples/{eudi,semantics,core}/*.triel | wc -l)"
+  printf '%-44s %s\n' "examples parsed with one derivation" "${parsed:-0} of $(ls "$WORK"/examples/*.triel "$WORK"/examples/{eudi,semantics,core,core/derived}/*.triel | wc -l)"
   printf '%-44s %s\n' "ambiguity regression checks passed" "${ambiguity:-0}"
   printf '%-44s %s\n' "document excerpts conforming to the grammar" "${excerpts:-0}"
   printf '%-44s %s\n' "wall-clock time" "$total_seconds s"
