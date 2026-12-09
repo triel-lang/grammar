@@ -1,0 +1,24 @@
+-- The case limit_day_total, limit_day_total.in, written in the block DERIVED. The total of a day with the candidate; day_total is not a factor.
+
+SPECIFICATION limit_day_total VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN daily_limit < day_total
+}
+
+FACTORS {
+  amount      : Decimal METADATA,
+  daily_limit : Decimal METADATA
+}
+
+DERIVED {
+  day_total := TOTAL amount ON agent pay WITHIN 1 DAY
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

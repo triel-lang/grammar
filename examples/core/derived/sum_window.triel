@@ -1,0 +1,23 @@
+-- The case sum_window, sum_window.in, written in the block DERIVED. The sum without the candidate lets through the payment that crosses the limit.
+
+SPECIFICATION sum_window VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN 10.00 < paid
+}
+
+FACTORS {
+  amount : Decimal METADATA
+}
+
+DERIVED {
+  paid := SUM amount ON agent pay WITHIN 100 SECONDS
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

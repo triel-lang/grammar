@@ -1,0 +1,15 @@
+; The trace of grace_after_end.in in the format of
+; parser/triel_eval.py, for the specification grace_after_end.triel of this folder.
+; Its report must be examples/core/derived/grace_after_end.expected after the SPEC line.
+(scenario grace_after_end
+  (spec "examples/core/derived/grace_after_end.triel")
+  (entry "2026-01-10T00:00:00Z" (activate) (data (basis_valid (bool true))))
+  (entry "2026-02-01T12:00:00Z" (tick) (data (basis_valid (bool true))))
+  (entry "2026-02-01T12:00:00Z" (act program use_identity must_not) (data (basis_valid (bool true))))
+  (entry "2026-03-01T00:00:00Z" (arrive basis_end_notice) (data (basis_valid (bool false)) (basis_end_notice (bool true))))
+  (entry "2026-04-15T00:00:00Z" (tick) (data (basis_valid (bool false)) (basis_end_notice (bool true))))
+  (entry "2026-04-15T00:00:00Z" (act program use_identity must_not) (data (basis_valid (bool false)) (basis_end_notice (bool true))))
+  (entry "2026-05-30T00:00:00Z" (tick) (data (basis_valid (bool false)) (basis_end_notice (bool true))))
+  (entry "2026-05-30T00:00:00Z" (act program use_identity must_not) (data (basis_valid (bool false)) (basis_end_notice (bool true))))
+  (entry "2026-05-30T00:00:01Z" (tick) (data (basis_valid (bool false)) (basis_end_notice (bool true))))
+  (entry "2026-05-30T00:00:01Z" (act program use_identity must_not) (data (basis_valid (bool false)) (basis_end_notice (bool true)))))

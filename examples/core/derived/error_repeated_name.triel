@@ -1,0 +1,25 @@
+-- The counterpart of error_repeated_name.in,
+-- which the evaluator rejects. The translator rejects it first: duplicate derived name.
+
+SPECIFICATION error_repeated_name VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN 10.00 < paid
+}
+
+FACTORS {
+  amount : Decimal METADATA
+}
+
+DERIVED {
+  paid := COUNT ON agent pay WITHIN 100 SECONDS,
+  paid := TOTAL amount ON agent pay WITHIN 100 SECONDS
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

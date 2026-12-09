@@ -1,0 +1,14 @@
+; The trace of transfers_last.in in the format of
+; parser/triel_eval.py, for the specification transfers_last.triel of this folder. Run with
+; python3 parser/triel.py check examples/core/derived/transfers_last.triel
+; examples/core/derived/transfers_last.scn --last
+(scenario transfers_last
+  (spec "examples/core/derived/transfers_last.triel")
+  (entry "2026-11-02T09:00:00Z" (activate) (data))
+  (entry "2026-11-02T09:00:10Z" (act agent (transfer (int 1)) must_not) (data (to_1 (str "sent by the host"))))
+  (entry "2026-11-02T09:00:20Z" (act agent (transfer (int 2)) must_not) (data))
+  (entry "2026-11-02T09:00:30Z" (act agent (transfer (int 1)) must_not) (data (to_1 (int 0))))
+  (entry "2026-11-02T09:00:40Z" (act agent (transfer (int 1)) must_not) (data))
+  (entry "2026-11-02T09:00:50Z" (act agent (transfer (int 2)) must_not) (data))
+  (entry "2026-11-02T10:06:40Z" (tick) (data))
+  (entry "2026-11-02T10:06:40Z" (act agent (transfer (int 1)) must_not) (data)))

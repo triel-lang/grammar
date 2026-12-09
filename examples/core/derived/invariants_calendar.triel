@@ -1,0 +1,28 @@
+-- The case invariants_calendar, invariants_calendar.in, written in the block DERIVED. Derived names read by invariants, a calendar window with an offset.
+
+SPECIFICATION invariants_calendar VERSION 1.0.0
+
+SUBJECTS {
+  shop : PARTY
+}
+
+TERMS {
+  shop MUST_NOT charge WHEN 10 < period_fees;
+  shop MUST_NOT reply WHEN answering == false
+}
+
+FACTORS {
+  fee       : Integer METADATA,
+  complaint : Boolean METADATA
+}
+
+DERIVED {
+  period_fees := TOTAL fee ON shop charge PER 100 SECONDS OFFSET 50 SECONDS,
+  charges     := COUNT ON shop charge WITHIN 1000 SECONDS,
+  answering   := RUNNING ON ARRIVAL complaint WITHIN 25 SECONDS
+}
+
+INVARIANTS {
+  count_defined : SAFETY : ALWAYS(0 <= charges);
+  fees_within   : SAFETY : ALWAYS(period_fees <= 10)
+}

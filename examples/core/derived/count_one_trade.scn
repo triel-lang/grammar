@@ -1,0 +1,12 @@
+; The trace of count_one_trade.in in the format of
+; parser/triel_eval.py, for the specification count_one_trade.triel of this folder.
+; Its report must be examples/core/derived/count_one_trade.expected after the SPEC line.
+(scenario count_one_trade
+  (spec "examples/core/derived/count_one_trade.triel")
+  (entry "2026-11-02T09:00:00Z" (activate) (data))
+  (entry "2026-11-02T10:00:00Z" (tick) (data))
+  (entry "2026-11-02T10:00:00Z" (act agent trade must_not) (data))
+  (entry "2026-11-02T11:00:00Z" (tick) (data))
+  (entry "2026-11-02T11:00:00Z" (act agent trade must_not) (data))
+  (entry "2026-11-03T10:00:01Z" (tick) (data))
+  (entry "2026-11-03T10:00:01Z" (act agent trade must_not) (data)))

@@ -1,0 +1,11 @@
+; The trace of grace_reset.in in the format of
+; parser/triel_eval.py, for the specification grace_reset.triel of this folder.
+; Its report must be examples/core/derived/grace_reset.expected after the SPEC line.
+(scenario grace_reset
+  (spec "examples/core/derived/grace_reset.triel")
+  (entry "2026-01-10T00:00:00Z" (activate) (data (basis_valid (bool true))))
+  (entry "2026-01-10T00:00:01Z" (arrive basis_end_notice) (data (basis_valid (bool false)) (basis_end_notice (bool true))))
+  (entry "2026-01-10T00:00:02Z" (arrive basis_restored_notice) (data (basis_valid (bool true)) (basis_restored_notice (bool true))))
+  (entry "2027-01-10T00:00:00Z" (arrive basis_end_notice) (data (basis_valid (bool false)) (basis_end_notice (bool true))))
+  (entry "2027-01-11T00:00:00Z" (tick) (data (basis_valid (bool false)) (basis_end_notice (bool true))))
+  (entry "2027-01-11T00:00:00Z" (act program use_identity must_not) (data (basis_valid (bool false)) (basis_end_notice (bool true)))))

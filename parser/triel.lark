@@ -16,7 +16,7 @@
 start: specification
 
 specification: declaration_block subject_block terms_block factors_block \
-                cross_modal_block? invariants_block modalities_block?
+                derived_block? cross_modal_block? invariants_block modalities_block?
 
 // --- 2. Declaration Block --------------------------------------------------
 
@@ -135,6 +135,45 @@ stale_action: "BLOCK"
 
 polarity_val: ["-"] DECIMAL_LITERAL
 factor_source: identifier
+
+// --- 5a. Derived Block (version 2.6, in development) -----------------------
+//
+// A derived factor is a name whose value at an entry of the trace is computed
+// from the trace up to that entry (formal/core/CORE.md, section 12). It is
+// declared by its kind alone: its type is the type of the kind, and it takes
+// none of the clauses of a factor of FACTORS. The translator writes the block
+// as the list (derived ...) of the evaluator (evaluator/Main.hs).
+//
+//   SUM x ON e W        the sum of x over the events e of the window W
+//   TOTAL x ON e W      the same sum with the candidate (CORE.md 12.1, wtot)
+//   COUNT ON e W        the number of the events e of the window W
+//   RECENT ON e WITHIN d          an event e at most d ago
+//   RUNNING ON e WITHIN d         the first event e, at most d ago; with
+//     RESET ON r                  the first e after the last reset r
+//   OVER ON e AFTER d             more than d since the first event e
+//   PAST x [AFTER d]              the time is more than d after the time x
+//
+// W is WITHIN d (the sliding window of d) or PER p [OFFSET o] (the calendar
+// window of the periods of length p that start at o); e is an action of a
+// subject, with its arguments, or the arrival of a factor.
+
+derived_block: "DERIVED" "{" derived_decl ("," derived_decl)* ","? "}"
+derived_decl: identifier ":=" derived_expr
+
+derived_expr: "SUM" identifier "ON" derived_event derived_window
+            | "TOTAL" identifier "ON" derived_event derived_window
+            | "COUNT" "ON" derived_event derived_window
+            | "RECENT" "ON" derived_event "WITHIN" duration_literal
+            | "RUNNING" "ON" derived_event "WITHIN" duration_literal \
+              ("RESET" "ON" derived_event)?
+            | "OVER" "ON" derived_event "AFTER" duration_literal
+            | "PAST" identifier ("AFTER" duration_literal)?
+
+derived_event: identifier action_expr
+             | "ARRIVAL" identifier
+
+derived_window: "WITHIN" duration_literal
+              | "PER" duration_literal ("OFFSET" duration_literal)?
 
 // --- 6. Type Expressions -----------------------------------------------
 
@@ -321,7 +360,7 @@ time_unit: "SECOND" | "SECONDS" | "MINUTE" | "MINUTES"
 
 caused_by_entry: identifier "WEIGHT" signed_numeric_literal
 
-identifier: IDENTIFIER
+identifier: IDENTIFIER_V26
 
 // --- 12. Lexical Tokens -----------------------------------------------------
 
@@ -329,6 +368,11 @@ IDENTIFIER: /(?!(?:AF|AG|AR|AU|AX|EF|EG|ER|EU|EX|Address|ALL|ALWAYS|ANCHOR_MODE|
 INTEGER_LITERAL: /[0-9]+/
 DECIMAL_LITERAL: /[0-9]+\.[0-9]+/
 STRING_LITERAL: /"(?:[^"\\\n]|\\(?:["\\nt]|u[0-9a-fA-F]{4}))*"/
+
+// The words of the derived block (5a) are reserved, as every keyword is
+// (TRIEL-grammar-v2_5-core.ebnf, section 11a). IDENTIFIER keeps its list as it
+// is; an identifier is an IDENTIFIER that is none of these words either.
+IDENTIFIER_V26: /(?!(?:AFTER|ARRIVAL|COUNT|DERIVED|OFFSET|OVER|PAST|PER|RECENT|RESET|RUNNING|SUM|TOTAL)\b)/ IDENTIFIER
 
 COMMENT: /--[^\n]*/
 ML_COMMENT: /\{-.*?-\}/s

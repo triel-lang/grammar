@@ -1,0 +1,14 @@
+; The trace of sum_window.in in the format of
+; parser/triel_eval.py, for the specification sum_window.triel of this folder.
+; Its report must be examples/core/derived/sum_window.expected after the SPEC line.
+(scenario sum_window
+  (spec "examples/core/derived/sum_window.triel")
+  (entry "2026-11-02T09:00:00Z" (activate) (data))
+  (entry "2026-11-02T09:00:10Z" (tick) (data (amount (dec 6.00))))
+  (entry "2026-11-02T09:00:10Z" (act agent pay must_not) (data (amount (dec 6.00))))
+  (entry "2026-11-02T09:00:20Z" (tick) (data (amount (dec 6.00))))
+  (entry "2026-11-02T09:00:20Z" (act agent pay must_not) (data (amount (dec 6.00))))
+  (entry "2026-11-02T09:00:30Z" (tick) (data (amount (dec 6.00))))
+  (entry "2026-11-02T09:00:30Z" (act agent pay must_not) (data (amount (dec 6.00))))
+  (entry "2026-11-02T09:03:20Z" (tick) (data (amount (dec 6.00))))
+  (entry "2026-11-02T09:03:20Z" (act agent pay must_not) (data (amount (dec 6.00)))))

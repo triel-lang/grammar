@@ -1,0 +1,6 @@
+; The trace of error_repeated_name.in in the format of
+; parser/triel_eval.py. The translator rejects the specification error_repeated_name.triel,
+; as the evaluator rejects the input error_repeated_name.in: the scenario ends with REJECTED.
+(scenario error_repeated_name
+  (spec "examples/core/derived/error_repeated_name.triel")
+  (entry "2026-11-02T09:00:00Z" (activate) (data)))

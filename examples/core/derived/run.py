@@ -14,6 +14,16 @@ NAME.err is an input the evaluator must reject: it passes if the evaluator exits
 with 1, prints nothing on standard output, and its standard error starts with
 the first line of NAME.err.
 
+The cases written in the language: NAME.triel, a specification with the block
+DERIVED, and NAME.scn, its scenario with the trace of NAME.in. Such a case passes
+if parser/triel_eval.py NAME.scn prints a SPEC line and then exactly the lines of
+NAME.expected, apart from METADATA lines and the INVARIANT line of an invariant
+that NAME.expected does not name (the placeholder that the grammar requires), and
+if the list (derived ...) and the trace of parser/triel_eval.py NAME.scn --input
+are those of NAME.in, token by token (no list is the empty list). NAME_last is
+checked with parser/triel.py check SPEC NAME.scn --last. A specification of
+REJECTED (below) must be rejected by the translator with that reason.
+
 The evaluator is PATH, else the environment variable TRIEL_EVALUATOR, else
 evaluator/triel-eval (triel-eval.exe on Windows), as for parser/triel_eval.py; a
 relative PATH with a directory part (./triel-eval) is read from the current
@@ -34,6 +44,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent.parent
 TIMEOUT = 60
+# The specifications that the translator must reject, with the reason.
+REJECTED = {
+    "error_calendar_period": "calendar period of 0",
+    "error_repeated_name": "duplicate derived name",
+    "limit_stale_amount": "MAX_AGE on the summand of a sum",
+}
 
 
 def default_evaluator():
@@ -84,6 +100,70 @@ def run_case(evaluator, name):
     return first_difference(lines_of(res.stdout), lines_of((HERE / (name + ".expected")).read_bytes()))
 
 
+def tokens(text):
+    text = re.sub(r";[^\n]*", "", text)
+    return re.findall(r'\(|\)|"(?:[^"\\]|\\.)*"|[^\s()"]+', text)
+
+
+def part(text, head):
+    """The tokens of the first list (head ...) of an S-expression text."""
+    t = tokens(text)
+    for i in range(len(t) - 1):
+        if t[i] == "(" and t[i + 1] == head:
+            depth, j = 0, i
+            while j < len(t):
+                depth += t[j] == "("
+                depth -= t[j] == ")"
+                j += 1
+                if depth == 0:
+                    return t[i:j]
+    return None
+
+
+def run_spec(evaluator, name):
+    """The case NAME written in the language (NAME.triel, NAME.scn)."""
+    scn = HERE / (name + ".scn")
+    if not scn.is_file():
+        return "%s.triel has no %s.scn" % (name, name)
+    rel = str(scn.relative_to(ROOT))
+    py = [sys.executable, "-B"]
+    try:
+        if name.endswith("_last"):
+            m = re.search(r'\(spec "([^"]*)"\)', scn.read_text(encoding="utf-8"))
+            spec = m.group(1) if m else ""
+            res = subprocess.run(py + ["parser/triel.py", "check", spec, rel, "--last", "--evaluator", evaluator],
+                                 capture_output=True, timeout=TIMEOUT, cwd=ROOT)
+        else:
+            res = subprocess.run(py + ["parser/triel_eval.py", rel, "--evaluator", evaluator],
+                                 capture_output=True, timeout=TIMEOUT, cwd=ROOT)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return "the translator or the evaluator did not run: %s" % e
+    got = lines_of(res.stdout)
+    if name in REJECTED:
+        want = "REJECTED: " + REJECTED[name]
+        if res.returncode != 2 or want not in got:
+            return "exit code %d, expected 2 with %r" % (res.returncode, want)
+        return None
+    want = lines_of((HERE / (name + ".expected")).read_bytes())
+    named = {l.split()[1] for l in want if l.startswith("INVARIANT ")}
+    kept = [l for l in got[1:] if not l.startswith("METADATA ")
+            and not (l.startswith("INVARIANT ") and l.split()[1] not in named)]
+    if res.returncode not in (0, 3, 5) or not got or not got[0].startswith("SPEC "):
+        return "exit code %d, first line %r" % (res.returncode, got[:1])
+    diff = first_difference(kept, want)
+    if diff:
+        return diff
+    res = subprocess.run(py + ["parser/triel_eval.py", rel, "--input"], capture_output=True, timeout=TIMEOUT, cwd=ROOT)
+    inp = res.stdout.decode("utf-8", errors="replace")
+    src = (HERE / (name + ".in")).read_text(encoding="utf-8")
+    empty = ["(", "derived", ")"]
+    if res.returncode != 0 or (part(inp, "derived") or empty) != (part(src, "derived") or empty):
+        return "the list (derived ...) is not that of %s.in" % name
+    if part(inp, "trace") != part(src, "trace"):
+        return "the trace is not that of %s.in" % name
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--evaluator", default=None)
@@ -123,8 +203,22 @@ def main():
         else:
             print("FAIL", n)
             print("  " + diff)
-    print("%d/%d passed" % (passed, len(ins)))
-    return 0 if passed == len(ins) and not problems else 1
+    specs = sorted(p.stem for p in HERE.glob("*.triel"))
+    for n in specs:
+        if n not in ins:
+            problems.append("%s.triel has no %s.in" % (n, n))
+            print("MISSING %s.triel has no %s.in" % (n, n))
+            continue
+        diff = run_spec(evaluator, n)
+        if diff is None:
+            passed += 1
+            print("PASS", n + ".triel")
+        else:
+            print("FAIL", n + ".triel")
+            print("  " + diff)
+    total = len(ins) + len(specs)
+    print("%d/%d passed" % (passed, total))
+    return 0 if passed == total and not problems else 1
 
 
 if __name__ == "__main__":

@@ -74,6 +74,10 @@
    "class": "types",
    "section": "formal/core/CORE.md §10.6 rule 8"
   },
+  "DEFAULT of a derived name": {
+   "class": "types",
+   "section": "formal/core/CORE.md §10.6, rule 14 (the block DERIVED); formal/core/CORE.md §12.2 (derived_cond_data_mono needs a condition without PRESENT and DEFAULT)"
+  },
   "DEFAULT of a record": {
    "class": "types",
    "section": "formal/core/CORE.md §10.6 rule 8"
@@ -124,6 +128,10 @@
    "class": "fragment",
    "section": "TECHNICAL_REPORT.md §4 (constructs outside the formal core): LTL and CTL formulas, causal invariants"
   },
+  "MAX_AGE on the summand of a sum": {
+   "class": "time",
+   "section": "formal/core/CORE.md §10.6, rule 14 (the block DERIVED); formal/core/CORE.md §12.2 (stale_summand_sum_undefined, stale_candidate_tot_undefined)"
+  },
   "MAX_AGE without ON_STALE": {
    "class": "time",
    "section": "TECHNICAL_REPORT.md §2.9 (staleness); formal/core/CORE.md §10.6, further rejections"
@@ -160,6 +168,10 @@
    "class": "metadata",
    "section": "TECHNICAL_REPORT.md §2.9; formal/core/CORE.md §10.6, further rejections (decision 28)"
   },
+  "PAST of a non-DateTime factor": {
+   "class": "types",
+   "section": "formal/core/CORE.md §10.6, rule 14 (the block DERIVED); formal/core/CORE.md §12.1 (DPast reads a time)"
+  },
   "PENALTY of a non-number": {
    "class": "types",
    "section": "formal/core/CORE.md §10.6 rule 1"
@@ -167,6 +179,10 @@
   "PENALTY without CURRENCY": {
    "class": "metadata",
    "section": "TECHNICAL_REPORT.md §2.9; formal/core/CORE.md §10.6, further rejections (decision 28)"
+  },
+  "PRESENT of a derived name": {
+   "class": "types",
+   "section": "formal/core/CORE.md §10.6, rule 14 (the block DERIVED); formal/core/CORE.md §12.2 (derived_cond_data_mono needs a condition without PRESENT and DEFAULT)"
   },
   "PRESENT of a record": {
    "class": "types",
@@ -247,6 +263,10 @@
    "class": "fragment",
    "section": "TECHNICAL_REPORT.md §4 (constructs outside the formal core): arithmetic, IF expressions and function calls in conditions"
   },
+  "calendar period of 0": {
+   "class": "time",
+   "section": "formal/core/CORE.md §10.6, rule 14 (the block DERIVED); evaluator/Main.hs (a period P >= 1)"
+  },
   "calendar unit": {
    "class": "time",
    "section": "formal/core/CORE.md §10.5"
@@ -268,9 +288,25 @@
    "section": "formal/core/CORE.md §10.6, further rejections (a deadline or FROM from a factor that is not a DateTime)",
    "from": "template f'{what} of a non-DateTime factor'"
   },
+  "derived factor over a derived name": {
+   "class": "names",
+   "section": "formal/core/CORE.md §10.6, rule 14 (the block DERIVED); formal/core/CORE.md §12.3, decision 4 (run_xe_sent_ignored)"
+  },
+  "derived factor over a hidden factor": {
+   "class": "flow",
+   "section": "formal/core/CORE.md §10.6, rule 14 (the block DERIVED); formal/core/CORE.md §12.3, decision 9 (hidden_dtot_undefined, hidden_dsum_undefined)"
+  },
+  "derived name and factor with the same name": {
+   "class": "names",
+   "section": "formal/core/CORE.md §10.6, rule 14 (the block DERIVED); formal/core/CORE.md §12.3, decision 4"
+  },
   "division in PENALTY": {
    "class": "fragment",
    "section": "formal/core/CORE.md §10.6 rule 1; TECHNICAL_REPORT.md §2.6 (no division in the amount)"
+  },
+  "duplicate derived name": {
+   "class": "names",
+   "section": "formal/core/CORE.md §10.6, rule 14 (the block DERIVED); evaluator/Main.hs (a derived name is given once)"
   },
   "duplicate factor": {
    "class": "names",
@@ -325,9 +361,17 @@
    "class": "types",
    "section": "formal/core/CORE.md §10.6 rule 5"
   },
+  "subject and derived name with the same name": {
+   "class": "names",
+   "section": "formal/core/CORE.md §10.6, rule 14 (the block DERIVED); as a subject and a factor with the same name"
+  },
   "subject and factor with the same name": {
    "class": "names",
    "section": "formal/core/CORE.md §10.6, further rejections; decision 30"
+  },
+  "summand not Integer or Decimal": {
+   "class": "types",
+   "section": "formal/core/CORE.md §10.6, rule 14 (the block DERIVED); formal/core/CORE.md §12.3, decision 8 (run_d_derived_well_typed)"
   },
   "surrogate escape": {
    "class": "types",
@@ -385,6 +429,14 @@
    "class": "structure",
    "section": "formal/core/CORE.md §10.6 rule 4; TECHNICAL_REPORT.md §2.6",
    "from": "PROHIBITION_CONTINUATION"
+  },
+  "calendar offset not below the period": {
+   "class": "time",
+   "section": "formal/core/CORE.md §10.6, rule 14 (the block DERIVED)"
+  },
+  "reset equal to the event": {
+   "class": "flow",
+   "section": "formal/core/CORE.md §10.6, rule 14 (the block DERIVED)"
   }
  }
 }

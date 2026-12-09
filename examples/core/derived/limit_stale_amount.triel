@@ -1,0 +1,24 @@
+-- The case limit_stale_amount, limit_stale_amount.in, written in the block DERIVED. The amount is read under MAX_AGE: the translator rejects it (MAX_AGE on the summand of a sum).
+
+SPECIFICATION limit_stale_amount VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN daily_limit < day_total
+}
+
+FACTORS {
+  amount      : Decimal METADATA MAX_AGE 1 HOUR ON_STALE BLOCK,
+  daily_limit : Decimal METADATA
+}
+
+DERIVED {
+  day_total := TOTAL amount ON agent pay WITHIN 1 DAY
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

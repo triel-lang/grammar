@@ -98,6 +98,15 @@ zk_constraints     ::= "PROVES" "(" zk_constraint {"," zk_constraint} ")"
 
 A `zk_constraint` is restricted, by design, to comparisons against a literal, a range, a set, or a hash — not to an arbitrary expression over other factors. This is a deliberate simplification relative to general-purpose zero-knowledge circuit languages (Section 3): TRIEL's zero-knowledge constraints express *what must be provable about a single field*, not the full circuit logic a dedicated ZK-DSL would compile. Where a specification needs to relate a zero-knowledge-constrained factor to another factor (e.g., "assets exceed liabilities," where liabilities are also specification-level state), that relationship is expressed as an ordinary invariant over both factors, keeping the ZK-constraint syntax itself simple and the cross-factor relationship visible in the same `INVARIANTS` block as every other temporal property.
 
+**Derived factors (version 2.6, in development).** A block `DERIVED` after `FACTORS` declares names whose value at an entry is computed from the trace up to that entry, not recorded by a host: a sum, a total with the action being checked, or a count over a sliding or calendar window, whether an event happened within k seconds, a period that starts with an event (with a reset), and whether a time is past. A derived name has the type of its kind and takes none of the clauses of a factor. The semantics is in `formal/core/CORE.md`, section 12, and the translation in section 10.6, rule 14:
+
+```
+DERIVED {
+  day_total := TOTAL amount ON agent pay WITHIN 1 DAY,
+  trades    := COUNT ON agent trade PER 1 DAY OFFSET 9 HOURS
+}
+```
+
 ### 2.4 Temporal Invariants
 
 An invariant is a state invariant (`ALWAYS(expr)`, `EVENTUALLY(expr) [WITHIN deadline]`, `NEXT(expr)`) or a formula in one of two further notations that the grammar parses: linear temporal logic with `G`, `F`, `X`, `U`, `R` and `W`, and a CTL-style branching-time notation in which one of the operators `AX`, `AF`, `AG`, `AU`, `AR`, `EX`, `EF`, `EG`, `EU`, `ER` is applied to one argument. `ALWAYS`, `EVENTUALLY` and `NEXT` are `G`, `F` and `X` restricted to a state formula, and only they have a semantics: a three-valued verdict on the finite trace observed so far (Section 2.5). The other formulas are checked for syntax only: they have no verdict, and the translator to the formal core rejects them by name (Section 4). The branching-time notation has no model in this report, where a trace is one finite sequence, and it is not full CTL: the grammar derives neither the two-argument until and release nor a propositional formula outside a path quantifier. The grammar parses further forms of invariant, causal invariants among them, which are likewise outside the formal core (Section 4).

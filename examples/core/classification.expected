@@ -13,6 +13,29 @@ examples/core/core_sequence.triel: ACCEPTED
 examples/core/core_stale_block.triel: ACCEPTED
 examples/core/core_unless_records.triel: ACCEPTED
 examples/core/data_tracker_audit.triel: ACCEPTED
+examples/core/derived/count_one_trade.triel: ACCEPTED
+examples/core/derived/decided_before_window.triel: ACCEPTED
+examples/core/derived/empty_table.triel: ACCEPTED
+examples/core/derived/error_calendar_period.triel: REJECTED: calendar period of 0
+examples/core/derived/error_repeated_name.triel: REJECTED: duplicate derived name
+examples/core/derived/executed_after_window_inside.triel: ACCEPTED
+examples/core/derived/executed_after_window_outside.triel: ACCEPTED
+examples/core/derived/grace_after_end.triel: ACCEPTED
+examples/core/derived/grace_reset.triel: ACCEPTED
+examples/core/derived/invariants_calendar.triel: ACCEPTED
+examples/core/derived/limit_day_total.triel: ACCEPTED
+examples/core/derived/limit_midnight_calendar.triel: ACCEPTED
+examples/core/derived/limit_midnight_sliding.triel: ACCEPTED
+examples/core/derived/limit_sent_total.triel: ACCEPTED
+examples/core/derived/limit_stale_amount.triel: REJECTED: MAX_AGE on the summand of a sum
+examples/core/derived/limit_unknown_amount.triel: ACCEPTED
+examples/core/derived/overlap_60s.triel: ACCEPTED
+examples/core/derived/phases.triel: ACCEPTED
+examples/core/derived/sent_undeclared.triel: ACCEPTED
+examples/core/derived/sequential_60s.triel: ACCEPTED
+examples/core/derived/sum_window.triel: ACCEPTED
+examples/core/derived/transfers.triel: ACCEPTED
+examples/core/derived/transfers_last.triel: ACCEPTED
 examples/core/gdpr_art33_notification.triel: ACCEPTED
 examples/core/merchant_low_stock.triel: ACCEPTED
 examples/core/merchant_mandate.triel: ACCEPTED

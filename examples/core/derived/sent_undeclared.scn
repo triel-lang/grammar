@@ -1,0 +1,12 @@
+; The trace of sent_undeclared.in in the format of
+; parser/triel_eval.py, for the specification sent_undeclared.triel of this folder.
+; Its report must be examples/core/derived/sent_undeclared.expected after the SPEC line.
+(scenario sent_undeclared
+  (spec "examples/core/derived/sent_undeclared.triel")
+  (entry "2026-11-02T09:00:00Z" (activate) (data (daily_limit (dec 0.05)) (day_total (dec 0.00))))
+  (entry "2026-11-02T10:00:00Z" (tick) (data (daily_limit (dec 0.05)) (amount (dec 0.02)) (day_total (dec 9.99))))
+  (entry "2026-11-02T10:00:00Z" (act agent pay must_not) (data (daily_limit (dec 0.05)) (amount (dec 0.02)) (day_total (dec 9.99))))
+  (entry "2026-11-02T11:00:00Z" (tick) (data (daily_limit (dec 0.05)) (amount (dec 0.02)) (day_total (str "n/a"))))
+  (entry "2026-11-02T11:00:00Z" (act agent pay must_not) (data (daily_limit (dec 0.05)) (amount (dec 0.02)) (day_total (record (sum (dec 0.00))))))
+  (entry "2026-11-02T12:00:00Z" (tick) (data (daily_limit (dec 0.05)) (amount (dec 0.02)) (day_total (dec 0.00))))
+  (entry "2026-11-02T12:00:00Z" (act agent pay must_not) (data (daily_limit (dec 0.05)) (amount (dec 0.02)) (day_total (dec 0.00)))))

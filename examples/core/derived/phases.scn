@@ -1,0 +1,17 @@
+; The trace of phases.in in the format of
+; parser/triel_eval.py, for the specification phases.triel of this folder.
+; Its report must be examples/core/derived/phases.expected after the SPEC line.
+(scenario phases
+  (spec "examples/core/derived/phases.triel")
+  (entry "2026-11-02T09:00:00Z" (activate) (data (valid_until (time "2026-11-02T09:00:50Z"))))
+  (entry "2026-11-02T09:00:05Z" (act arm move must_not) (data (valid_until (time "2026-11-02T09:00:50Z"))))
+  (entry "2026-11-02T09:00:05Z" (act arm use must_not) (data (valid_until (time "2026-11-02T09:00:50Z"))))
+  (entry "2026-11-02T09:00:10Z" (arrive alarm) (data (valid_until (time "2026-11-02T09:00:50Z")) (alarm (bool true))))
+  (entry "2026-11-02T09:00:20Z" (act arm move must_not) (data (valid_until (time "2026-11-02T09:00:50Z"))))
+  (entry "2026-11-02T09:00:20Z" (act arm lift must_not) (data (valid_until (time "2026-11-02T09:00:50Z"))))
+  (entry "2026-11-02T09:00:30Z" (act arm rest must_not) (data (valid_until (time "2026-11-02T09:00:50Z"))))
+  (entry "2026-11-02T09:01:40Z" (arrive alarm) (data (valid_until (time "2026-11-02T09:00:50Z")) (alarm (bool true))))
+  (entry "2026-11-02T09:01:45Z" (act arm lift must_not) (data (valid_until (time "2026-11-02T09:00:50Z"))))
+  (entry "2026-11-02T09:01:45Z" (act arm move must_not) (data (valid_until (time "2026-11-02T09:00:50Z"))))
+  (entry "2026-11-02T09:01:45Z" (act arm rest must_not) (data (valid_until (time "2026-11-02T09:00:50Z"))))
+  (entry "2026-11-02T09:01:45Z" (act arm use must_not) (data (valid_until (time "2026-11-02T09:00:50Z")))))

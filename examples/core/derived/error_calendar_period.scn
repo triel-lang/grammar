@@ -1,0 +1,6 @@
+; The trace of error_calendar_period.in in the format of
+; parser/triel_eval.py. The translator rejects the specification error_calendar_period.triel,
+; as the evaluator rejects the input error_calendar_period.in: the scenario ends with REJECTED.
+(scenario error_calendar_period
+  (spec "examples/core/derived/error_calendar_period.triel")
+  (entry "2026-11-02T09:00:00Z" (activate) (data)))

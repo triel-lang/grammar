@@ -1,0 +1,16 @@
+; The trace of invariants_calendar.in in the format of
+; parser/triel_eval.py, for the specification invariants_calendar.triel of this folder.
+; Its report must be examples/core/derived/invariants_calendar.expected after the SPEC line.
+(scenario invariants_calendar
+  (spec "examples/core/derived/invariants_calendar.triel")
+  (entry "2026-11-02T09:00:00Z" (activate) (data))
+  (entry "2026-11-02T09:00:40Z" (tick) (data (fee (int 6))))
+  (entry "2026-11-02T09:00:40Z" (act shop charge must_not) (data (fee (int 6))))
+  (entry "2026-11-02T09:01:00Z" (tick) (data (fee (int 6))))
+  (entry "2026-11-02T09:01:00Z" (act shop charge must_not) (data (fee (int 6))))
+  (entry "2026-11-02T09:01:30Z" (tick) (data (fee (int 6))))
+  (entry "2026-11-02T09:01:30Z" (act shop charge must_not) (data (fee (int 6))))
+  (entry "2026-11-02T09:01:40Z" (arrive complaint) (data (fee (int 6)) (complaint (bool true))))
+  (entry "2026-11-02T09:02:00Z" (act shop reply must_not) (data (fee (int 6))))
+  (entry "2026-11-02T09:02:10Z" (tick) (data (fee (int 6))))
+  (entry "2026-11-02T09:02:10Z" (act shop reply must_not) (data (fee (int 6)))))

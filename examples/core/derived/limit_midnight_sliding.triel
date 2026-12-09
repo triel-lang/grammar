@@ -1,0 +1,24 @@
+-- The case limit_midnight_sliding, limit_midnight_sliding.in, written in the block DERIVED. A sliding day.
+
+SPECIFICATION limit_midnight_sliding VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN daily_limit < day_total
+}
+
+FACTORS {
+  amount      : Decimal METADATA,
+  daily_limit : Decimal METADATA
+}
+
+DERIVED {
+  day_total := TOTAL amount ON agent pay WITHIN 1 DAY
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

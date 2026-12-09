@@ -1,8 +1,8 @@
 # Planned for version 2.6: sums and counts over a window, periods that start with an event
 
-This is a design that the maintainers have decided on. Its definitions and theorems are in the formal core; the language does not have it yet. Version 2.5.1 does not change because of it. It will be part of the language in version 2.6. Comments are welcome as issues.
+This is a design that the maintainers have decided on. Its definitions and theorems are in the formal core, and the language declares it in a block `DERIVED`, on the main branch, as part of version 2.6 in development. Version 2.5.1 does not change because of it. It will be released with version 2.6. Comments are welcome as issues.
 
-The definitions and the theorems are now in the formal core: the windows, the strict sum, the count, the sum with the checked action, the periods, and an evaluator that computes derived factors (`formal/core/TRIEL_Derived.thy`, `formal/core/TRIEL_Derived_Exec.thy`, `formal/core/CORE.md` section 12). Besides the periods below, the core has two more kinds of derived factor: whether the first event happened more than k seconds ago, and whether the time that a factor holds is more than k seconds past. That evaluator, `run_xe`, is now the exported evaluator of the repository: its input may carry a table of derived factors, a list `(derived …)` (`evaluator/Main.hs`, with the cases of `examples/core/derived`), and without that list it gives the report it gave before (`run_xe_conservative`). The syntax of a derived factor, its translation and the support of derived factors in the library of a host (`parser/triel_host.py`) are still to come; until then no specification can declare a derived factor.
+The definitions and the theorems are now in the formal core: the windows, the strict sum, the count, the sum with the checked action, the periods, and an evaluator that computes derived factors (`formal/core/TRIEL_Derived.thy`, `formal/core/TRIEL_Derived_Exec.thy`, `formal/core/CORE.md` section 12). Besides the periods below, the core has two more kinds of derived factor: whether the first event happened more than k seconds ago, and whether the time that a factor holds is more than k seconds past. That evaluator, `run_xe`, is now the exported evaluator of the repository: its input may carry a table of derived factors, a list `(derived …)` (`evaluator/Main.hs`, with the cases of `examples/core/derived`), and without that list it gives the report it gave before (`run_xe_conservative`). A specification declares derived factors in a block `DERIVED` after `FACTORS`, which the translator writes as that list (`formal/core/CORE.md` 10.6, rule 14; the grammar `parser/triel.lark` and `TRIEL-grammar-v2_5-core.ebnf`, section 5a; the cases of `examples/core/derived`, written as specifications too). Still to come is the support of derived factors in the library of a host (`parser/triel_host.py`). Until then, a host that builds its trace with that library should not rely on a derived factor over an action with arguments: the library writes an action without its arguments, so such an event is never counted in its trace.
 
 ## What it adds
 
@@ -11,7 +11,14 @@ Two kinds of limit that a host computes today and passes in as a factor:
 - a sum or a count over a window of time, such as "at most EUR 1,000 of payments in any 24 hours" or "at most one trade a day";
 - a period that starts with an event, such as "a cooling-off period of 14 days after each change of the beneficiary" or "the rule applies for 90 days after the basis ends".
 
-Both are to be derived factors: names whose value at an entry is computed from the trace up to that entry. Where the language declares them, in `FACTORS` or elsewhere, is decided with their syntax; in the formal core a derived name is an entry of a table of the evaluator, not a factor declaration (`formal/core/CORE.md`, section 12.3, decision 4). Conditions read a derived factor as they read any other factor, so the conditions of the formal core still compare values and do not compute them. The syntax is not fixed yet.
+Both are to be derived factors: names whose value at an entry is computed from the trace up to that entry. The language declares them in a block of their own, `DERIVED`, after `FACTORS`: in the formal core a derived name is an entry of a table of the evaluator, not a factor declaration (`formal/core/CORE.md`, section 12.3, decision 4), and the block maps onto that table one to one. Conditions read a derived factor as they read any other factor, so the conditions of the formal core still compare values and do not compute them. For example:
+
+```
+DERIVED {
+  day_total := TOTAL amount ON agent pay WITHIN 1 DAY,
+  in_grace  := RUNNING ON ARRIVAL basis_end_notice WITHIN 90 DAYS RESET ON ARRIVAL basis_restored_notice
+}
+```
 
 ## Sums and counts over a window
 

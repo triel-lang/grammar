@@ -103,6 +103,7 @@ unsupported construct is reported.
 
 ```bash
 python3 parser/triel_to_core.py examples/core/core_deadline_cure.triel   # core AST
+python3 parser/triel_to_core.py examples/core/derived/phases.triel       # with (derived ...)
 python3 parser/triel_to_core.py --classify examples                      # ACCEPTED / REJECTED
 python3 parser/triel_to_core.py --actions examples/core/merchant_mandate.triel   # actions, JSON
 python3 parser/triel_eval.py examples/core/scenarios/deadline_cure_ok.scn

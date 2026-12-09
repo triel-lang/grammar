@@ -20,10 +20,11 @@ behind the paper. It contains:
   `parser/triel_to_core.py` from TRIEL specifications to terms of the core, and
   the command `parser/triel.py` (`triel check`), which runs the translator and
   the evaluator on a trace and prints the report as text or JSON.
-- `examples/`: 35 TRIEL specifications and 138 scenarios (implementation traces
+- `examples/`: 58 TRIEL specifications and 138 scenarios (implementation traces
   with expected reports written by hand, except four that are the evaluator's
   output, checked against a derivation by hand), and 30 cases of the evaluator
-  with derived factors, written in its input format (`examples/core/derived`).
+  with derived factors, written in its input format and, 23 of them, also as
+  specifications with the block `DERIVED` (`examples/core/derived`).
 - `artifact/`: the Docker image (`Dockerfile`), the script that runs the checks
   of three CI workflows, with the exceptions listed below (`run.sh`), and the
   Isabelle session `TRIEL_Paper`
@@ -216,7 +217,10 @@ example `data_tracker_audit` with 11 scenarios has been added (35 examples,
 not in the table. Since then the translator rejects a specification with a
 hidden character (642 tests of `parser/test_triel_to_core.py` and 688 of
 `parser/test_triel_check.py`, 1330 translator and driver tests); its runs are
-not in the table. The time on a shared runner varies from run to run, and so
+not in the table. Since then a specification can declare derived factors in a
+block `DERIVED` (58 examples, 748 tests of `parser/test_triel_to_core.py` and
+688 of `parser/test_triel_check.py`, 1436 translator and driver tests); its runs
+are not in the table. The time on a shared runner varies from run to run, and so
 does its CPU.
 
 ## Running
@@ -250,11 +254,11 @@ proved statements (lemma/theorem/corollary)  1198
 paper theorems found, without oracles        107 of 107
 named facts of TRIEL_Core without oracles    4594 (excluded: 60 Quickcheck generator facts with Pure.skip_proof)
 scenarios matching .expected                 138 of 138
-examples accepted by the core                33 of 35
-translator and driver tests (pytest)         1330 passed in ...
+examples accepted by the core                53 of 58
+translator and driver tests (pytest)         1436 passed in ...
 examples parsed with one derivation          35 of 35
-ambiguity regression checks passed           244
-document excerpts conforming to the grammar  15
+ambiguity regression checks passed           295
+document excerpts conforming to the grammar  16
 wall-clock time                              ...
 ...
 RESULT: all 15 steps passed
@@ -400,7 +404,7 @@ variables `?x`.
 | The core is machine-checked: 16 theories, 1198 proved statements, no unproved or assumed results | `grep -E '^(theories\|proved)' results/summary.txt`; `cat results/01-no-sorry.log` | `16 (.thy files in formal/core: 16)`, `1198`; `no sorry, oops or axiomatization ...` |
 | The evaluator is the code exported from the checked theories | `cat results/03-exported-code.log` | `evaluator/generated is the exported code` |
 | The evaluator gives the expected report on every scenario | `grep -c '^ok ' results/06-scenarios.log` | `138` |
-| 33 of the 35 example specifications are inside the core | `grep -c ': ACCEPTED$' results/classification.txt`; `grep REJECTED results/classification.txt` | `33`; `execute_renaming.triel: REJECTED: EXECUTE` and `prohibition_continuation.triel: REJECTED: §2.6 defines continuations only for obligations` |
+| 53 of the 58 example specifications are inside the core | `grep -c ': ACCEPTED$' results/classification.txt`; `grep REJECTED results/classification.txt` | `53`; `execute_renaming.triel: REJECTED: EXECUTE`, `prohibition_continuation.triel: REJECTED: §2.6 defines continuations only for obligations`, and three specifications of `examples/core/derived` that the translator must reject (`error_calendar_period`, `error_repeated_name`, `limit_stale_amount`) |
 | Every listed theorem (every theorem cited in the paper, and more) exists under its name and depends on no oracle | `tail -1 results/paper_theorems.txt` | `Paper theorems without oracles: 107` |
 | No named theorem of the 16 theories depends on an oracle, except the equations of the Quickcheck generators (`full_exhaustive`, `narrowing`) which Isabelle/HOL generates for a datatype and asserts with the oracle `Pure.skip_proof` instead of proving them; no other named theorem depends on them | `grep '^Named facts of TRIEL_Core' results/no_oracles.txt` | `Named facts of TRIEL_Core without oracles: 4594 (excluded: 60 Quickcheck generator facts with Pure.skip_proof)` |
 | Finality of verdicts: a definite verdict of a prohibition or of an invariant without a deadline does not change when the trace is extended, and on a trace (times that do not decrease) neither does a definite verdict of an obligation with a deadline or of EVENTUALLY … WITHIN, nor the status of an obligation with a breach handler once the window of the obligation and the window of the handler's continuation (`CURE_BY` or `ESCALATE_TO`) are decided (`handle_breach_final`); the evaluator rejects a list of observations whose times decrease, so for `run` a decided line stays the same when observations are appended, unless the longer list is rejected for its time order or its types. A property of the design | `grep -A1 -E '\.(ob_verdict_final\|pr_verdict_final\|inv_final\|sinv_final\|handle_breach_final\|run_final\|time_order_rejected)$' results/paper_theorems.txt` | `TRIEL_Breach.ob_verdict_final`, `TRIEL_Breach.pr_verdict_final`, `TRIEL_Invariants.inv_final`, `TRIEL_Invariants.sinv_final` (EVENTUALLY … WITHIN), `TRIEL_Breach.handle_breach_final` (breach handlers), `TRIEL_Exec.run_final`, `TRIEL_Exec.time_order_rejected`, each with its statement, e.g. `inv_eval ?\<iota> ?\<pi> = Some ?b \<Longrightarrow> inv_eval ?\<iota> (?\<pi> @ ?\<rho>) = Some ?b` |
@@ -448,8 +452,8 @@ The results rest on the following, which are not proved here:
   specifications to terms of the core, written in Python. Nothing proves that it
   translates a specification into the core term with the intended meaning, or
   that it rejects exactly the constructs outside the core. It is checked only
-  by tests: the 642 tests of `parser/test_triel_to_core.py`, the classification
-  of the 35 examples, and the 138 scenarios. The same holds for
+  by tests: the 748 tests of `parser/test_triel_to_core.py`, the classification
+  of the 58 examples, and the 138 scenarios. The same holds for
   `parser/triel_eval.py`, which converts a scenario into the input of the
   evaluator, for `parser/triel.py`, which reads a trace as a scenario or in
   JSON and converts the report to JSON, checked by the 688 tests of

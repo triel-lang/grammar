@@ -1,0 +1,9 @@
+; The trace of empty_table.in in the format of
+; parser/triel_eval.py, for the specification empty_table.triel of this folder.
+; Its report must be examples/core/derived/empty_table.expected after the SPEC line.
+(scenario empty_table
+  (spec "examples/core/derived/empty_table.triel")
+  (entry "2026-07-01T00:00:00Z" (activate) (data (seal (record (id (str "S-1")) (checked (bool true))))))
+  (entry "2026-08-02T12:00:00Z" (tick) (data (seal (record (id (str "S-1")) (checked (bool true))))))
+  (entry "2026-08-04T00:00:00Z" (act seller deliver_goods must) (data (seal (record (id (str "S-1")) (checked (bool true))))))
+  (entry "2026-08-05T00:00:00Z" (act seller ship_unsealed must_not) (data (seal (record (id (str "S-1")) (checked (bool true)))))))

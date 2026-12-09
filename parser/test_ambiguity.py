@@ -38,13 +38,14 @@ SKELETON = """SPECIFICATION probe VERSION 1.0.0
 SUBJECTS {{ alice: PARTY, bob: PARTY }}
 TERMS {{ {term} }}
 FACTORS {{ a: Boolean METADATA, b: Boolean METADATA }}
-INVARIANTS {{ probe_inv : {inv} }}
+{derived}INVARIANTS {{ probe_inv : {inv} }}
 """
 
 DEFAULT_TERM = "alice MUST pay"
 DEFAULT_INV = "ALWAYS(a)"
 
-# (label, slot, fragment) — slot is "term" or "inv"
+# (label, slot, fragment) — slot is "term", "inv" or "derived" (the
+# declarations of a DERIVED block after FACTORS; without it, no block)
 CASES = [
     # F-1: unmatched_condition's body was term_stmt, letting THEN-sequences
     # and a trailing WITHIN/ELSE attach two different ways.
@@ -205,6 +206,20 @@ CASES = [
     ("N-3  Decimal in LET", "inv", "ALWAYS(LET x : Decimal = 1.5 IN x == n)"),
     ("N-4  decimal PENALTY", "term", "alice ON_BREACH PENALTY 250.50 CAP 1000.00"),
 
+    # The block DERIVED (formal/core/CORE.md 10.6, rule 14): each kind, both
+    # windows, both events, RESET, and the reserved words of the block.
+    ("V-1  TOTAL in a sliding window", "derived", "d := TOTAL a ON alice pay WITHIN 1 DAY"),
+    ("V-2  SUM per day, offset", "derived", "d := SUM a ON alice pay PER 1 DAY OFFSET 2 HOURS"),
+    ("V-3  COUNT of an action(args)", "derived", "d := COUNT ON alice pay(1, bob, a) WITHIN 1 HOUR"),
+    ("V-4  RECENT ARRIVAL", "derived", "d := RECENT ON ARRIVAL a WITHIN 60 SECONDS"),
+    ("V-5  RUNNING with RESET", "derived",
+     "d := RUNNING ON ARRIVAL a WITHIN 90 DAYS RESET ON alice stop"),
+    ("V-6  RUNNING, then OVER", "derived",
+     "d := RUNNING ON alice pay WITHIN 1 DAY, e := OVER ON alice pay AFTER 1 DAY"),
+    ("V-7  PAST with and without AFTER", "derived", "d := PAST a, e := PAST a AFTER 5 MINUTES,"),
+    ("V-8  ARRIVAL beside an action", "derived",
+     "d := COUNT ON ARRIVAL a WITHIN 1 DAY, e := COUNT ON alice a WITHIN 1 DAY"),
+
     # Controls: must remain unambiguous.
     ("ctl  plain obligation", "term", "alice MUST pay"),
     ("ctl  breach handler", "term",
@@ -235,6 +250,16 @@ REJECT_CASES = [
     ("N-R1 exponent", "inv", "ALWAYS(n >= 1.5e3)"),
     ("N-R2 exponent E-", "inv", "ALWAYS(n >= 2.0E-1)"),
     ("N-R3 Float type", "inv", "ALWAYS(LET x : Float = 1.5 IN x == n)"),
+
+    # The block DERIVED (compare V-1 to V-8): no clause of a factor, no
+    # sign, RESET only after RUNNING, its words reserved, no empty block.
+    ("V-R1 MAX_AGE on a derived name", "derived",
+     "d := TOTAL a ON alice pay WITHIN 1 DAY MAX_AGE 1 HOUR"),
+    ("V-R2 negative duration", "derived", "d := TOTAL a ON alice pay WITHIN -1 DAY"),
+    ("V-R3 RESET after RECENT", "derived",
+     "d := RECENT ON alice pay WITHIN 1 DAY RESET ON alice stop"),
+    ("V-R4 SUM is reserved", "derived", "SUM := COUNT ON alice pay WITHIN 1 DAY"),
+    ("V-R5 empty DERIVED block", "derived", ""),
 ]
 
 # Which parse was chosen, not just that there is one: number of THEN-
@@ -297,6 +322,9 @@ STRUCTURE_CASES = [
      "((a))", lambda t: "ltl_op_expr" in rules(t), False),
     ("S-14 (a U b): LTL parens", "inv",
      "(a U b)", lambda t: "ltl_op_expr" in rules(t), True),
+    ("S-15 ARRIVAL a: not a subject", "derived",
+     "d := COUNT ON ARRIVAL a WITHIN 1 DAY, e := COUNT ON alice a WITHIN 1 DAY",
+     lambda t: [len(e.children) for e in t.iter_subtrees_topdown() if e.data == "derived_event"], [1, 2]),
 ]
 
 # The shift/reduce conflicts of the LALR(1) table, as (terminal, rule that
@@ -327,6 +355,7 @@ def build(slot, fragment):
     return SKELETON.format(
         term=fragment if slot == "term" else DEFAULT_TERM,
         inv=fragment if slot == "inv" else DEFAULT_INV,
+        derived=f"DERIVED {{ {fragment} }}\n" if slot == "derived" else "",
     )
 
 
@@ -436,10 +465,7 @@ def main():
 
     failures = []
     for label, slot, fragment in CASES:
-        source = SKELETON.format(
-            term=fragment if slot == "term" else DEFAULT_TERM,
-            inv=fragment if slot == "inv" else DEFAULT_INV,
-        )
+        source = build(slot, fragment)
         try:
             tree = parser.parse(source)
         except Exception as exc:

@@ -1,0 +1,23 @@
+-- The case count_one_trade, count_one_trade.in, written in the block DERIVED. One trade a day; the block FACTORS needs a declaration, so it holds a placeholder that no term reads.
+
+SPECIFICATION count_one_trade VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT trade WHEN 1 <= trades_day
+}
+
+FACTORS {
+  placeholder : Boolean METADATA
+}
+
+DERIVED {
+  trades_day := COUNT ON agent trade WITHIN 1 DAY
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

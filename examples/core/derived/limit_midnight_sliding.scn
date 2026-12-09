@@ -1,0 +1,10 @@
+; The trace of limit_midnight_sliding.in in the format of
+; parser/triel_eval.py, for the specification limit_midnight_sliding.triel of this folder.
+; Its report must be examples/core/derived/limit_midnight_sliding.expected after the SPEC line.
+(scenario limit_midnight_sliding
+  (spec "examples/core/derived/limit_midnight_sliding.triel")
+  (entry "2026-11-02T09:00:00Z" (activate) (data (daily_limit (dec 0.02))))
+  (entry "2026-11-02T23:59:59Z" (tick) (data (daily_limit (dec 0.02)) (amount (dec 0.02))))
+  (entry "2026-11-02T23:59:59Z" (act agent pay must_not) (data (daily_limit (dec 0.02)) (amount (dec 0.02))))
+  (entry "2026-11-03T00:00:01Z" (tick) (data (daily_limit (dec 0.02)) (amount (dec 0.02))))
+  (entry "2026-11-03T00:00:01Z" (act agent pay must_not) (data (daily_limit (dec 0.02)) (amount (dec 0.02)))))

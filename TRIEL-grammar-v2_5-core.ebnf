@@ -15,6 +15,7 @@ specification      ::= declaration_block
                        subject_block
                        terms_block
                        factors_block
+                       [derived_block]
                        [cross_modal_block]
                        invariants_block
                        [modalities_block]
@@ -288,6 +289,65 @@ stale_action       ::= "BLOCK"
 polarity_val       ::= ["-"] decimal_literal
 
 factor_source      ::= identifier
+
+(* -------------------------------------------------------------------------
+   5a. Derived Block (version 2.6, in development)
+   ------------------------------------------------------------------------- *)
+
+derived_block      ::= "DERIVED" "{" derived_decl {"," derived_decl} [","] "}"
+
+derived_decl       ::= identifier ":=" derived_expr
+
+derived_expr       ::= "SUM" identifier "ON" derived_event derived_window
+                     | "TOTAL" identifier "ON" derived_event derived_window
+                     | "COUNT" "ON" derived_event derived_window
+                     | "RECENT" "ON" derived_event "WITHIN" duration_literal
+                     | "RUNNING" "ON" derived_event "WITHIN" duration_literal
+                       ["RESET" "ON" derived_event]
+                     | "OVER" "ON" derived_event "AFTER" duration_literal
+                     | "PAST" identifier ["AFTER" duration_literal]
+
+derived_event      ::= identifier action_expr
+                     | "ARRIVAL" identifier
+
+derived_window     ::= "WITHIN" duration_literal
+                     | "PER" duration_literal ["OFFSET" duration_literal]
+
+(* NOTE ON DERIVED FACTORS: a derived factor is a name whose value at an
+   entry of the trace is computed from the trace up to that entry
+   (formal/core/CORE.md, section 12), not recorded by a host. A condition
+   reads it as it reads a factor. It is declared by its kind alone, so it
+   has no type of its own and none of the clauses of factor_decl: its
+   type is the type of its kind, Decimal for SUM and TOTAL, Integer for
+   COUNT, Boolean for the others.
+     SUM x ON e W      the sum of the values of x at the events e of the
+                       window W, each read at its own entry; no value if
+                       one of them has none (the sum is strict);
+     TOTAL x ON e W    the same sum, plus the value of x at the current
+                       entry when that entry is not itself an event e
+                       (the candidate: what a limit compares);
+     COUNT ON e W      the number of the events e of the window W;
+     RECENT ON e WITHIN d    an event e at most d ago;
+     RUNNING ON e WITHIN d   the first event e has occurred, at most d ago;
+                       with RESET ON r, the first event e after the last
+                       event r (an event that is both r and e is a reset);
+     OVER ON e AFTER d       the first event e occurred more than d ago;
+     PAST x [AFTER d]  the time of the entry is more than d (default 0)
+                       after the time that the DateTime factor x holds.
+   W is WITHIN d, the sliding window of the entries at most d before the
+   current one, the bound included, or PER p [OFFSET o], the calendar
+   window of the periods of length p that start at o (default 0) modulo
+   p, in seconds since 1970-01-01T00:00:00Z. An event e is an action of a
+   subject, with its arguments, matched as the action of a norm is, or
+   ARRIVAL f, the arrival of the factor f. Durations are unsigned and in
+   SECOND, MINUTE, HOUR or DAY; a calendar unit is rejected.
+   The semantic rules of the translator (the summand of SUM and TOTAL is
+   a factor declared Integer or Decimal without MAX_AGE, no derived
+   factor reads a hidden factor or another derived name, a derived name
+   is not read by PRESENT or DEFAULT, is declared once and is not the
+   name of a factor or a subject, a period is not 0, an offset is below
+   its period, a reset is not the event it resets) are listed in rule 14
+   of formal/core/CORE.md, section 10.6. *)
 
 (* -------------------------------------------------------------------------
    6. Type Expressions
@@ -761,6 +821,11 @@ identifier         ::= letter (letter | digit | "_")*
    "W", "WARNING", "WEIGHT", "WHEN", "WITH", "WITHIN", "WITHOUT", "X",
    "YEAR", "YEARS", "ZK"
 
+(* The derived block (§5a) reserves 13 more tokens, on the same terms: *)
+
+   "AFTER", "ARRIVAL", "COUNT", "DERIVED", "OFFSET", "OVER", "PAST", "PER",
+   "RECENT", "RESET", "RUNNING", "SUM", "TOTAL"
+
 (* IMPLEMENTATION NOTE — single-letter LTL operators: six of the
    reserved tokens above ("F", "G", "R", "U", "W", "X") are single
    uppercase letters, used as LTL temporal operators in Section 8
@@ -1071,6 +1136,16 @@ hex_digit          ::= "0".."9" | "a".."f" | "A".."F"
    -----------------------------------------------------------
    FACTORS {
      parser_progress : Progress<BuildStatus> METADATA SOURCE build_system
+   }
+
+   Example 9: Derived factors (version 2.6, in development)
+   -----------------------------------------------------------
+   DERIVED {
+     day_total := TOTAL amount ON agent pay WITHIN 1 DAY,
+     trades := COUNT ON agent trade(venue) PER 1 DAY OFFSET 9 HOURS,
+     in_grace := RUNNING ON ARRIVAL end_notice WITHIN 90 DAYS
+                 RESET ON ARRIVAL restored_notice,
+     expired := PAST valid_until AFTER 5 MINUTES
    }
 
    =========================================================================

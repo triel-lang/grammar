@@ -577,6 +577,8 @@ class Translation:
         """The declared type of a factor_ref, "unknown" if a type on the way was
         rejected, or None (after a rejection) if the name is not declared."""
         names = [ident(c) for c in subtrees(t)]
+        if names[0] in self.derived and names[0] not in self.factors:
+            return self.derived[names[0]] if len(names) == 1 else self.reject("undeclared field")
         if names[0] not in self.factors:
             return self.reject("undeclared factor")
         if names[0] in self.hidden:
@@ -765,6 +767,8 @@ class Translation:
             return ["eq", ["name", self.path(x)], ["const", ["bool", "true"]]]
         if x.data == "presence_expr":
             r = subtrees(x)[0]
+            if ident(subtrees(r)[0]) in self.derived:
+                return self.reject("PRESENT of a derived name")
             ty = self.path_type(r)
             if ty is None:
                 return None
@@ -828,6 +832,8 @@ class Translation:
     def default(self, t: Tree):
         """DEFAULT(f, d) as a value; self.operand_type is left as the type of f."""
         f, d = subtrees(t)
+        if ident(subtrees(f)[0]) in self.derived:
+            return self.reject("DEFAULT of a derived name")
         ty = self.path_type(f)
         if ty is None:
             return None
@@ -1215,6 +1221,114 @@ class Translation:
             return None if e is None or dl is None else ["invariant", name, ["eventually_within", e, dl]]
         return None if e is None else ["invariant", name, [op.lower(), e]]
 
+    # --- derived factors (the block DERIVED) --------------------------------
+    #
+    # The block DERIVED (version 2.6, in development; CORE.md 10.6, rule 14)
+    # is the list (derived DF*) of the evaluator, written after (factors ...) in
+    # the order of the block, and only when the block is there. SUM, TOTAL and
+    # COUNT are sum, tot and cnt; RECENT, RUNNING and OVER are recent, running
+    # and over; RUNNING with RESET is since; PAST is past. WITHIN d is
+    # (sliding S) and PER p OFFSET o is (calendar P O), in seconds; an action
+    # of a subject is (act S ACT) and ARRIVAL f is (arrive F). A derived name is
+    # not in (factors ...); a condition reads it with the type of its kind:
+    # Decimal for SUM and TOTAL, Integer for COUNT, Boolean for the others, so
+    # a deadline or FROM read from it is a deadline or FROM of a non-DateTime
+    # factor. Rejected: a derived name declared twice ("duplicate derived
+    # name"), the name of a factor or a subject, a summand or a factor of an
+    # ARRIVAL or of PAST that is another derived name or a hidden factor, a
+    # summand that is not a factor declared Integer or Decimal or that has
+    # MAX_AGE, PAST of a factor that is not a DateTime, a calendar period of 0,
+    # an offset not below its period, a reset equal to the event it resets,
+    # and PRESENT or DEFAULT of a derived name.
+
+    derived = {}         # derived name -> the type of its kind; derived_block binds a new dict
+    derived_list = None  # the elements of (derived ...), when the block is there
+
+    def derived_block(self, t: Tree, factors_block: Tree):
+        """The elements of the list (derived ...), one for each declaration of the
+        block, in its order; None in the place of a declaration that is rejected.
+        The names and their types are recorded first, so that every condition and
+        every declaration sees all of them."""
+        decls = [(ident(subtrees(d)[0]), subtrees(d)[1]) for d in subtrees(t)]
+        self.derived = {}
+        for name, e in decls:
+            if name in self.derived:
+                self.reject("duplicate derived name")
+            if name in self.factors:
+                self.reject("derived name and factor with the same name")
+            if name in self.subject_names:
+                self.reject("subject and derived name with the same name")
+            self.derived[name] = DERIVED_TYPES[tokens(e)[0]]
+        aged = {ident(subtrees(f)[0]) for f in subtrees(factors_block) if "MAX_AGE" in tokens(f)}
+        return [self.derived_decl(name, e, aged) for name, e in decls]
+
+    def derived_decl(self, name, e: Tree, aged):
+        """One element of (derived ...): the kind of e with the name (path NAME)."""
+        kw = tokens(e)[0]
+        parts = subtrees(e)
+        y = ["path", name]
+        if kw in ("SUM", "TOTAL"):
+            x = self.derived_operand(parts[0])
+            if x is not None and self.factors[x] is not None and self.factors[x] not in NUMERIC:
+                x = self.reject("summand not Integer or Decimal")
+            if x is not None and x in aged:
+                x = self.reject("MAX_AGE on the summand of a sum")
+            ev, w = self.derived_event(parts[1]), self.derived_window(parts[2])
+            return None if x is None or ev is None or w is None else \
+                [{"SUM": "sum", "TOTAL": "tot"}[kw], y, ["path", x], w, ev]
+        if kw == "COUNT":
+            ev, w = self.derived_event(parts[0]), self.derived_window(parts[1])
+            return None if ev is None or w is None else ["cnt", y, w, ev]
+        if kw == "PAST":
+            x = self.derived_operand(parts[0])
+            if x is not None and self.factors[x] is not None and self.factors[x] != ["prim", "datetime"]:
+                x = self.reject("PAST of a non-DateTime factor")
+            k = self.duration(parts[1]) if len(parts) > 1 else 0
+            return None if x is None or k is None else ["past", y, ["path", x], k]
+        ev, k = self.derived_event(parts[0]), self.duration(parts[1])
+        if "RESET" in tokens(e):
+            r = self.derived_event(parts[2])
+            if ev is not None and r is not None and r == ev:
+                r = self.reject("reset equal to the event")
+            return None if ev is None or k is None or r is None else ["since", y, ev, r, k]
+        return None if ev is None or k is None else [kw.lower(), y, ev, k]
+
+    def derived_operand(self, t: Tree):
+        """The factor that a derived factor reads, by its name: the summand of SUM
+        and TOTAL, the factor of ARRIVAL and of PAST. It is a factor declared in
+        FACTORS that is not hidden; None (after a rejection) otherwise."""
+        x = ident(t)
+        if x in self.derived:
+            return self.reject("derived factor over a derived name")
+        if x not in self.factors:
+            return self.reject("undeclared factor")
+        if x in self.hidden:
+            return self.reject("derived factor over a hidden factor")
+        return x
+
+    def derived_event(self, t: Tree):
+        """An event: (act S ACT), an action of a subject matched as the action of a
+        norm, or (arrive F), the arrival of the factor F."""
+        if "ARRIVAL" in tokens(t):
+            f = self.derived_operand(subtrees(t)[0])
+            return None if f is None else ["arrive", f]
+        s = self.subject(subtrees(t)[0])
+        a = self.action(subtrees(t)[1])
+        return None if a is None else ["act", s, a]
+
+    def derived_window(self, t: Tree):
+        """WITHIN d, (sliding S); PER p [OFFSET o], (calendar P O); in seconds."""
+        ds = [self.duration(d) for d in subtrees(t)]
+        if any(d is None for d in ds):
+            return None
+        if "WITHIN" in tokens(t):
+            return ["sliding", ds[0]]
+        if ds[0] == 0:
+            return self.reject("calendar period of 0")
+        if len(ds) > 1 and ds[1] >= ds[0]:
+            return self.reject("calendar offset not below the period")
+        return ["calendar", ds[0], ds[1] if len(ds) > 1 else 0]
+
     # --- specification ----------------------------------------------------
 
     def specification(self, t: Tree):
@@ -1229,6 +1343,8 @@ class Translation:
         for f in subtrees(blocks["factors_block"]):
             factors += self.factor(f)
         self.check_zk()
+        if "derived_block" in blocks:
+            self.derived_list = self.derived_block(blocks["derived_block"], blocks["factors_block"])
         terms = []
         tops = []
         elements = [subtrees(el)[0] for el in subtrees(blocks["terms_block"])]
@@ -1259,6 +1375,18 @@ class Translation:
         if not self.rejected:
             self.core = ["spec", ["factors"] + factors, ["terms"] + terms,
                          ["invariants"] + invs]
+            if self.derived_list is not None:
+                self.core[2:2] = [["derived"] + self.derived_list]
+
+
+# --- The block DERIVED: its rules and the types of its kinds -----------------
+
+RULES.update({"derived_block": "core", "derived_decl": "core", "derived_expr": "core",
+              "derived_event": "core", "derived_window": "core"})
+# The type of a derived name, by the keyword of its kind (CORE.md 12.3, decision 8).
+DERIVED_TYPES = {"SUM": ["prim", "decimal"], "TOTAL": ["prim", "decimal"], "COUNT": ["prim", "int"],
+                 "RECENT": ["prim", "bool"], "RUNNING": ["prim", "bool"], "OVER": ["prim", "bool"],
+                 "PAST": ["prim", "bool"]}
 
 
 def referable(x):
@@ -1388,7 +1516,7 @@ def show_action(a) -> str:
 
 def monitored_actions(core):
     """The objects that --actions prints for an accepted specification."""
-    terms = core[2][1:]
+    terms = next(x for x in core[1:] if x[0] == "terms")[1:]
     out = {}
 
     def pair(s, a):

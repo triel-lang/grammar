@@ -1260,3 +1260,260 @@ def test_scenario_matches_the_expected_output(scn):
     r = run([str(PARSER / "triel_eval.py"), str(scn)], cwd=REPO)
     assert r.returncode == 0, r.stderr
     assert r.stdout.splitlines() == scn.with_suffix(".expected").read_text(encoding="utf-8").splitlines()
+
+
+# --- derived factors: the block DERIVED (formal/core/CORE.md 10.6, rule 14) ----
+
+DF = ("amount : Decimal METADATA, n : Integer METADATA, limit : Decimal METADATA, "
+      "alarm : Boolean METADATA, restored : Boolean METADATA, until : DateTime METADATA, "
+      "label : String METADATA, flag : Boolean METADATA")
+
+
+def dspec(derived, terms="a MUST_NOT pay WHEN limit < d", factors=DF, invariants="i : ALWAYS(alarm)",
+          decl=""):
+    """A specification with the block DERIVED { derived } after FACTORS."""
+    return (f"SPECIFICATION t VERSION 1.0.0 {decl}\n"
+            "SUBJECTS { a : PARTY, b2 : PARTY }\n"
+            f"TERMS {{ {terms} }}\nFACTORS {{ {factors} }}\nDERIVED {{ {derived} }}\n"
+            f"INVARIANTS {{ {invariants} }}\n")
+
+
+@pytest.mark.parametrize("derived, element", [
+    ("d := SUM amount ON a pay WITHIN 100 SECONDS",
+     '(sum (path "d") (path "amount") (sliding 100) (act "a" "pay"))'),
+    ("d := TOTAL amount ON a pay WITHIN 1 DAY",
+     '(tot (path "d") (path "amount") (sliding 86400) (act "a" "pay"))'),
+    ("d := TOTAL n ON a pay PER 1 DAY",
+     '(tot (path "d") (path "n") (calendar 86400 0) (act "a" "pay"))'),
+    ("d := SUM amount ON a pay PER 100 SECONDS OFFSET 50 SECONDS",
+     '(sum (path "d") (path "amount") (calendar 100 50) (act "a" "pay"))'),
+    ("d := COUNT ON a transfer(1, b2, n) WITHIN 1 HOUR",
+     '(cnt (path "d") (sliding 3600) (act "a" (action "transfer" (int 1) (path "b2") (path "n"))))'),
+    ("d := COUNT ON ARRIVAL alarm WITHIN 0 SECONDS",
+     '(cnt (path "d") (sliding 0) (arrive "alarm"))'),
+])
+def test_derived_numbers_are_the_list_of_the_evaluator(derived, element):
+    out = core(dspec(derived))
+    assert '(derived ' + element + ')' in out
+    assert out.index("(factors ") < out.index("(derived ") < out.index("(terms ")
+
+
+@pytest.mark.parametrize("derived, element", [
+    ("d := RECENT ON ARRIVAL alarm WITHIN 60 SECONDS", '(recent (path "d") (arrive "alarm") 60)'),
+    ("d := RUNNING ON a pay WITHIN 25 SECONDS", '(running (path "d") (act "a" "pay") 25)'),
+    ("d := RUNNING ON ARRIVAL alarm WITHIN 90 DAYS RESET ON ARRIVAL restored",
+     '(since (path "d") (arrive "alarm") (arrive "restored") 7776000)'),
+    ("d := RUNNING ON ARRIVAL alarm WITHIN 1 MINUTE RESET ON a stop",
+     '(since (path "d") (arrive "alarm") (act "a" "stop") 60)'),
+    ("d := OVER ON ARRIVAL alarm AFTER 60 SECONDS", '(over (path "d") (arrive "alarm") 60)'),
+    ("d := PAST until", '(past (path "d") (path "until") 0)'),
+    ("d := PAST until AFTER 5 MINUTES", '(past (path "d") (path "until") 300)'),
+])
+def test_derived_truth_values_are_the_list_of_the_evaluator(derived, element):
+    assert '(derived ' + element + ')' in core(dspec(derived, terms="a MUST_NOT pay WHEN d"))
+
+
+def test_derived_list_keeps_the_order_and_not_the_factors():
+    out = core(dspec("d := TOTAL amount ON a pay WITHIN 1 DAY, c := COUNT ON a pay WITHIN 1 DAY,",
+                     terms="a MUST_NOT pay WHEN limit < d OR c >= 2"))
+    assert '(derived (tot (path "d")' in out and out.index('(tot (path "d")') < out.index('(cnt (path "c")')
+    assert '(factor "d"' not in out and '(factor "c"' not in out
+
+
+def test_no_block_no_list():
+    assert "(derived" not in core(spec())
+
+
+@pytest.mark.parametrize("derived, cond, why", [
+    ("d := SUM amount ON a pay WITHIN 1 DAY", "d", ["non-Boolean condition"]),
+    ("d := TOTAL amount ON a pay WITHIN 1 DAY", "d == true", ["comparison of different types"]),
+    ("d := COUNT ON a pay WITHIN 1 DAY", "d == label", ["comparison of different types"]),
+    ("d := RECENT ON a pay WITHIN 1 DAY", "d < 1", ["ordering comparison of a non-number"]),
+    ("d := PAST until", "d == until", ["comparison of different types"]),
+    ("d := COUNT ON a pay WITHIN 1 DAY", "d.x > 1", ["undeclared field"]),
+])
+def test_a_derived_name_has_the_type_of_its_kind(derived, cond, why):
+    assert rejected(dspec(derived, terms=f"a MUST_NOT pay WHEN {cond}")) == why
+
+
+@pytest.mark.parametrize("derived, cond", [
+    ("d := SUM amount ON a pay WITHIN 1 DAY", "d > 2.5 AND d == n"),
+    ("d := COUNT ON a pay WITHIN 1 DAY", "d >= 2 AND d == 2.0"),
+    ("d := OVER ON a pay AFTER 1 DAY", "d AND d != flag"),
+])
+def test_a_derived_name_is_read_with_the_type_of_its_kind(derived, cond):
+    assert "(derived " in core(dspec(derived, terms=f"a MUST_NOT pay WHEN {cond}"))
+
+
+ZKF = DF + ", z : ZK<Integer> PROVES(self >= 0) METADATA"
+
+
+@pytest.mark.parametrize("derived, factors, why", [
+    # over a hidden factor
+    ("d := SUM z ON a pay WITHIN 1 DAY", ZKF, ["derived factor over a hidden factor"]),
+    ("d := COUNT ON ARRIVAL z WITHIN 1 DAY", ZKF, ["derived factor over a hidden factor"]),
+    # over another derived name, in any order
+    ("e := COUNT ON a pay WITHIN 1 DAY, d := TOTAL e ON a pay WITHIN 1 DAY", DF,
+     ["derived factor over a derived name"]),
+    ("d := TOTAL e ON a pay WITHIN 1 DAY, e := COUNT ON a pay WITHIN 1 DAY", DF,
+     ["derived factor over a derived name"]),
+    ("d := RECENT ON ARRIVAL e WITHIN 1 DAY, e := COUNT ON a pay WITHIN 1 DAY", DF,
+     ["derived factor over a derived name"]),
+    ("d := PAST e, e := PAST until", DF, ["derived factor over a derived name"]),
+    # the summand of a sum
+    ("d := SUM label ON a pay WITHIN 1 DAY", DF, ["summand not Integer or Decimal"]),
+    ("d := TOTAL flag ON a pay WITHIN 1 DAY", DF, ["summand not Integer or Decimal"]),
+    ("d := TOTAL until ON a pay WITHIN 1 DAY", DF, ["summand not Integer or Decimal"]),
+    ("d := TOTAL o ON a pay WITHIN 1 DAY", DF + ", o : Optional<Decimal> METADATA",
+     ["summand not Integer or Decimal"]),
+    ("d := TOTAL r ON a pay WITHIN 1 DAY", DF + ", r : Record { x : Decimal } METADATA",
+     ["summand not Integer or Decimal"]),
+    ("d := TOTAL s ON a pay WITHIN 1 DAY", DF + ", s : Decimal METADATA MAX_AGE 1 HOUR ON_STALE BLOCK",
+     ["MAX_AGE on the summand of a sum"]),
+    ("d := SUM s ON a pay WITHIN 1 DAY", DF + ", s : Decimal METADATA MAX_AGE 1 HOUR ON_STALE USE_LAST",
+     ["MAX_AGE on the summand of a sum"]),
+    # names
+    ("d := COUNT ON a pay WITHIN 1 DAY, d := COUNT ON a pay WITHIN 2 DAYS", DF, ["duplicate derived name"]),
+    ("amount := COUNT ON a pay WITHIN 1 DAY, d := COUNT ON a pay WITHIN 1 DAY", DF,
+     ["derived name and factor with the same name"]),
+    ("b2 := COUNT ON a pay WITHIN 1 DAY, d := COUNT ON a pay WITHIN 1 DAY", DF,
+     ["subject and derived name with the same name"]),
+    ("d := TOTAL x ON a pay WITHIN 1 DAY", DF, ["undeclared factor"]),
+    ("d := RECENT ON ARRIVAL x WITHIN 1 DAY", DF, ["undeclared factor"]),
+    ("d := COUNT ON c pay WITHIN 1 DAY", DF, ["undeclared subject"]),
+    ("d := COUNT ON a pay(x) WITHIN 1 DAY", DF, ["action argument (undeclared name)"]),
+    # windows and durations
+    ("d := TOTAL amount ON a pay PER 0 SECONDS", DF, ["calendar period of 0"]),
+    ("d := COUNT ON a pay PER 0 DAYS OFFSET 5 SECONDS", DF, ["calendar period of 0"]),
+    ("d := TOTAL amount ON a pay WITHIN 1 MONTH", DF, ["calendar unit"]),
+    ("d := TOTAL amount ON a pay PER 1 YEAR", DF, ["calendar unit"]),
+    ("d := COUNT ON a pay PER 1 DAY OFFSET 2 BUSINESS_DAYS", DF, ["calendar unit"]),
+    ("d := RECENT ON a pay WITHIN 1 MONTH", DF, ["calendar unit"]),
+    ("d := OVER ON a pay AFTER 2 YEARS", DF, ["calendar unit"]),
+    ("d := PAST until AFTER 1 BUSINESS_DAY", DF, ["calendar unit"]),
+    # PAST reads a time
+    ("d := PAST n", DF, ["PAST of a non-DateTime factor"]),
+    # an offset is below its period; a reset is not the event it resets
+    ("d := TOTAL amount ON a pay PER 1 DAY OFFSET 25 HOURS", DF, ["calendar offset not below the period"]),
+    ("d := COUNT ON a pay PER 1 HOUR OFFSET 60 MINUTES", DF, ["calendar offset not below the period"]),
+    ("d := RUNNING ON a pay WITHIN 1 DAY RESET ON a pay", DF, ["reset equal to the event"]),
+    ("d := RUNNING ON ARRIVAL alarm WITHIN 1 DAY RESET ON ARRIVAL alarm", DF, ["reset equal to the event"]),
+])
+def test_derived_declaration_rejections(derived, factors, why):
+    decl = 'PROOF_SYSTEM: GROTH16 CURVE: "BN254"' if "ZK" in factors else ""
+    assert rejected(dspec(derived, terms="a MUST b", factors=factors, decl=decl)) == why
+
+
+@pytest.mark.parametrize("derived, element", [
+    # just below the period, and a reset that differs from the event only in its arguments
+    ("d := COUNT ON a pay PER 1 HOUR OFFSET 59 MINUTES", '(cnt (path "d") (calendar 3600 3540) (act "a" "pay"))'),
+    ("d := RUNNING ON a pay(1) WITHIN 1 DAY RESET ON a pay(2)",
+     '(since (path "d") (act "a" (action "pay" (int 1))) (act "a" (action "pay" (int 2))) 86400)'),
+])
+def test_derived_offset_and_reset_accepted(derived, element):
+    assert element in core(dspec(derived, terms="a MUST b", factors=DF))
+
+
+@pytest.mark.parametrize("terms, invariants, why", [
+    ("a MUST_NOT pay WHEN PRESENT(d)", "i : ALWAYS(alarm)", ["PRESENT of a derived name"]),
+    ("a MUST_NOT pay WHEN DEFAULT(d, 0) > 1", "i : ALWAYS(alarm)", ["DEFAULT of a derived name"]),
+    ("a MUST b", "i : ALWAYS(NOT PRESENT(d))", ["PRESENT of a derived name"]),
+    ("a MUST b", "i : ALWAYS(DEFAULT(d, 0) == n)", ["DEFAULT of a derived name"]),
+    ("a MUST b; a ON_BREACH PENALTY DEFAULT(d, 0)", "i : ALWAYS(alarm)", ["DEFAULT of a derived name"]),
+    # a derived name is a number or a truth value, never a time: the rules of today reject it
+    # as a deadline, as FROM and as the deadline of EVENTUALLY
+    ("a MUST b BY d", "i : ALWAYS(alarm)", ["deadline of a non-DateTime factor"]),
+    ("a MUST b BY d + 1 DAY", "i : ALWAYS(alarm)", ["deadline of a non-DateTime factor"]),
+    ("a MUST b WITHIN d", "i : ALWAYS(alarm)", ["deadline of a non-DateTime factor"]),
+    ("a MUST b BY 1 DAY FROM d", "i : ALWAYS(alarm)", ["FROM of a non-DateTime factor"]),
+    ("a MUST b", "i : EVENTUALLY(alarm) WITHIN d", ["deadline of a non-DateTime factor"]),
+])
+def test_derived_name_in_present_default_deadline_and_from(terms, invariants, why):
+    for derived in ("d := COUNT ON a pay WITHIN 1 DAY", "d := PAST until"):
+        assert rejected(dspec(derived, terms=terms, invariants=invariants, decl='CURRENCY: "EUR"')) == why
+
+
+def test_a_derived_name_in_a_penalty_and_an_invariant():
+    out = core(dspec("d := TOTAL amount ON a pay WITHIN 1 DAY", terms="a MUST b; a ON_BREACH PENALTY d",
+                     invariants="i : ALWAYS(d <= limit)", decl='CURRENCY: "EUR"'))
+    assert '(penalty (val (name (path "d"))) (none))' in out
+    assert '(le (name (path "d")) (name (path "limit")))' in out
+
+
+@pytest.mark.parametrize("derived", [
+    # the clauses of a factor are not admitted with a derived name
+    "d := TOTAL amount ON a pay WITHIN 1 DAY MAX_AGE 1 HOUR",
+    "d := TOTAL amount ON a pay WITHIN 1 DAY ON_STALE BLOCK",
+    "d := TOTAL amount ON a pay WITHIN 1 DAY SOURCE a",
+    "d := TOTAL amount ON a pay WITHIN 1 DAY METADATA",
+    "d : Decimal := TOTAL amount ON a pay WITHIN 1 DAY",
+    # durations are unsigned; a name is one name; the eight kinds, two windows, two events
+    "d := TOTAL amount ON a pay WITHIN -1 DAY",
+    "d := PAST until AFTER -5 SECONDS",
+    "d := COUNT ON a pay PER 1 DAY OFFSET -1 HOUR",
+    "d.e := COUNT ON a pay WITHIN 1 DAY",
+    "d := AVG amount ON a pay WITHIN 1 DAY",
+    "d := TOTAL amount.x ON a pay WITHIN 1 DAY",
+    "d := TOTAL amount ON a pay",
+    "d := COUNT ON a pay OFFSET 1 HOUR",
+    "d := COUNT ON pay WITHIN 1 DAY",
+    "d := COUNT ON ARRIVAL alarm.x WITHIN 1 DAY",
+    "d := RECENT ON a pay WITHIN 1 DAY RESET ON a stop",
+    "d := OVER ON a pay WITHIN 1 DAY",
+    "d := RUNNING ON a pay AFTER 1 DAY",
+    "d := PAST until + 1 DAY",
+    "",
+])
+def test_derived_declarations_that_do_not_parse(derived):
+    with pytest.raises(UnexpectedInput):
+        translate(dspec(derived, terms="a MUST b"))
+
+
+@pytest.mark.parametrize("word", ["AFTER", "ARRIVAL", "COUNT", "DERIVED", "OFFSET", "OVER", "PAST",
+                                  "PER", "RECENT", "RESET", "RUNNING", "SUM", "TOTAL"])
+def test_the_words_of_the_block_are_reserved(word):
+    with pytest.raises(UnexpectedInput):
+        translate(spec(factors=f"{word} : Boolean METADATA", invariants=f"i : ALWAYS({word})"))
+    assert core(spec(factors=f"{word.lower()} : Boolean METADATA", invariants=f"i : ALWAYS({word.lower()})"))
+
+
+def test_the_block_stands_after_factors():
+    src = dspec("d := COUNT ON a pay WITHIN 1 DAY")
+    moved = src.replace("DERIVED { d := COUNT ON a pay WITHIN 1 DAY }\n", "").replace(
+        "INVARIANTS { i : ALWAYS(alarm) }\n", "INVARIANTS { i : ALWAYS(alarm) }\nDERIVED { d := COUNT ON a pay WITHIN 1 DAY }\n")
+    with pytest.raises(UnexpectedInput):
+        translate(moved)
+
+
+def test_actions_lists_the_prohibitions_of_a_specification_with_derived_factors(tmp_path):
+    f = tmp_path / "d.triel"
+    f.write_text(dspec("d := TOTAL amount ON a pay WITHIN 1 DAY",
+                       terms="a MUST_NOT pay WHEN limit < d; a MUST_NOT refund(1) WHEN d < 0"), encoding="utf-8")
+    r = run([str(PARSER / "triel_to_core.py"), "--actions", str(f)])
+    assert r.returncode == 0, r.stderr
+    assert [line.rstrip(",") for line in r.stdout.splitlines() if line.startswith("{")] == [
+        '{"subject": "a", "action": "pay", "monitors": [1], "monitor_actions": {"1": "pay"}, '
+        '"composite_prohibitions": []}',
+        '{"subject": "a", "action": "refund", "monitors": [2], "monitor_actions": {"2": "refund(1)"}, '
+        '"composite_prohibitions": []}']
+
+
+@needs_evaluator
+def test_a_derived_factor_reaches_the_evaluator(tmp_path):
+    """A limit of 0.02 a day on the total with the candidate: the third payment of 0.01 is blocked
+    (the case limit_day_total of examples/core/derived, written as a specification)."""
+    s = tmp_path / "limit.triel"
+    s.write_text(dspec("d := TOTAL amount ON a pay WITHIN 1 DAY"), encoding="utf-8")
+    entries = ['(entry "2026-11-02T08:20:00Z" (activate) (data (limit (dec 0.02))))']
+    for h in ("09", "10", "11"):
+        data = "(data (limit (dec 0.02)) (amount (dec 0.01)))"
+        entries += [f'(entry "2026-11-02T{h}:20:00Z" (tick) {data})',
+                    f'(entry "2026-11-02T{h}:20:00Z" (act a pay must_not) {data})']
+    scn = tmp_path / "limit.scn"
+    scn.write_text(f'(scenario limit (spec "{s.as_posix()}")\n  ' + "\n  ".join(entries) + ")\n", encoding="utf-8")
+    r = run([str(PARSER / "triel_eval.py"), str(scn)], cwd=REPO)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == ["SPEC t", "ACTIVATION OK", "BLOCK OK", "TYPES OK",
+                                     "TERM 1 MUST_NOT a pay : BREACHED 1793618400",
+                                     "INVARIANT i : U",
+                                     "MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW ENTRY 6 BLOCK"]

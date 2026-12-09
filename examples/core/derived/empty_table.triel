@@ -1,0 +1,28 @@
+-- The case empty_table, empty_table.in: a specification
+-- with no block DERIVED, so the translator writes no list (derived ...),
+-- which counts as the empty table. A copy of examples/core/core_deadline_cure.triel.
+
+SPECIFICATION empty_table VERSION 1.0.0
+    CURRENCY: "USD"
+
+SUBJECTS {
+  seller : PARTY,
+  buyer  : PARTY
+}
+
+TERMS {
+  seller MUST deliver_goods BY DATETIME("2026-08-01T00:00:00Z");
+  seller ON_BREACH
+    PENALTY 500,
+    NOTIFY buyer,
+    CURE_BY 5 DAYS;
+  seller MUST_NOT ship_unsealed WHEN NOT PRESENT(seal.id)
+}
+
+FACTORS {
+  seal : Record { id : Optional<String>, checked : Boolean } METADATA SOURCE seller
+}
+
+INVARIANTS {
+  seal_checked : SAFETY : ALWAYS(PRESENT(seal.id) IMPLIES seal.checked == true)
+}

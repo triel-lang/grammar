@@ -13,8 +13,8 @@ added or changed is checked without editing this script:
     be, production by production, the text of the same production in
     TRIEL-grammar-v2_5-core.ebnf (whitespace aside);
   * every "Example N:" of the USAGE EXAMPLES of the EBNF must parse with the
-    rule its first keyword names (a declaration header, a FACTORS, INVARIANTS
-    or CROSS_MODAL block), and so must the desugaring of Progress<T>;
+    rule its first keyword names (a declaration header, a FACTORS, DERIVED,
+    INVARIANTS or CROSS_MODAL block), and so must the desugaring of Progress<T>;
   * every inline `...` span of the documents that contains PROVES must parse
     as a type.
 
@@ -34,7 +34,8 @@ EBNF = REPO / "TRIEL-grammar-v2_5-core.ebnf"
 DOCUMENTS = ["TECHNICAL_REPORT.md", "README.md", "FOUNDATIONS.md", "formal/core/CORE.md",
              "examples/core/README.md", "parser/README.md"]
 RULE_OF_KEYWORD = {"SPECIFICATION": "declaration_block", "FACTORS": "factors_block",
-                   "INVARIANTS": "invariants_block", "CROSS_MODAL": "cross_modal_block"}
+                   "INVARIANTS": "invariants_block", "CROSS_MODAL": "cross_modal_block",
+                   "DERIVED": "derived_block"}
 STARTS = ["start", "type_expr"] + sorted(set(RULE_OF_KEYWORD.values()))
 
 

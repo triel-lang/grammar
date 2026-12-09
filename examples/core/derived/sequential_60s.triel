@@ -1,0 +1,24 @@
+-- The case sequential_60s, sequential_60s.in, written in the block DERIVED. A total over a sliding window of 60 seconds.
+
+SPECIFICATION sequential_60s VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN daily_limit < window_total
+}
+
+FACTORS {
+  amount      : Decimal METADATA,
+  daily_limit : Decimal METADATA
+}
+
+DERIVED {
+  window_total := TOTAL amount ON agent pay WITHIN 60 SECONDS
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

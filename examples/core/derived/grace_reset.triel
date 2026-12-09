@@ -1,0 +1,27 @@
+-- The case grace_reset, grace_reset.in, written in the block DERIVED. The same period, reset by the notice of a restoration.
+
+SPECIFICATION grace_reset VERSION 1.0.0
+
+SUBJECTS {
+  program : PARTY
+}
+
+TERMS {
+  program MUST_NOT use_identity
+    WHEN NOT (basis_valid == true) AND NOT (in_grace == true)
+}
+
+FACTORS {
+  basis_valid           : Boolean METADATA,
+  basis_end_notice      : Boolean METADATA,
+  basis_restored_notice : Boolean METADATA
+}
+
+DERIVED {
+  in_grace := RUNNING ON ARRIVAL basis_end_notice WITHIN 90 DAYS
+              RESET ON ARRIVAL basis_restored_notice
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}
