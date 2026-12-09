@@ -857,6 +857,10 @@ bind :: forall a b. Maybe a -> (a -> Maybe b) -> Maybe b;
 bind Nothing f = Nothing;
 bind (Just x) f = f x;
 
+tl :: forall a. [a] -> [a];
+tl [] = [];
+tl (x21 : x22) = x22;
+
 product :: forall a b. [a] -> [b] -> [(a, b)];
 product [] uu = [];
 product (x : xs) ys = map (\ a -> (x, a)) ys ++ product xs ys;
@@ -1059,6 +1063,9 @@ else_handlers_ok blk =
               }))
     (upt zero_nat (size_list blk));
 
+sta :: forall a b c d e. (a -> Maybe b, (c, Event a d e)) -> a -> Maybe b;
+sta (sigma, (tau, e)) = sigma;
+
 evalV :: forall a b. Vexp a b -> (a -> Maybe b) -> Maybe b;
 evalV (VConst v) sigma = Just v;
 evalV (VName x) sigma = sigma x;
@@ -1112,54 +1119,53 @@ eval (EOr e_1 e_2) sigma = kor (eval e_1 sigma) (eval e_2 sigma);
 eval (EImp e_1 e_2) sigma = kimp (eval e_1 sigma) (eval e_2 sigma);
 eval (EPresent x) sigma = Just (not (is_none (sigma x)));
 
-sta :: forall a b c d e. (a -> Maybe b, (c, Event a d e)) -> a -> Maybe b;
-sta (sigma, (tau, e)) = sigma;
-
-st :: forall a b c d e.
-        [(a -> Maybe b, (c, Event a d e))] -> Nat -> a -> Maybe b;
-st pi j = sta (nth pi j);
-
-inv_eval ::
+xinv ::
   forall a b c d.
     (Eq b,
       Value_order b) => Inv a b ->
                           [(a -> Maybe b, (Int, Event a c d))] -> Maybe Bool;
-inv_eval (Always phi) pi =
-  (if any (\ j -> eval phi (st pi j) == Just False)
-        (upt zero_nat (size_list pi))
-    then Just False else Nothing);
-inv_eval (Eventually phi) pi =
-  (if any (\ j -> eval phi (st pi j) == Just True) (upt zero_nat (size_list pi))
-    then Just True else Nothing);
-inv_eval (Next phi) pi =
-  (if less_nat one_nat (size_list pi) then eval phi (st pi one_nat)
-    else Nothing);
+xinv iota pi =
+  (case iota of {
+    Always phi ->
+      (if any (\ e -> eval phi (sta e) == Just False) pi then Just False
+        else Nothing);
+    Eventually phi ->
+      (if any (\ e -> eval phi (sta e) == Just True) pi then Just True
+        else Nothing);
+    Next phi -> (case tl pi of {
+                  [] -> Nothing;
+                  e : _ -> eval phi (sta e);
+                });
+  });
 
 tstamp :: forall a b c d e. (a -> Maybe b, (c, Event a d e)) -> c;
 tstamp (sigma, (tau, e)) = tau;
 
-time :: forall a b c d. [(a -> Maybe b, (Int, Event a c d))] -> Nat -> Int;
-time pi j = tstamp (nth pi j);
+xpast :: forall a b c d. Int -> [(a -> Maybe b, (Int, Event a c d))] -> Bool;
+xpast d pi = any (\ e -> less_int d (tstamp e)) pi;
 
-passed :: forall a b c d. Int -> [(a -> Maybe b, (Int, Event a c d))] -> Bool;
-passed d pi = any (\ j -> less_int d (time pi j)) (upt zero_nat (size_list pi));
-
-ew_eval ::
+xew ::
   forall a b c d.
     (Eq b,
       Value_order b) => Expr a b ->
                           Int ->
                             [(a -> Maybe b, (Int, Event a c d))] -> Maybe Bool;
-ew_eval phi d pi =
-  (if any (\ j -> less_eq_int (time pi j) d && eval phi (st pi j) == Just True)
-        (upt zero_nat (size_list pi))
+xew phi d pi =
+  (if any (\ e -> less_eq_int (tstamp e) d && eval phi (sta e) == Just True) pi
     then Just True
-    else (if passed d pi &&
-               all (\ j ->
-                     (if less_eq_int (time pi j) d
-                       then eval phi (st pi j) == Just False else True))
-                 (upt zero_nat (size_list pi))
+    else (if xpast d pi &&
+               all (\ e ->
+                     (if less_eq_int (tstamp e) d
+                       then eval phi (sta e) == Just False else True))
+                 pi
            then Just False else Nothing));
+
+time :: forall a b c d. [(a -> Maybe b, (Int, Event a c d))] -> Nat -> Int;
+time pi j = tstamp (nth pi j);
+
+st :: forall a b c d e.
+        [(a -> Maybe b, (c, Event a d e))] -> Nat -> a -> Maybe b;
+st pi j = sta (nth pi j);
 
 sinv_eval ::
   forall a b c d.
@@ -1167,11 +1173,14 @@ sinv_eval ::
       Value_order a) => (a -> Maybe Int) ->
                           Sinv b a ->
                             [(b -> Maybe a, (Int, Event b c d))] -> Maybe Bool;
-sinv_eval t (SInv iota) pi = inv_eval iota pi;
-sinv_eval t (SEventuallyWithin phi d) pi =
-  (case resolve t (time pi zero_nat) (st pi zero_nat) d of {
-    Nothing -> Nothing;
-    Just da -> ew_eval phi da pi;
+sinv_eval t iota pi =
+  (case iota of {
+    SInv i -> xinv i pi;
+    SEventuallyWithin phi d ->
+      (case resolve t (time pi zero_nat) (st pi zero_nat) d of {
+        Nothing -> Nothing;
+        Just da -> xew phi da pi;
+      });
   });
 
 else_deadline ::
@@ -1473,6 +1482,28 @@ xbreach s a c pi = (case pi of {
                      e : b -> xforb s a c (sta e) b;
                    });
 
+xordered :: [Int] -> Bool;
+xordered [] = True;
+xordered [t] = True;
+xordered (t : u : ts) = less_eq_int t u && xordered (u : ts);
+
+xget ::
+  forall a. ((a, (a, a)), ((a, (a, a)), (a, (a, a)))) -> Outcome -> Mode -> a;
+xget v r m = (case v of {
+               (d, (i, w)) -> (case (case r of {
+                                      Done -> d;
+                                      Interrupted -> i;
+                                      Violated -> w;
+                                    })
+                                of {
+                                (x, (y, h)) -> (case m of {
+         Inst -> x;
+         Exec -> y;
+         Held -> h;
+       });
+                              });
+             });
+
 equal_mode :: Mode -> Mode -> Bool;
 equal_mode Exec Held = False;
 equal_mode Held Exec = False;
@@ -1483,6 +1514,361 @@ equal_mode Exec Inst = False;
 equal_mode Held Held = True;
 equal_mode Exec Exec = True;
 equal_mode Inst Inst = True;
+
+xany :: (Mode -> Maybe Bool) -> Maybe Bool;
+xany f = kor (f Inst) (kor (f Exec) (f Held));
+
+xmm :: (Mode -> Maybe Bool) -> (Mode -> Maybe Bool) -> Mode -> Maybe Bool;
+xmm f h m =
+  (case m of {
+    Inst -> kand (f Inst) (h Inst);
+    Exec ->
+      kor (kand (f Inst) (h Exec)) (kand (f Exec) (kor (h Inst) (h Exec)));
+    Held ->
+      kor (kand (f Held) (xany h)) (kand (kor (f Inst) (f Exec)) (h Held));
+  });
+
+xmk ::
+  forall a. (Outcome -> Mode -> a) -> ((a, (a, a)), ((a, (a, a)), (a, (a, a))));
+xmk f =
+  ((f Done Inst, (f Done Exec, f Done Held)),
+    ((f Interrupted Inst, (f Interrupted Exec, f Interrupted Held)),
+      (f Violated Inst, (f Violated Exec, f Violated Held))));
+
+xY :: forall a b c d. (a, (b, (c, d))) -> d;
+xY p = snd (snd (snd p));
+
+xX :: forall a b c d. (a, (b, (c, d))) -> c;
+xX p = fst (snd (snd p));
+
+xS :: forall a b c d. (a, (b, (c, d))) -> a;
+xS p = fst p;
+
+xI :: forall a b c d. (a, (b, (c, d))) -> b;
+xI p = fst (snd p);
+
+xthenc ::
+  (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+     ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+       (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+    (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+       ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+      (Maybe Bool, Maybe Bool))) ->
+    (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+       ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+      (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+           (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+        (Maybe Bool, Maybe Bool))) ->
+      (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+           (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+        (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+           ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+             (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+          (Maybe Bool, Maybe Bool)));
+xthenc p q =
+  (xmk (\ r m ->
+         kor (xget (xS q) r m)
+           (kor (xmm (xget (xS p) Done) (xget (xI q) r) m)
+             (if equal_outcome r Done then Just False else xget (xS p) r m))),
+    (xmk (\ r m ->
+           kor (xmm (xget (xI p) Done) (xget (xI q) r) m)
+             (if equal_outcome r Done then Just False else xget (xI p) r m)),
+      (kor (xX p) (kor (xX q) (kand (xany (xget (xS p) Done)) (xY q))),
+        kor (xY p) (kand (xany (xget (xI p) Done)) (xY q)))));
+
+xkap :: (Outcome -> Maybe Bool) -> Outcome -> Maybe Bool;
+xkap f r = (case r of {
+             Done -> Just False;
+             Interrupted -> kor (f Done) (f Interrupted);
+             Violated -> f Violated;
+           });
+
+xunlc ::
+  forall a b c.
+    (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+       ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+      (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+           (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+        (Maybe Bool, Maybe Bool))) ->
+      (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+           (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+        (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+           ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+             (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+          (a, b))) ->
+        Bool ->
+          Maybe Bool ->
+            (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+               ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+                 (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+              (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+                 ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+                   (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+                (Maybe Bool, Maybe c)));
+xunlc p q c l =
+  (xmk (\ r m ->
+         kor (xget (xS p) r m)
+           (kor (xkap (\ ra -> xget (xS q) ra m) r)
+             (if c then kand (xX p) (xkap (\ ra -> xget (xI q) ra m) r)
+               else Just False))),
+    (xmk (\ r m ->
+           kor (xget (xI p) r m)
+             (if c then kand (xY p) (xkap (\ ra -> xget (xI q) ra m) r)
+               else Just False)),
+      (kand l Nothing, Nothing)));
+
+xdone ::
+  forall a b.
+    (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+       ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+      (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+           (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+        (a, b))) ->
+      Maybe Bool -> Maybe Bool;
+xdone p w = kor (xany (xget (xS p) Done)) (kand w (xany (xget (xI p) Done)));
+
+xorc ::
+  (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+     ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+       (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+    (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+       ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+      (Maybe Bool, Maybe Bool))) ->
+    (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+       ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+      (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+           (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+        (Maybe Bool, Maybe Bool))) ->
+      (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+           (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+        (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+           ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+             (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+          (Maybe Bool, Maybe Bool)));
+xorc p q =
+  (xmk (\ r m -> kor (xget (xS p) r m) (xget (xS q) r m)),
+    (xmk (\ r m -> kor (xget (xI p) r m) (xget (xI q) r m)),
+      (kor (xX p) (xX q), kor (xY p) (xY q))));
+
+xifc ::
+  forall a b.
+    (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+       ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+      (a, (Maybe Bool, b))) ->
+      (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+         ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+           (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+        (a, (Maybe Bool, b))) ->
+        Bool ->
+          (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+             ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+               (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+            (a, (Maybe Bool, b)));
+xifc p q c =
+  (xmk (\ r m -> kor (xget (xS p) r m) (xget (xS q) r m)),
+    ((if c then xI p else xI q),
+      (kor (xX p) (xX q), (if c then xY p else xY q))));
+
+xlf :: Maybe Bool -> [(Maybe Bool, (Bool, Bool))] -> [Maybe Bool];
+xlf c [] = [];
+xlf c ((w, (z, f)) : es) =
+  (case (if z then Just False else kor w (if f then Just False else c)) of {
+    Nothing -> c : xlf Nothing es;
+    Just b -> c : xlf (Just b) es;
+  });
+
+xlv :: [Maybe Bool] -> [Bool] -> [Maybe Bool];
+xlv w z = xlf (Just False) (zip w (map (\ za -> (za, False)) z));
+
+xtm ::
+  forall a b c d e.
+    (Eq b, Value_order b, Eq c,
+      Eq d) => Tm a b c d ->
+                 [(a -> Maybe b, (e, Event a c d))] ->
+                   [Maybe Bool] ->
+                     [Bool] ->
+                       [(((Maybe Bool, (Maybe Bool, Maybe Bool)),
+                           ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+                             (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+                          (((Maybe Bool, (Maybe Bool, Maybe Bool)),
+                             ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+                               (Maybe Bool, (Maybe Bool, Maybe Bool)))),
+                            (Maybe Bool, Maybe Bool)))];
+xtm (TMust s a) pi w z =
+  map (\ (e, l) ->
+        (xmk (\ r m ->
+               (if equal_outcome r Done && equal_mode m Exec && does s a (evt e)
+                 then l else Just False)),
+          (xmk (\ _ _ -> Just False), (l, Just True))))
+    (zip pi (xlv w z));
+xtm (TMay s a c) pi w z =
+  let {
+    cs = map (\ e -> eval c (sta e) == Just True) pi;
+  } in map (\ (e, (cp, (cj, l))) ->
+             (xmk (\ r m ->
+                    (if equal_outcome r Done &&
+                          equal_mode m Exec && does s a (evt e) && cp
+                      then l else Just False)),
+               (xmk (\ r m -> Just (equal_outcome r Done && equal_mode m Inst)),
+                 (kand l (if cj then Just True else Nothing),
+                   (if cj then Just True else Nothing)))))
+         (zip pi (zip (False : cs) (zip cs (xlv w z))));
+xtm (TMustNot s a c) pi w z =
+  let {
+    cs = map (\ e -> eval c (sta e) == Just True) pi;
+    fs = map (\ (e, b) -> does s a (evt e) && b) (zip pi (False : cs));
+  } in map (\ (f, (cj, l)) ->
+             (xmk (\ r m ->
+                    (if equal_outcome r Violated && equal_mode m Exec && f
+                      then l else Just False)),
+               (xmk (\ r m -> Just (equal_outcome r Done && equal_mode m Held)),
+                 (kand (if f then Just False else l)
+                    (if cj then Just True else Nothing),
+                   (if cj then Just True else Nothing)))))
+         (zip fs (zip cs (xlf (Just False) (zip w (zip z fs)))));
+xtm (TOr t u) pi w z =
+  map (\ (a, b) -> xorc a b) (zip (xtm t pi w z) (xtm u pi w z));
+xtm (TThen t u) pi w z =
+  let {
+    ps = xtm t pi w z;
+    qs = xtm u pi (map (\ (a, b) -> xdone a b) (zip ps w)) z;
+  } in map (\ (a, b) -> xthenc a b) (zip ps qs);
+xtm (TUnless t c u) pi w z =
+  let {
+    cs = map (\ e -> eval c (sta e) == Just True) pi;
+    ps = xtm t pi w (map (\ (a, b) -> a || b) (zip z cs));
+    qs = xtm u pi
+           (map (\ a -> (case a of {
+                          (p, (wa, True)) -> kor (xX p) (kand wa (xY p));
+                          (_, (_, False)) -> Just False;
+                        }))
+             (zip ps (zip w cs)))
+           z;
+  } in map (\ (p, (q, (a, b))) -> xunlc p q a b)
+         (zip ps (zip qs (zip cs (xlv w z))));
+xtm (TAnd t u) pi w z =
+  map (\ l ->
+        (xmk (\ _ _ -> kand l Nothing),
+          (xmk (\ _ _ -> Nothing), (kand l Nothing, Nothing))))
+    (xlv w z);
+xtm (TIf c t u) pi w z =
+  let {
+    cs = map (\ e -> eval c (sta e) == Just True) pi;
+    ps = xtm t pi (map (\ a -> (case a of {
+                                 (wa, True) -> wa;
+                                 (_, False) -> Just False;
+                               }))
+                    (zip w cs))
+           z;
+    qs = xtm u pi (map (\ a -> (case a of {
+                                 (_, True) -> Just False;
+                                 (wa, False) -> wa;
+                               }))
+                    (zip w cs))
+           z;
+  } in map (\ (p, (a, b)) -> xifc p a b) (zip ps (zip qs cs));
+xtm TSkip pi w z =
+  map (\ _ ->
+        (xmk (\ _ _ -> Just False),
+          (xmk (\ r m -> Just (equal_outcome r Done && equal_mode m Inst)),
+            (Just False, Just False))))
+    pi;
+
+xtop ::
+  forall a b c d e.
+    (Eq b, Value_order b, Eq c,
+      Eq d) => Tm a b c d ->
+                 [(a -> Maybe b, (e, Event a c d))] ->
+                   [((Maybe Bool, (Maybe Bool, Maybe Bool)),
+                      ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+                        (Maybe Bool, (Maybe Bool, Maybe Bool))))];
+xtop u pi =
+  let {
+    w = Just True : map (\ _ -> Just False) (tl pi);
+  } in map (\ (p, wa) ->
+             xmk (\ r m -> kor (xget (xS p) r m) (kand wa (xget (xI p) r m))))
+         (zip (xtm u pi w (map (\ _ -> False) pi)) w);
+
+step ::
+  Maybe Bool -> Maybe Bool -> Maybe Bool -> Maybe Bool -> Maybe (Maybe Outcome);
+step v h i d =
+  (if v == Just True then Just (Just Violated)
+    else (if v == Just False && i == Just False && d == Just False
+           then Just Nothing
+           else (if v == Just False && h == Just True then Just Nothing
+                  else (if v == Just False && h == Just False && i == Just True
+                         then Just (Just Interrupted)
+                         else (if v == Just False &&
+                                    h == Just False &&
+                                      i == Just False && d == Just True
+                                then Just (Just Done) else Nothing)))));
+
+xstp ::
+  Maybe Bool ->
+    ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+      ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+        (Maybe Bool, (Maybe Bool, Maybe Bool)))) ->
+      (Maybe Bool, Maybe (Maybe Outcome));
+xstp h t =
+  (case kor h (kor (xget t Done Held) (xget t Interrupted Held)) of {
+    Nothing ->
+      (Nothing,
+        step (xany (xget t Violated)) Nothing (xget t Interrupted Exec)
+          (xget t Done Exec));
+    Just b ->
+      (Just b,
+        step (xany (xget t Violated)) (Just b) (xget t Interrupted Exec)
+          (xget t Done Exec));
+  });
+
+xrun ::
+  Nat ->
+    Maybe Bool ->
+      ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+        ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+          (Maybe Bool, (Maybe Bool, Maybe Bool)))) ->
+        [((Maybe Bool, (Maybe Bool, Maybe Bool)),
+           ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+             (Maybe Bool, (Maybe Bool, Maybe Bool))))] ->
+          (Cstatus,
+            ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+              ((Maybe Bool, (Maybe Bool, Maybe Bool)),
+                (Maybe Bool, (Maybe Bool, Maybe Bool)))));
+xrun k h l [] = (COpen, l);
+xrun k h l (t : ts) = (case xstp h t of {
+                        (_, Nothing) -> (CUnknown, last (t : ts));
+                        (ha, Just Nothing) -> xrun (suc k) ha t ts;
+                        (_, Just (Just r)) -> (CAt r k, last (t : ts));
+                      });
+
+xcomp ::
+  Nat ->
+    Maybe (Tm [String] Atom String Act) ->
+      [([String] -> Maybe Atom, (Int, Event [String] String Act))] -> Line;
+xcomp n t pi =
+  (case t of {
+    Nothing -> LComposite n Nothing Nothing Nothing CUnknown;
+    Just u ->
+      (case xrun zero_nat (Just False) (xmk (\ _ _ -> Nothing)) (xtop u pi) of {
+        (c, l) ->
+          LComposite n (xany (xget l Done)) (xany (xget l Interrupted))
+            (xany (xget l Violated)) c;
+      });
+  });
 
 first_at ::
   forall a b c d e.
@@ -1689,20 +2075,6 @@ held_upto ::
 held_upto t pi k =
   kors (map (\ j -> hstep t (take (suc j) pi)) (upt zero_nat (suc k)));
 
-step ::
-  Maybe Bool -> Maybe Bool -> Maybe Bool -> Maybe Bool -> Maybe (Maybe Outcome);
-step v h i d =
-  (if v == Just True then Just (Just Violated)
-    else (if v == Just False && i == Just False && d == Just False
-           then Just Nothing
-           else (if v == Just False && h == Just True then Just Nothing
-                  else (if v == Just False && h == Just False && i == Just True
-                         then Just (Just Interrupted)
-                         else (if v == Just False &&
-                                    h == Just False &&
-                                      i == Just False && d == Just True
-                                then Just (Just Done) else Nothing)))));
-
 pstep ::
   forall a b c d e.
     (Eq b, Value_order b, Eq c, Eq d,
@@ -1736,52 +2108,39 @@ composite_line ::
     Maybe (Tm [String] Atom String Act) ->
       [([String] -> Maybe Atom, (Int, Event [String] String Act))] -> Line;
 composite_line n t pi =
-  (case t of {
-    Nothing -> LComposite n Nothing Nothing Nothing CUnknown;
-    Just u ->
-      LComposite n (mem3 u pi Done) (mem3 u pi Interrupted) (mem3 u pi Violated)
-        (status u pi);
-  });
-
-may_verdict ::
-  forall a b c d.
-    (Eq a, Eq b, Eq d,
-      Value_order d) => a -> b -> Expr c d ->
-                                    [(c -> Maybe d, (Int, Event c a b))] ->
-                                      Verdict;
-may_verdict s a c pi =
-  (if any (\ j ->
-            does s a (evt (nth pi j)) &&
-              eval c (st pi (minus_nat j one_nat)) == Just True)
-        (upt one_nat (size_list pi))
-    then Fulfilled else Pending);
+  (if not (null pi) && xordered (map tstamp pi) then xcomp n t pi
+    else (case t of {
+           Nothing -> LComposite n Nothing Nothing Nothing CUnknown;
+           Just u ->
+             LComposite n (mem3 u pi Done) (mem3 u pi Interrupted)
+               (mem3 u pi Violated) (status u pi);
+         }));
 
 after :: Maybe Int -> Int -> Bool;
 after Nothing tau = True;
 after (Just l) tau = less_int l tau;
 
-acted ::
+xact ::
   forall a b c d.
     (Eq a,
       Eq b) => a -> b -> Maybe Int ->
                            Int -> [(c -> Maybe d, (Int, Event c a b))] -> Bool;
-acted s a lo d pi =
-  any (\ j ->
-        does s a (evt (nth pi j)) &&
-          after lo (time pi j) && less_eq_int (time pi j) d)
-    (upt one_nat (size_list pi));
+xact s a lo d pi =
+  any (\ e ->
+        does s a (evt e) && after lo (tstamp e) && less_eq_int (tstamp e) d)
+    (tl pi);
 
-window ::
+xwin ::
   forall a b c d.
     (Eq a,
       Eq b) => a -> b -> Maybe Int ->
                            Int ->
                              [(c -> Maybe d, (Int, Event c a b))] -> Verdict;
-window s a lo d pi =
-  (if acted s a lo d pi then Fulfilled
-    else (if passed d pi then Breached d else Pending));
+xwin s a lo d pi =
+  (if xact s a lo d pi then Fulfilled
+    else (if xpast d pi then Breached d else Pending));
 
-continue_after ::
+xcont ::
   forall a b c d e.
     (Eq a,
       Eq b) => Int ->
@@ -1790,14 +2149,17 @@ continue_after ::
                                Maybe (Baction a c) ->
                                  [(d -> Maybe e, (Int, Event d a b))] ->
                                    Continuation a;
-continue_after tau_0 s a d tau_b (Just Terminate) pi = Terminated;
-continue_after tau_0 s a d tau_b (Just (CureBy k)) pi =
-  Cure (window s a (Just tau_b) (plus_int tau_b k) pi);
-continue_after tau_0 sa a d tau_b (Just (EscalateTo s)) pi =
-  Escalated s (window s a (Just tau_b) (plus_int tau_b (minus_int d tau_0)) pi);
-continue_after tau_0 s a d tau_b Nothing pi = NoContinuation;
-continue_after tau_0 s a d tau_b (Just (Notify va)) pi = NoContinuation;
-continue_after tau_0 s a d tau_b (Just (Penalty va)) pi = NoContinuation;
+xcont tau_0 s a d tau_b h pi =
+  (case h of {
+    Nothing -> NoContinuation;
+    Just (Notify _) -> NoContinuation;
+    Just (Penalty _) -> NoContinuation;
+    Just Terminate -> Terminated;
+    Just (CureBy k) -> Cure (xwin s a (Just tau_b) (plus_int tau_b k) pi);
+    Just (EscalateTo sa) ->
+      Escalated sa
+        (xwin sa a (Just tau_b) (plus_int tau_b (minus_int d tau_0)) pi);
+  });
 
 cont_of :: forall a b. [Baction a b] -> Maybe (Baction a b);
 cont_of acts = (case filter is_cont acts of {
@@ -1805,7 +2167,7 @@ cont_of acts = (case filter is_cont acts of {
                  c : _ -> Just c;
                });
 
-handle_breach ::
+xhandle ::
   forall a b c d e.
     (Eq a,
       Eq b) => Int ->
@@ -1814,11 +2176,11 @@ handle_breach ::
                                [Baction a c] ->
                                  [(d -> Maybe e, (Int, Event d a b))] ->
                                    Status a;
-handle_breach tau_0 lo s a d acts pi =
-  (case window s a lo d pi of {
+xhandle tau_0 lo s a d acts pi =
+  (case xwin s a lo d pi of {
     Fulfilled -> SFulfilled;
     Breached tau_b ->
-      SBreached tau_b (continue_after tau_0 s a d tau_b (cont_of acts) pi);
+      SBreached tau_b (xcont tau_0 s a d tau_b (cont_of acts) pi);
     Pending -> SPending;
   });
 
@@ -1841,45 +2203,34 @@ deadline_of t tau_0 sigma_0 f d = (case start_of t tau_0 sigma_0 f of {
                                     Just b -> bind d (resolve t b sigma_0);
                                   });
 
-breach_entry ::
-  forall a b c d. Int -> [(a -> Maybe b, (Int, Event a c d))] -> Nat;
-breach_entry d pi =
-  (case find (\ j -> less_int d (time pi j)) (upt zero_nat (size_list pi)) of {
-    Nothing -> size_list pi;
-    Just j -> j;
-  });
-
-ob_pen_state ::
-  forall a b c d. Int -> [(a -> Maybe b, (Int, Event a c d))] -> a -> Maybe b;
-ob_pen_state d pi = st pi (minus_nat (breach_entry d pi) one_nat);
-
-ob_report ::
+xpen1 ::
   forall a b c d.
-    (a -> Maybe Rat) ->
-      Int ->
-        Status b ->
-          [Baction b (Pen c a)] ->
-            [(c -> Maybe a, (Int, Event c b d))] -> [Ract b];
-ob_report num d sts acts pi =
-  (case sts of {
-    SFulfilled -> [];
-    SPending -> [];
-    SBreached _ _ -> report_actions num (ob_pen_state d pi) acts;
+    Int ->
+      (a -> Maybe b, (Int, Event a c d)) ->
+        [(a -> Maybe b, (Int, Event a c d))] -> a -> Maybe b;
+xpen1 d p [] = sta p;
+xpen1 d p (e : es) = (if less_int d (tstamp e) then sta p else xpen1 d e es);
+
+xpen ::
+  forall a b c d. Int -> [(a -> Maybe b, (Int, Event a c d))] -> a -> Maybe b;
+xpen d pi =
+  (case pi of {
+    [] -> st pi zero_nat;
+    e : es -> (if less_int d (tstamp e) then sta e else xpen1 d e es);
   });
 
-ob_verdict ::
+xobv ::
   forall a b c d.
     (Eq a,
       Eq b) => a -> b -> Maybe Int ->
                            Maybe Int ->
                              [(c -> Maybe d, (Int, Event c a b))] -> Verdict;
-ob_verdict s a lo d pi =
+xobv s a lo d pi =
   (case d of {
     Nothing ->
-      (if any (\ j -> does s a (evt (nth pi j)) && after lo (time pi j))
-            (upt one_nat (size_list pi))
+      (if any (\ e -> does s a (evt e) && after lo (tstamp e)) (tl pi)
         then Fulfilled else Pending);
-    Just da -> window s a lo da pi;
+    Just da -> xwin s a lo da pi;
   });
 
 time_of :: Atom -> Maybe Int;
@@ -1900,6 +2251,40 @@ num_of (ABool v) = Nothing;
 num_of (AStr v) = Nothing;
 num_of (ATime v) = Nothing;
 
+xmust ::
+  Int ->
+    ([String] -> Maybe Atom) ->
+      [Sterm [String] Atom String Act (Pen [String] Atom)] ->
+        [([String] -> Maybe Atom, (Int, Event [String] String Act))] ->
+          Nat ->
+            String ->
+              Act ->
+                Maybe (Deadline [String]) -> Maybe (Deadline [String]) -> Line;
+xmust tau_0 sigma_0 blk pi i s a d f =
+  (case start_of time_of tau_0 sigma_0 f of {
+    Nothing -> LMust (suc i) s a Nothing SPending [];
+    Just b ->
+      (case deadline_of time_of tau_0 sigma_0 f d of {
+        Nothing ->
+          LMust (suc i) s a Nothing (case xobv s a (lo_of f b) Nothing pi of {
+                                      Fulfilled -> SFulfilled;
+                                      Breached _ -> SPending;
+                                      Pending -> SPending;
+                                    })
+            [];
+        Just da ->
+          let {
+            hs = xhandle b (lo_of f b) s a da (handler_of blk i) pi;
+          } in LMust (suc i) s a (Just da) hs
+                 (case hs of {
+                   SFulfilled -> [];
+                   SPending -> [];
+                   SBreached _ _ ->
+                     report_actions num_of (xpen da pi) (handler_of blk i);
+                 });
+      });
+  });
+
 must_line ::
   Int ->
     ([String] -> Maybe Atom) ->
@@ -1909,38 +2294,28 @@ must_line ::
             String ->
               Act ->
                 Maybe (Deadline [String]) -> Maybe (Deadline [String]) -> Line;
-must_line tau_0 sigma_0 blk pi i s a d f =
-  (case start_of time_of tau_0 sigma_0 f of {
-    Nothing -> LMust (suc i) s a Nothing SPending [];
-    Just b ->
-      (case deadline_of time_of tau_0 sigma_0 f d of {
-        Nothing ->
-          LMust (suc i) s a Nothing
-            (case ob_verdict s a (lo_of f b) Nothing pi of {
-              Fulfilled -> SFulfilled;
-              Breached _ -> SPending;
-              Pending -> SPending;
-            })
-            [];
-        Just da ->
-          let {
-            st = handle_breach b (lo_of f b) s a da (handler_of blk i) pi;
-          } in LMust (suc i) s a (Just da) st
-                 (ob_report num_of da st (handler_of blk i) pi);
-      });
-  });
+must_line tau_0 sigma_0 blk pi i s a d f = xmust tau_0 sigma_0 blk pi i s a d f;
 
-else_verdict ::
-  forall a b c d.
-    (Eq a,
-      Eq b) => a -> b -> Int ->
-                           a -> b -> Maybe Int ->
-                                       [(c -> Maybe d, (Int, Event c a b))] ->
- Else_status;
-else_verdict sa aa da s a d pi =
-  (if acted sa aa Nothing da pi then EFulfilled
-    else (if passed da pi then EElse da (ob_verdict s a (Just da) d pi)
-           else EPending));
+xelse ::
+  Int ->
+    ([String] -> Maybe Atom) ->
+      [([String] -> Maybe Atom, (Int, Event [String] String Act))] ->
+        Nat ->
+          String ->
+            Act ->
+              Deadline [String] ->
+                String -> Act -> Maybe (Deadline [String]) -> Line;
+xelse tau_0 sigma_0 pi i sa aa da s a d =
+  (case resolve time_of tau_0 sigma_0 da of {
+    Nothing -> LMustElse (suc i) sa aa Nothing s a Nothing EPending;
+    Just e ->
+      let {
+        ea = else_deadline time_of sigma_0 e d;
+      } in LMustElse (suc i) sa aa (Just e) s a ea
+             (if xact sa aa Nothing e pi then EFulfilled
+               else (if xpast e pi then EElse e (xobv s a (Just e) ea pi)
+                      else EPending));
+  });
 
 else_line ::
   Int ->
@@ -1952,14 +2327,7 @@ else_line ::
               Deadline [String] ->
                 String -> Act -> Maybe (Deadline [String]) -> Line;
 else_line tau_0 sigma_0 pi i sa aa da s a d =
-  (case resolve time_of tau_0 sigma_0 da of {
-    Nothing -> LMustElse (suc i) sa aa Nothing s a Nothing EPending;
-    Just e ->
-      let {
-        ea = else_deadline time_of sigma_0 e d;
-      } in LMustElse (suc i) sa aa (Just e) s a ea
-             (else_verdict sa aa e s a ea pi);
-  });
+  xelse tau_0 sigma_0 pi i sa aa da s a d;
 
 to_tm_env ::
   forall a b c d e.
@@ -2025,7 +2393,10 @@ term_line tau_0 sigma_0 blk pi i =
           LMustNot (suc i) s a (Breached tau)
             (report_actions num_of sigma (handler_of blk i));
       });
-    SMay s a c -> LMay (suc i) s a (may_verdict s a c pi);
+    SMay s a c -> LMay (suc i) s a (case xbreach s a c pi of {
+                                     Nothing -> Pending;
+                                     Just _ -> Fulfilled;
+                                   });
     SThen _ _ -> composite_line (suc i) (nth (benv blk) i) pi;
     SOr _ _ -> composite_line (suc i) (nth (benv blk) i) pi;
     SAnd _ _ -> composite_line (suc i) (nth (benv blk) i) pi;
@@ -2522,11 +2893,6 @@ dfac (XRunning e k) = DRunning (evp e) k;
 dfac (XOver e k) = DOver (evp e) k;
 dfac (XSince e r k) = DSince (evp e) (evp r) k;
 dfac (XPast x k) = DPast x k;
-
-xordered :: [Int] -> Bool;
-xordered [] = True;
-xordered [t] = True;
-xordered (t : u : ts) = less_eq_int t u && xordered (u : ts);
 
 xdrop ::
   (Int -> Bool) ->
