@@ -2977,6 +2977,628 @@ lemma run_xe_xtrace [code]:
   by (simp add: run_xe_def run_e_def run_d_def dtrace_xtrace)
 
 
+section \<open>Code equations for long traces in time order\<close>
+
+text \<open>The two code equations of the section before leave places where the code of the
+  exported evaluator reads the entries of a trace by their index, from the head of the list.
+  Every evaluation, or every prohibition, runs through four of them: the test of the order of
+  the times (\<open>time_order\<close>), the test of the types of the data (\<open>ill_typed\<close>), the decisions of
+  the monitor (\<open>monitor_decisions\<close>) and the verdict and the report of a prohibition
+  (\<open>pr_verdict\<close> and \<open>pr_report\<close> in \<open>term_line\<close>). And the column of a sum, a total or a count
+  (\<open>dcol\<close>) carries every contributing entry up to the current one and sums or counts again,
+  at every entry, those of them that lie in the window. This section proves five more code
+  equations, each equal to the definition for every argument, and the code of the exported
+  evaluator is theirs: \<open>time_order_xtorder\<close>, \<open>ill_typed_xtyped\<close>, \<open>monitor_decisions_xmon\<close>,
+  \<open>term_line_xbreach\<close> and \<open>xrows_xcol\<close>. In the export the first four take the place of the
+  definitions of \<open>time_order\<close>, \<open>ill_typed\<close> and \<open>term_line\<close> (\<open>TRIEL_Exec\<close>) and of
+  \<open>monitor_decisions\<close> (\<open>TRIEL_Breach\<close>); with \<open>term_line_xbreach\<close> the exported code no longer
+  holds \<open>pr_verdict\<close> with its code equation \<open>pr_verdict_code\<close>, \<open>pr_report\<close>, \<open>pr_pen_state\<close> and
+  \<open>first_forbidden\<close>. Of the equations of the section before, \<open>xrows_xcol\<close> takes the place of
+  the definition of \<open>xrows\<close>: a column is that of \<open>xcol\<close>, which for a sum, a total and a count
+  on a trace in time order does not run the equations of \<open>dcol\<close> with \<open>xpush\<close> and \<open>xsum\<close>; these
+  stay in the export for the traces that are not in time order. \<open>btrace_xscan\<close> and
+  \<open>run_xe_xtrace\<close> stay the equations of \<open>btrace\<close> and of \<open>run_xe\<close>, and the obligations, the
+  permissions, the composite terms and the invariants keep the equations they have. Each new
+  equation reads its list once from left to right and carries what the next entry needs.
+  Nothing is proved here about the time that the exported code takes.\<close>
+
+text \<open>The order of the times. \<open>xordered\<close> compares every time with the one after it and is
+  \<open>sorted\<close> (\<open>xordered_sorted\<close>); it is the test of the columns below. \<open>xtorder j t ts\<close> carries
+  the time \<open>t\<close> before the first time of \<open>ts\<close> and the index \<open>j\<close> of that first time, and gives
+  the index of the first time that is before the time before it: what \<open>time_order\<close> finds by
+  reading both entries at every index (\<open>xtorder_find\<close>).\<close>
+
+fun xordered :: "int list \<Rightarrow> bool" where
+  "xordered [] = True"
+| "xordered [t] = True"
+| "xordered (t # u # ts) = (t \<le> u \<and> xordered (u # ts))"
+
+lemma xordered_sorted: "xordered ts = sorted ts"
+  by (induction ts rule: xordered.induct) (simp_all only: xordered.simps sorted0 sorted1 sorted2)
+
+lemma xupt_Suc: "[0..<Suc n] = 0 # map Suc [0..<n]"
+  by (simp add: upt_conv_Cons map_Suc_upt del: upt_Suc)
+
+lemma xfind_append: "find P (xs @ ys) = (case find P xs of None \<Rightarrow> find P ys | Some x \<Rightarrow> Some x)"
+  by (induction xs) simp_all
+
+lemma xfind_map: "find P (map f xs) = map_option f (find (\<lambda>x. P (f x)) xs)"
+  by (induction xs) simp_all
+
+fun xtorder :: "nat \<Rightarrow> int \<Rightarrow> int list \<Rightarrow> nat option" where
+  "xtorder j t [] = None"
+| "xtorder j t (u # us) = (if u < t then Some j else xtorder (Suc j) u us)"
+
+lemma xtorder_find:
+  "xtorder k t ts = map_option (\<lambda>i. k + i) (find (\<lambda>i. ts ! i < (t # ts) ! i) [0..<length ts])"
+proof (induction ts arbitrary: k t)
+  case Nil
+  show ?case by simp
+next
+  case (Cons u us)
+  show ?case
+    by (simp add: xupt_Suc xfind_map comp_def Cons.IH option.map_comp del: upt_Suc)
+qed
+
+lemma time_order_xtorder [code]:
+  "time_order obs = (case map obs_time obs of [] \<Rightarrow> None | t # ts \<Rightarrow> xtorder 1 t ts)"
+proof (cases obs)
+  case Nil
+  then show ?thesis by (simp add: time_order_def)
+next
+  case (Cons ob obs')
+  have "find (\<lambda>i. obs_time (obs ! Suc i) < obs_time (obs ! i)) [0..<length obs']
+      = find (\<lambda>i. map obs_time obs' ! i < (obs_time ob # map obs_time obs') ! i) [0..<length obs']"
+  proof (rule find_cong[OF refl])
+    fix i assume "i \<in> set [0..<length obs']"
+    then have i: "i < length obs'" by simp
+    then have "(obs_time ob # map obs_time obs') ! i = obs_time (obs ! i)"
+      using Cons by (cases i) simp_all
+    with i Cons show "(obs_time (obs ! Suc i) < obs_time (obs ! i))
+        = (map obs_time obs' ! i < (obs_time ob # map obs_time obs') ! i)"
+      by simp
+  qed
+  then show ?thesis
+    using Cons
+    by (simp add: time_order_def xtorder_find xupt_Suc xfind_map comp_def option.map_comp
+        del: upt_Suc)
+qed
+
+text \<open>The types of the data. \<open>xtyped fs j obs\<close> reads the observations once, \<open>j\<close> being the index
+  of the first of them, and at each one the factors in declaration order: the first ill-typed
+  pair in the order of \<open>ill_typed\<close>, which reads the observation of every pair by its index.\<close>
+
+fun xtyped :: "fdecl list \<Rightarrow> nat \<Rightarrow> observation list \<Rightarrow> (nat \<times> name) option" where
+  "xtyped fs j [] = None"
+| "xtyped fs j (ob # obs) =
+     (case find (\<lambda>x. \<not> wt_fun interp (TOptional (fd_ty x)) (denaming (fd_name x) (fst ob))) fs of
+        None \<Rightarrow> xtyped fs (Suc j) obs
+      | Some x \<Rightarrow> Some (j, fd_name x))"
+
+lemma xtyped_find:
+  "xtyped fs k obs =
+     map_option (\<lambda>(i, x). (k + i, fd_name x))
+       (find (\<lambda>(i, x). \<not> wt_fun interp (TOptional (fd_ty x)) (denaming (fd_name x) (fst (obs ! i))))
+          (concat (map (\<lambda>i. map (\<lambda>x. (i, x)) fs) [0..<length obs])))"
+proof (induction obs arbitrary: k)
+  case Nil
+  show ?case by simp
+next
+  case (Cons ob obs)
+  have c: "concat (map (\<lambda>i. map (\<lambda>x. (Suc i, x)) fs) js)
+      = map (\<lambda>(i, x). (Suc i, x)) (concat (map (\<lambda>i. map (\<lambda>x. (i, x)) fs) js))" for js :: "nat list"
+    by (simp add: map_concat comp_def)
+  show ?case
+    by (simp add: xupt_Suc xfind_append xfind_map comp_def c Cons.IH case_prod_unfold
+        option.map_comp split: option.split del: upt_Suc)
+qed
+
+lemma ill_typed_xtyped [code]: "ill_typed fs obs = xtyped fs 0 obs"
+  by (simp add: ill_typed_def xtyped_find)
+
+text \<open>The decisions of the monitor. \<open>xmon s a c j \<sigma> es\<close> carries the index \<open>j\<close> of the first
+  entry of \<open>es\<close> and the state \<open>\<sigma>\<close> of the entry before it, in which the monitor decides an
+  action of that entry; \<open>monitor_decisions\<close> reads the action and that state by the index.\<close>
+
+fun xmon :: "'s \<Rightarrow> 'a \<Rightarrow> ('n, 'v :: value_order) expr \<Rightarrow> nat \<Rightarrow> ('n, 'v) state
+    \<Rightarrow> ('n, 'v, 's, 'a) itrace \<Rightarrow> (nat \<times> bool) list" where
+  "xmon s a c j \<sigma> [] = []"
+| "xmon s a c j \<sigma> (e # es) =
+     (if does s a (evt e) then (j, blocks c \<sigma>) # xmon s a c (Suc j) (sta e) es
+      else xmon s a c (Suc j) (sta e) es)"
+
+lemma xmon_map:
+  "xmon s a c k (sta e0) es =
+     map (\<lambda>i. (k + i, blocks c (sta ((e0 # es) ! i))))
+       (filter (\<lambda>i. does s a (evt (es ! i))) [0..<length es])"
+proof (induction es arbitrary: k e0)
+  case Nil
+  show ?case by simp
+next
+  case (Cons e es)
+  show ?case
+    by (simp add: xupt_Suc filter_map comp_def Cons.IH del: upt_Suc)
+qed
+
+lemma monitor_decisions_xmon [code]:
+  "monitor_decisions s a c \<pi> = (case \<pi> of [] \<Rightarrow> [] | e # es \<Rightarrow> xmon s a c 1 (sta e) es)"
+proof (cases \<pi>)
+  case Nil
+  then show ?thesis by (simp add: monitor_decisions_def)
+next
+  case (Cons e es)
+  have u: "[1..<length \<pi>] = map Suc [0..<length es]"
+    using Cons by (simp add: map_Suc_upt del: upt_Suc)
+  show ?thesis
+    unfolding monitor_decisions_def u using Cons
+    by (simp add: xmon_map filter_map comp_def st_def del: upt_Suc)
+qed
+
+text \<open>A prohibition. \<open>xforb s a c \<sigma> es\<close> carries the state \<open>\<sigma>\<close> of the entry before the first
+  entry of \<open>es\<close> and gives, at the first forbidden action, that state and the time of the
+  action; \<open>xbreach\<close> starts it at the second entry of the trace. The time is that of the breach
+  and the state is the one in which the penalties are computed (\<open>pr_pen_state\<close>): the verdict of
+  a prohibition and its report are read from the result (\<open>pr_verdict_xbreach\<close>,
+  \<open>pr_report_xbreach\<close>), where \<open>pr_verdict_code\<close> and \<open>first_forbidden\<close> each search all the
+  indices with \<open>forbidden\<close>, which reads two entries by their index. \<open>term_line_xbreach\<close> is the
+  definition of \<open>term_line\<close> with these in the line of a prohibition.\<close>
+
+fun xforb :: "'s \<Rightarrow> 'a \<Rightarrow> ('n, 'v :: value_order) expr \<Rightarrow> ('n, 'v) state
+    \<Rightarrow> ('n, 'v, 's, 'a) itrace \<Rightarrow> (('n, 'v) state \<times> int) option" where
+  "xforb s a c \<sigma> [] = None"
+| "xforb s a c \<sigma> (e # es) =
+     (if does s a (evt e) \<and> eval c \<sigma> = Some True then Some (\<sigma>, tstamp e)
+      else xforb s a c (sta e) es)"
+
+lemma xforb_find:
+  "xforb s a c (sta e0) es =
+     map_option (\<lambda>i. (sta ((e0 # es) ! i), tstamp (es ! i)))
+       (find (\<lambda>i. does s a (evt (es ! i)) \<and> eval c (sta ((e0 # es) ! i)) = Some True)
+          [0..<length es])"
+proof (induction es arbitrary: e0)
+  case Nil
+  show ?case by simp
+next
+  case (Cons e es)
+  show ?case
+    by (simp add: xupt_Suc xfind_map comp_def Cons.IH option.map_comp del: upt_Suc)
+qed
+
+definition xbreach :: "'s \<Rightarrow> 'a \<Rightarrow> ('n, 'v :: value_order) expr \<Rightarrow> ('n, 'v, 's, 'a) itrace
+    \<Rightarrow> (('n, 'v) state \<times> int) option" where
+  "xbreach s a c \<pi> = (case \<pi> of [] \<Rightarrow> None | e # es \<Rightarrow> xforb s a c (sta e) es)"
+
+lemma xbreach_find:
+  "xbreach s a c \<pi>
+    = map_option (\<lambda>j. (st \<pi> (j - 1), time \<pi> j)) (find (forbidden s a c \<pi>) [0..<length \<pi>])"
+proof (cases \<pi>)
+  case Nil
+  then show ?thesis by (simp add: xbreach_def)
+next
+  case (Cons e es)
+  have "find (\<lambda>i. forbidden s a c \<pi> (Suc i)) [0..<length es]
+      = find (\<lambda>i. does s a (evt (es ! i)) \<and> eval c (sta ((e # es) ! i)) = Some True)
+          [0..<length es]"
+  proof (rule find_cong[OF refl])
+    fix i assume "i \<in> set [0..<length es]"
+    then have "i < length es" by simp
+    then show "forbidden s a c \<pi> (Suc i)
+        = (does s a (evt (es ! i)) \<and> eval c (sta ((e # es) ! i)) = Some True)"
+      using Cons by (simp add: forbidden_def st_def)
+  qed
+  moreover have "\<not> forbidden s a c \<pi> 0" by (simp add: forbidden_def)
+  ultimately show ?thesis
+    using Cons
+    by (simp add: xbreach_def xforb_find xupt_Suc xfind_map comp_def option.map_comp st_def time_def
+        del: upt_Suc)
+qed
+
+lemma pr_verdict_xbreach:
+  "pr_verdict s a c \<pi> = (case xbreach s a c \<pi> of None \<Rightarrow> Pending | Some (\<sigma>, \<tau>) \<Rightarrow> Breached \<tau>)"
+  by (simp add: pr_verdict_code xbreach_find split: option.split)
+
+lemma pr_report_xbreach:
+  "pr_report num s a c acts \<pi>
+    = (case xbreach s a c \<pi> of None \<Rightarrow> [] | Some (\<sigma>, \<tau>) \<Rightarrow> report_actions num \<sigma> acts)"
+  by (simp add: pr_report_def pr_verdict_code pr_pen_state_def first_forbidden_def xbreach_find
+      split: option.split)
+
+lemma term_line_xbreach [code]:
+  "term_line \<tau>\<^sub>0 \<sigma>\<^sub>0 blk \<pi> i =
+     (case blk ! i of
+        SMust s a D F \<Rightarrow> must_line \<tau>\<^sub>0 \<sigma>\<^sub>0 blk \<pi> i s a D F
+      | SMustNot s a c \<Rightarrow>
+          (case xbreach s a c \<pi> of
+             None \<Rightarrow> LMustNot (Suc i) s a Pending []
+           | Some (\<sigma>, \<tau>) \<Rightarrow>
+               LMustNot (Suc i) s a (Breached \<tau>) (report_actions num_of \<sigma> (handler_of blk i)))
+      | SMay s a c \<Rightarrow> LMay (Suc i) s a (may_verdict s a c \<pi>)
+      | SMustElse s a d s' a' D' \<Rightarrow> else_line \<tau>\<^sub>0 \<sigma>\<^sub>0 \<pi> i s a d s' a' D'
+      | SOnBreach s acts \<Rightarrow> LOnBreach (Suc i) s (map_option Suc (bound_to blk i s))
+      | _ \<Rightarrow> composite_line (Suc i) (benv blk ! i) \<pi>)"
+  by (simp add: term_line_def pr_verdict_xbreach pr_report_xbreach split: sterm.split option.split)
+
+text \<open>Two scans give the same list when a relation between their carried values, which may
+  depend on the entries still to come, holds at the start and every step keeps it and gives
+  equal results (\<open>xscan_sim\<close>).\<close>
+
+lemma xscan_sim:
+  assumes "I c d es"
+    and "\<And>c d e es. I c d (e # es) \<Longrightarrow> I (f c e) (f' d e) es \<and> g (f c e) e = g' (f' d e) e"
+  shows "xscan f g c es = xscan f' g' d es"
+  using assms(1)
+proof (induction es arbitrary: c d)
+  case Nil
+  show ?case by simp
+next
+  case (Cons e es)
+  from assms(2)[OF Cons.prems] have "I (f c e) (f' d e) es" and "g (f c e) e = g' (f' d e) e"
+    by simp_all
+  with Cons.IH show ?case by (simp add: Let_def)
+qed
+
+text \<open>The windows. If a time \<open>t\<close> is in the window of a time \<open>\<tau>'\<close>, every time from \<open>t\<close> on is in
+  the window of every time after it up to \<open>\<tau>'\<close> (\<open>xwindow\<close>). Both kinds of window have this
+  property, for every length and every period, the negative ones and the period 0 among them
+  (\<open>xwindow_wrel\<close>). So among entries in time order, none later than \<open>\<tau>\<close>, those in the window of
+  \<open>\<tau>\<close> are what is left when the entries outside it are dropped from the front
+  (\<open>xwindow_filter\<close>), and an entry that has left the window of a time is in the window of no
+  later time.\<close>
+
+definition xwindow :: "(int \<Rightarrow> int \<Rightarrow> bool) \<Rightarrow> bool" where
+  "xwindow R \<longleftrightarrow> (\<forall>t u \<tau> \<tau>'. R t \<tau>' \<longrightarrow> t \<le> u \<longrightarrow> u \<le> \<tau> \<longrightarrow> \<tau> \<le> \<tau>' \<longrightarrow> R u \<tau>)"
+
+lemma xwindow_sliding: "xwindow (sliding W)"
+  by (auto simp: xwindow_def sliding_def)
+
+lemma xwindow_calendar: "xwindow (calendar P \<phi>)"
+proof -
+  have "(u - \<phi>) div P = (\<tau> - \<phi>) div P"
+    if eq: "(t - \<phi>) div P = (\<tau>' - \<phi>) div P" and le: "t \<le> u" "u \<le> \<tau>" "\<tau> \<le> \<tau>'" for t u \<tau> \<tau>' :: int
+  proof (cases "0 < P")
+    case True
+    with le have "(t - \<phi>) div P \<le> (u - \<phi>) div P" and "(u - \<phi>) div P \<le> (\<tau> - \<phi>) div P"
+      and "(\<tau> - \<phi>) div P \<le> (\<tau>' - \<phi>) div P"
+      by (simp_all add: zdiv_mono1)
+    with eq show ?thesis by simp
+  next
+    case False
+    show ?thesis
+    proof (cases "P = 0")
+      case True
+      then show ?thesis by simp
+    next
+      case nz: False
+      with False have "P < 0" by simp
+      with le have "(u - \<phi>) div P \<le> (t - \<phi>) div P" and "(\<tau> - \<phi>) div P \<le> (u - \<phi>) div P"
+        and "(\<tau>' - \<phi>) div P \<le> (\<tau> - \<phi>) div P"
+        by (simp_all add: zdiv_mono1_neg)
+      with eq show ?thesis by simp
+    qed
+  qed
+  then show ?thesis unfolding xwindow_def calendar_def by blast
+qed
+
+lemma xwindow_wrel: "xwindow (wrel w)"
+  by (cases w) (simp_all add: xwindow_sliding xwindow_calendar)
+
+lemma xwindow_filter:
+  assumes R: "xwindow R"
+  shows "sorted (map fst q) \<Longrightarrow> \<forall>x \<in> set q. fst x \<le> \<tau>
+    \<Longrightarrow> filter (\<lambda>(t, v). R t \<tau>) q = dropWhile (\<lambda>(t, v). \<not> R t \<tau>) q"
+proof (induction q)
+  case Nil
+  show ?case by simp
+next
+  case (Cons x q)
+  show ?case
+  proof (cases "R (fst x) \<tau>")
+    case True
+    have "R (fst y) \<tau>" if y: "y \<in> set q" for y
+    proof -
+      from Cons.prems y have "fst x \<le> fst y" and "fst y \<le> \<tau>" by simp_all
+      with R True show ?thesis unfolding xwindow_def by blast
+    qed
+    then have "filter (\<lambda>(t, v). R t \<tau>) q = q" by (simp add: filter_id_conv case_prod_unfold)
+    with True show ?thesis by (simp add: case_prod_unfold)
+  next
+    case False
+    with Cons show ?thesis by (simp add: case_prod_unfold)
+  qed
+qed
+
+text \<open>The sum of a window. The entries of a window are kept with their times and their
+  summands, the earliest first. \<open>xtot\<close> adds the summands that have a value and \<open>xnone\<close> counts
+  those that have none: the strict sum \<open>ssum\<close> is \<open>xtot\<close> when \<open>xnone\<close> is 0 and has no value
+  otherwise (\<open>ssum_xtot\<close>), so a summand without a value is counted, not dropped, and the sum has
+  no value for as long as that summand is in the window. \<open>xdrop\<close> removes from the front the
+  entries whose time is out, takes their summands from the sum and from the count, and stops at
+  the first entry that is not out (\<open>xdrop_dropWhile\<close>).\<close>
+
+fun xtot :: "(int \<times> rat option) list \<Rightarrow> rat" where
+  "xtot [] = 0"
+| "xtot ((t, None) # q) = xtot q"
+| "xtot ((t, Some r) # q) = r + xtot q"
+
+fun xnone :: "(int \<times> rat option) list \<Rightarrow> nat" where
+  "xnone [] = 0"
+| "xnone ((t, None) # q) = Suc (xnone q)"
+| "xnone ((t, Some r) # q) = xnone q"
+
+lemma xtot_append [simp]: "xtot (p @ q) = xtot p + xtot q"
+  by (induction p rule: xtot.induct) simp_all
+
+lemma xnone_append [simp]: "xnone (p @ q) = xnone p + xnone q"
+  by (induction p rule: xnone.induct) simp_all
+
+lemma ssum_xtot: "ssum (map snd q) = (if xnone q = 0 then Some (xtot q) else None)"
+  by (induction q rule: xtot.induct) simp_all
+
+fun xdrop :: "(int \<Rightarrow> bool) \<Rightarrow> (int \<times> rat option) list \<Rightarrow> rat \<Rightarrow> nat
+    \<Rightarrow> (int \<times> rat option) list \<times> rat \<times> nat" where
+  "xdrop out [] s m = ([], s, m)"
+| "xdrop out ((t, v) # q) s m =
+     (if out t then (case v of None \<Rightarrow> xdrop out q s (m - 1) | Some r \<Rightarrow> xdrop out q (s - r) m)
+      else ((t, v) # q, s, m))"
+
+lemma xdrop_dropWhile:
+  "xdrop out q (xtot q + s) (xnone q + m)
+    = (dropWhile (\<lambda>(t, v). out t) q,
+       xtot (dropWhile (\<lambda>(t, v). out t) q) + s, xnone (dropWhile (\<lambda>(t, v). out t) q) + m)"
+  by (induction q rule: xtot.induct) (simp_all add: add.assoc)
+
+text \<open>The carried value of a window is \<open>(f, b, s, m)\<close>: the entries of the window are those of
+  \<open>f\<close> followed by those of \<open>b\<close> in reverse (\<open>xwq\<close>), \<open>s\<close> is their \<open>xtot\<close> and \<open>m\<close> their \<open>xnone\<close>
+  (\<open>xwok\<close>), and the sum of the window is read from \<open>s\<close> and \<open>m\<close> alone (\<open>xwout\<close>, \<open>xwout_ssum\<close>).
+  \<open>xwadd\<close> puts a new entry at the head of \<open>b\<close>, which is the end of the window. \<open>xwcut\<close> drops
+  from the front the entries that are out: from \<open>f\<close>, and when nothing of \<open>f\<close> is left, from the
+  reverse of \<open>b\<close>, which then becomes \<open>f\<close> (\<open>xwcut_xwq\<close>). A step \<open>xwstep\<close> adds the entry if it
+  contributes and then drops the entries that are outside the window of its time.\<close>
+
+fun xwq :: "(int \<times> rat option) list \<times> (int \<times> rat option) list \<times> rat \<times> nat
+    \<Rightarrow> (int \<times> rat option) list" where
+  "xwq (f, b, s, m) = f @ rev b"
+
+fun xwok :: "(int \<times> rat option) list \<times> (int \<times> rat option) list \<times> rat \<times> nat \<Rightarrow> bool" where
+  "xwok (f, b, s, m) \<longleftrightarrow> s = xtot (f @ rev b) \<and> m = xnone (f @ rev b)"
+
+fun xwout :: "(int \<times> rat option) list \<times> (int \<times> rat option) list \<times> rat \<times> nat
+    \<Rightarrow> rat option" where
+  "xwout (f, b, s, m) = (if m = 0 then Some s else None)"
+
+fun xwadd :: "int \<Rightarrow> rat option
+    \<Rightarrow> (int \<times> rat option) list \<times> (int \<times> rat option) list \<times> rat \<times> nat
+    \<Rightarrow> (int \<times> rat option) list \<times> (int \<times> rat option) list \<times> rat \<times> nat" where
+  "xwadd \<tau> None (f, b, s, m) = (f, (\<tau>, None) # b, s, Suc m)"
+| "xwadd \<tau> (Some r) (f, b, s, m) = (f, (\<tau>, Some r) # b, s + r, m)"
+
+fun xwcut :: "(int \<Rightarrow> bool)
+    \<Rightarrow> (int \<times> rat option) list \<times> (int \<times> rat option) list \<times> rat \<times> nat
+    \<Rightarrow> (int \<times> rat option) list \<times> (int \<times> rat option) list \<times> rat \<times> nat" where
+  "xwcut out (f, b, s, m) =
+     (case xdrop out f s m of
+        ([], s', m') \<Rightarrow> (case xdrop out (rev b) s' m' of (f', s'', m'') \<Rightarrow> (f', [], s'', m''))
+      | (x # f', s', m') \<Rightarrow> (x # f', b, s', m'))"
+
+definition xwstep :: "(int \<Rightarrow> int \<Rightarrow> bool) \<Rightarrow> (('n, 'v, int, 's, 'a) entry \<Rightarrow> bool)
+    \<Rightarrow> (('n, 'v, int, 's, 'a) entry \<Rightarrow> rat option)
+    \<Rightarrow> (int \<times> rat option) list \<times> (int \<times> rat option) list \<times> rat \<times> nat
+    \<Rightarrow> ('n, 'v, int, 's, 'a) entry
+    \<Rightarrow> (int \<times> rat option) list \<times> (int \<times> rat option) list \<times> rat \<times> nat" where
+  "xwstep R P h c e =
+     xwcut (\<lambda>t. \<not> R t (tstamp e)) (if P e then xwadd (tstamp e) (h e) c else c)"
+
+lemma xwout_ssum: "xwok c \<Longrightarrow> xwout c = ssum (map snd (xwq c))"
+  by (cases c) (simp add: ssum_xtot del: map_append)
+
+lemma xwadd_xwq: "xwq (xwadd \<tau> v c) = xwq c @ [(\<tau>, v)]"
+  by (induction \<tau> v c rule: xwadd.induct) simp_all
+
+lemma xwadd_xwok: "xwok c \<Longrightarrow> xwok (xwadd \<tau> v c)"
+  by (induction \<tau> v c rule: xwadd.induct) simp_all
+
+lemma xwcut_xwq:
+  assumes "xwok c"
+  shows "xwq (xwcut out c) = dropWhile (\<lambda>(t, v). out t) (xwq c)" and "xwok (xwcut out c)"
+proof -
+  obtain f b s m where c: "c = (f, b, s, m)" by (cases c) auto
+  let ?O = "\<lambda>(t, v). out t"
+  from assms c have s: "s = xtot f + xtot (rev b)" and m: "m = xnone f + xnone (rev b)"
+    by simp_all
+  have d: "xdrop out f s m
+      = (dropWhile ?O f, xtot (dropWhile ?O f) + xtot (rev b),
+         xnone (dropWhile ?O f) + xnone (rev b))"
+    unfolding s m by (rule xdrop_dropWhile)
+  have r: "xdrop out (rev b) (xtot (rev b)) (xnone (rev b))
+      = (dropWhile ?O (rev b), xtot (dropWhile ?O (rev b)), xnone (dropWhile ?O (rev b)))"
+    using xdrop_dropWhile[of out "rev b" 0 0] by simp
+  have "xwq (xwcut out c) = dropWhile ?O (xwq c) \<and> xwok (xwcut out c)"
+  proof (cases "dropWhile ?O f")
+    case Nil
+    then have "\<forall>x \<in> set f. ?O x" by simp
+    then have a: "dropWhile ?O (f @ rev b) = dropWhile ?O (rev b)" by simp
+    have "xwcut out c
+        = (dropWhile ?O (rev b), [], xtot (dropWhile ?O (rev b)), xnone (dropWhile ?O (rev b)))"
+      by (simp add: c d Nil r del: dropWhile_eq_Nil_conv)
+    with a show ?thesis by (simp add: c)
+  next
+    case (Cons x f')
+    then have "\<not> (\<forall>x \<in> set f. ?O x)" by (simp flip: dropWhile_eq_Nil_conv)
+    then obtain y where "y \<in> set f" and "\<not> ?O y" by blast
+    then have a: "dropWhile ?O (f @ rev b) = dropWhile ?O f @ rev b" by (rule dropWhile_append1)
+    have "xwcut out c
+        = (dropWhile ?O f, b, xtot (dropWhile ?O f) + xtot (rev b),
+           xnone (dropWhile ?O f) + xnone (rev b))"
+      by (simp add: c d Cons)
+    with a show ?thesis by (simp add: c)
+  qed
+  then show "xwq (xwcut out c) = dropWhile ?O (xwq c)" and "xwok (xwcut out c)" by simp_all
+qed
+
+text \<open>The scan with a window and the scan of \<open>dcol\<close>. \<open>xwinv R c d es\<close> relates the carried
+  value \<open>c\<close> of the first to the list \<open>d\<close> that \<open>xpush\<close> carries in the second, the latest entry
+  first, before the entries \<open>es\<close> still to come: \<open>es\<close> and the reverse of \<open>d\<close> are in time order,
+  no time of \<open>d\<close> is later than a time of \<open>es\<close>, and the reverse of \<open>d\<close> is the window of \<open>c\<close> after
+  entries that are in the window of no time of \<open>es\<close>. For a relation with the property of a
+  window a step keeps this and gives the sum that \<open>xsum\<close> gives (\<open>xwinv_step\<close>). So on a trace in
+  time order the two scans give the same list, whatever is computed from the sum and the entry
+  (\<open>xwscan_xsum\<close>).\<close>
+
+definition xwinv :: "(int \<Rightarrow> int \<Rightarrow> bool)
+    \<Rightarrow> (int \<times> rat option) list \<times> (int \<times> rat option) list \<times> rat \<times> nat
+    \<Rightarrow> (int \<times> rat option) list \<Rightarrow> ('n, 'v, int, 's, 'a) entry list \<Rightarrow> bool" where
+  "xwinv R c d es \<longleftrightarrow>
+     xwok c \<and> sorted (map tstamp es) \<and> sorted (map fst (rev d))
+     \<and> (\<forall>x \<in> set d. \<forall>e \<in> set es. fst x \<le> tstamp e)
+     \<and> (\<exists>dead. rev d = dead @ xwq c \<and> (\<forall>x \<in> set dead. \<forall>e \<in> set es. \<not> R (fst x) (tstamp e)))"
+
+lemma xwinv_step:
+  assumes R: "xwindow R" and inv: "xwinv R c d (e # es)"
+  shows "xwinv R (xwstep R P h c e) (xpush P (\<lambda>e. (tstamp e, h e)) d e) es
+    \<and> xwout (xwstep R P h c e) = xsum R (tstamp e) (xpush P (\<lambda>e. (tstamp e, h e)) d e)"
+proof -
+  let ?\<tau> = "tstamp e"
+  let ?c1 = "if P e then xwadd ?\<tau> (h e) c else c"
+  let ?d1 = "xpush P (\<lambda>e. (tstamp e, h e)) d e"
+  let ?O = "\<lambda>(t, v). \<not> R t ?\<tau>"
+  let ?c2 = "xwstep R P h c e"
+  from inv obtain dead where ok: "xwok c" and se: "sorted (map tstamp (e # es))"
+    and sd: "sorted (map fst (rev d))"
+    and le: "\<forall>x \<in> set d. \<forall>e' \<in> set (e # es). fst x \<le> tstamp e'"
+    and dd: "rev d = dead @ xwq c"
+    and out: "\<forall>x \<in> set dead. \<forall>e' \<in> set (e # es). \<not> R (fst x) (tstamp e')"
+    unfolding xwinv_def by blast
+  from se have \<tau>: "\<forall>e' \<in> set es. ?\<tau> \<le> tstamp e'" and ses: "sorted (map tstamp es)" by simp_all
+  have ok1: "xwok ?c1" using ok by (simp add: xwadd_xwok)
+  have q1: "rev ?d1 = dead @ xwq ?c1" using dd by (simp add: xpush_def xwadd_xwq)
+  have s1: "sorted (map fst (rev ?d1))" using sd le by (simp add: xpush_def sorted_append)
+  have le1: "\<forall>x \<in> set ?d1. fst x \<le> ?\<tau>" using le by (simp add: xpush_def)
+  have c2: "xwq ?c2 = dropWhile ?O (xwq ?c1)" and ok2: "xwok ?c2"
+    using xwcut_xwq[OF ok1, of "\<lambda>t. \<not> R t ?\<tau>"] by (simp_all add: xwstep_def)
+  from s1 have sq: "sorted (map fst (xwq ?c1))" unfolding q1 by (simp add: sorted_append)
+  have "set (xwq ?c1) \<subseteq> set (rev ?d1)" unfolding q1 by simp
+  with le1 have lq: "\<forall>x \<in> set (xwq ?c1). fst x \<le> ?\<tau>" by auto
+  have fl: "filter (\<lambda>(t, v). R t ?\<tau>) (xwq ?c1) = dropWhile ?O (xwq ?c1)"
+    using R sq lq by (rule xwindow_filter)
+  have "xsum R ?\<tau> ?d1 = ssum (rev (map snd (filter (\<lambda>(t, v). R t ?\<tau>) ?d1)))"
+    by (simp add: xsum_def ssum_rev)
+  also have "\<dots> = ssum (map snd (filter (\<lambda>(t, v). R t ?\<tau>) (rev ?d1)))"
+    by (simp add: rev_map rev_filter)
+  also have "\<dots> = ssum (map snd (filter (\<lambda>(t, v). R t ?\<tau>) (xwq ?c1)))"
+    unfolding q1 using out by (simp add: case_prod_unfold)
+  also have "\<dots> = xwout ?c2" by (simp add: fl c2 xwout_ssum[OF ok2])
+  finally have o: "xwout ?c2 = xsum R ?\<tau> ?d1" by simp
+  let ?dead = "dead @ takeWhile ?O (xwq ?c1)"
+  have r2: "rev ?d1 = ?dead @ xwq ?c2" by (simp add: q1 c2)
+  have o2: "\<forall>x \<in> set ?dead. \<forall>e' \<in> set es. \<not> R (fst x) (tstamp e')"
+  proof (intro ballI)
+    fix x e' assume x: "x \<in> set ?dead" and e': "e' \<in> set es"
+    show "\<not> R (fst x) (tstamp e')"
+    proof (cases "x \<in> set dead")
+      case True
+      with out e' show ?thesis by simp
+    next
+      case False
+      with x have "x \<in> set (takeWhile ?O (xwq ?c1))" by simp
+      then have m: "x \<in> set (xwq ?c1)" and n: "\<not> R (fst x) ?\<tau>"
+        by (auto dest: set_takeWhileD)
+      from m lq have "fst x \<le> ?\<tau>" by simp
+      moreover from \<tau> e' have "?\<tau> \<le> tstamp e'" by simp
+      ultimately show ?thesis using R n unfolding xwindow_def by blast
+    qed
+  qed
+  have l2: "\<forall>x \<in> set ?d1. \<forall>e' \<in> set es. fst x \<le> tstamp e'"
+    using le \<tau> by (simp add: xpush_def)
+  from ok2 ses s1 l2 r2 o2 have "xwinv R ?c2 ?d1 es" unfolding xwinv_def by blast
+  with o show ?thesis by simp
+qed
+
+lemma xwscan_xsum:
+  assumes R: "xwindow R" and \<pi>: "sorted (map tstamp \<pi>)"
+  shows "xscan (xwstep R P h) (\<lambda>c e. G (xwout c) e) ([], [], 0, 0) \<pi>
+    = xscan (xpush P (\<lambda>e. (tstamp e, h e))) (\<lambda>c e. G (xsum R (tstamp e) c) e) [] \<pi>"
+proof (rule xscan_sim[where I = "xwinv R"])
+  show "xwinv R ([], [], 0, 0) [] \<pi>" using \<pi> by (simp add: xwinv_def)
+  show "xwinv R (xwstep R P h c e) (xpush P (\<lambda>e. (tstamp e, h e)) d e) es
+      \<and> G (xwout (xwstep R P h c e)) e
+        = G (xsum R (tstamp e) (xpush P (\<lambda>e. (tstamp e, h e)) d e)) e"
+    if "xwinv R c d (e # es)" for c d e es
+    using xwinv_step[OF R that] by simp
+qed
+
+text \<open>A count is the sum of a one for every contributing entry: the scan of \<open>dcol\<close> for a count,
+  which carries the times alone, gives what the scan for a sum gives with the summand 1
+  (\<open>xcnt_xsum\<close>).\<close>
+
+lemma xcnt_ssum:
+  "\<forall>x \<in> set d. snd x = Some 1 \<Longrightarrow>
+     ssum (map snd (filter (\<lambda>(t, v). R t \<tau>) d))
+       = Some (of_nat (length (filter (\<lambda>t. R t \<tau>) (map fst d))))"
+  by (induction d) (simp_all add: case_prod_unfold)
+
+lemma xcnt_xsum:
+  "xscan (xpush P tstamp) (\<lambda>c e. Some (ANum (of_nat (length (filter (\<lambda>t. R t (tstamp e)) c))))) [] \<pi>
+    = xscan (xpush P (\<lambda>e. (tstamp e, Some 1))) (\<lambda>c e. map_option ANum (xsum R (tstamp e) c)) [] \<pi>"
+  by (rule xscan_sim[where I = "\<lambda>c d es. c = map fst d \<and> (\<forall>x \<in> set d. snd x = Some 1)"])
+    (simp_all add: xpush_def xsum_def xcnt_ssum)
+
+text \<open>The column of a derived factor, from its entry in the table. For a sum, a total and a
+  count on a trace whose times are in order (\<open>xordered\<close>), \<open>xcol\<close> is the scan with the window;
+  on any other trace, and for the other kinds of factor, it is \<open>dcol\<close> of the section before. On
+  every trace it is the column of \<open>dcol\<close> (\<open>xcol_dcol\<close>), and \<open>xrows_xcol\<close> is the definition of
+  \<open>xrows\<close> with \<open>xcol\<close> in the place of \<open>dcol\<close>. A trace that \<open>evaluate\<close> reads has passed
+  \<open>time_order\<close>, so its times are in order.\<close>
+
+fun xcol :: "dspec \<Rightarrow> ctrace \<Rightarrow> atom option list" where
+  "xcol (XSum x w E) \<pi> =
+     (if xordered (map tstamp \<pi>)
+      then xscan (xwstep (wrel w) (\<lambda>e. evp E (evt e)) (\<lambda>e. Option.bind (sta e x) num_of))
+             (\<lambda>c e. map_option ANum (xwout c)) ([], [], 0, 0) \<pi>
+      else dcol (dfac (XSum x w E)) \<pi>)"
+| "xcol (XTot x w E) \<pi> =
+     (if xordered (map tstamp \<pi>)
+      then xscan (xwstep (wrel w) (\<lambda>e. evp E (evt e)) (\<lambda>e. Option.bind (sta e x) num_of))
+             (\<lambda>c e. map_option ANum (if evp E (evt e) then xwout c
+                                     else lift2 (+) (xwout c) (Option.bind (sta e x) num_of)))
+             ([], [], 0, 0) \<pi>
+      else dcol (dfac (XTot x w E)) \<pi>)"
+| "xcol (XCnt w E) \<pi> =
+     (if xordered (map tstamp \<pi>)
+      then xscan (xwstep (wrel w) (\<lambda>e. evp E (evt e)) (\<lambda>e. Some 1))
+             (\<lambda>c e. map_option ANum (xwout c)) ([], [], 0, 0) \<pi>
+      else dcol (dfac (XCnt w E)) \<pi>)"
+| "xcol s \<pi> = dcol (dfac s) \<pi>"
+
+lemma xcol_dcol: "xcol s \<pi> = dcol (dfac s) \<pi>"
+proof (cases "xordered (map tstamp \<pi>)")
+  case False
+  then show ?thesis by (cases s) simp_all
+next
+  case True
+  then have \<pi>: "sorted (map tstamp \<pi>)" by (simp add: xordered_sorted)
+  show ?thesis
+  proof (cases s)
+    case (XSum x w E)
+    with True show ?thesis
+      by (simp add: xwscan_xsum[OF xwindow_wrel \<pi>, where G = "\<lambda>r e. map_option ANum r"])
+  next
+    case (XTot x w E)
+    with True show ?thesis
+      by (simp add: xwscan_xsum[OF xwindow_wrel \<pi>, where G = "\<lambda>r e. map_option ANum
+            (if evp E (evt e) then r else lift2 (+) r (Option.bind (sta e x) num_of))"])
+  next
+    case (XCnt w E)
+    with True show ?thesis
+      by (simp add: xcnt_xsum xwscan_xsum[OF xwindow_wrel \<pi>, where G = "\<lambda>r e. map_option ANum r"])
+  qed simp_all
+qed
+
+lemma xrows_xcol [code]:
+  "xrows ds \<pi> =
+     foldr (\<lambda>(y, s) rs. map (\<lambda>(v, r). (y, v) # r) (zip (xcol s \<pi>) rs)) ds (map (\<lambda>e. []) \<pi>)"
+  by (simp add: xrows_def xcol_dcol)
+
+
 section \<open>Export\<close>
 
 text \<open>The only \<open>export_code\<close> of formal/core: the evaluator \<open>run_xe\<close> with the twelve
