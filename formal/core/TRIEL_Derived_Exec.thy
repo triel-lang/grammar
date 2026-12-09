@@ -2567,12 +2567,13 @@ theorem run_xe_allowed_spend_le:
 
 section \<open>Code equations for long traces\<close>
 
-text \<open>The definitions above read the entries of a trace by their index, from the head of the
-  list, and a derived value at an entry is computed again, from the whole trace up to the
+text \<open>The definitions of \<open>btrace\<close> (\<open>TRIEL_Exec\<close>) and of the derived factors read the
+  entries of a trace by their index, from the head of the list, and a derived value at an entry is computed again, from the whole trace up to the
   entry, every time a condition reads the state of that entry. The code of the exported
   evaluator is that of two code equations instead, each proved equal to the definition for
   every argument: \<open>btrace_xscan\<close> for the blocked trace and \<open>run_xe_xtrace\<close> for the evaluator
-  with derived factors. Both read the trace in one pass from left to right: \<open>xscan f g c \<pi>\<close>
+  with derived factors. Both read the trace from left to right, once for the blocked trace and
+  once for each derived factor; a step is not of constant cost. \<open>xscan f g c \<pi>\<close>
   carries a value along the entries of \<open>\<pi>\<close>, starting from \<open>c\<close>, updates it with \<open>f\<close> at every
   entry and gives at every entry \<open>g\<close> of the updated value and the entry.\<close>
 
@@ -2683,7 +2684,7 @@ proof -
   finally show ?thesis by (simp add: fold_xarr)
 qed
 
-text \<open>The blocked trace in one pass: the state of an entry is its recorded state, read
+text \<open>The blocked trace, read once from left to right: the state of an entry is its recorded state, read
   directly, and a stale factor is found by the latest arrivals up to the entry.\<close>
 
 lemma btrace_xscan [code]:
@@ -2715,8 +2716,9 @@ qed simp
 
 text \<open>The derived values. A sum and a count carry the contributing entries up to the current
   one, the latest first (\<open>xpush\<close>): the time and the summand of each for a sum, the time for a
-  count; at the entry, those in the window of its time are summed (\<open>xsum\<close>, strictly) or
-  counted. The strict sum does not depend on the order of the summands (\<open>ssum_rev\<close>).\<close>
+  count; at the entry, those in the window of its time are summed by \<open>ssum\<close>, which has no value when a
+  summand has none (\<open>xsum\<close>), or counted. The strict sum of a list is that of the reversed
+  list (\<open>ssum_rev\<close>).\<close>
 
 definition xpush :: "('e \<Rightarrow> bool) \<Rightarrow> ('e \<Rightarrow> 'b) \<Rightarrow> 'b list \<Rightarrow> 'e \<Rightarrow> 'b list" where
   "xpush P h c e = (if P e then h e # c else c)"
@@ -2848,7 +2850,7 @@ proof -
   with xseg_phase_since[OF j, of k E "\<lambda>e. False"] show ?thesis by (simp add: xseg_never)
 qed
 
-text \<open>The column of a derived factor: its values at all the entries of a trace, in one pass,
+text \<open>The column of a derived factor: its values at all the entries of a trace, read once from left to right,
   read in the recorded states of the trace (the reading \<open>raw\<close> of \<open>run_d\<close>).\<close>
 
 fun dcol :: "(path, name, act) dfactor \<Rightarrow> ctrace \<Rightarrow> atom option list" where
@@ -2905,7 +2907,7 @@ proof -
   qed
 qed
 
-text \<open>The values of the table at every entry, computed once: \<open>xrows ds \<pi> ! j\<close> pairs every
+text \<open>The values of the table at every entry: \<open>xrows ds \<pi> ! j\<close> pairs every
   name of the table with its value at entry \<open>j\<close>, and \<open>xtrace\<close> gives a derived name that value
   and every other name its value in the recorded state. On every trace, \<open>xtrace ds\<close> is the
   derived trace of \<open>run_d\<close> at the table \<open>dtab ds\<close> (\<open>dtrace_xtrace\<close>).\<close>
@@ -2966,8 +2968,9 @@ next
 qed
 
 text \<open>The evaluator with derived factors: \<open>run_xe\<close> with \<open>xtrace\<close> in the place of the derived
-  trace, on the blocked trace, whose code is \<open>btrace_xscan\<close>. A value of the table at an entry is
-  computed once, however often the conditions read it.\<close>
+  trace, on the blocked trace, whose code is \<open>btrace_xscan\<close>. In \<open>xrows\<close> each value of the table appears once for
+  each entry; that the exported code computes it once, however often the conditions read it, is
+  a property of the generated code, not a theorem.\<close>
 
 lemma run_xe_xtrace [code]:
   "run_xe ds sp obs = run_r (\<lambda>fs \<pi>. xtrace ds (btrace (max_age fs) \<pi>)) sp (erase_obs (map fst ds) obs)"
