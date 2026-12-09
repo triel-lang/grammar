@@ -1240,12 +1240,17 @@ does s a e = (case e of {
 evt :: forall a b c d e. (a -> Maybe b, (c, Event a d e)) -> Event a d e;
 evt (sigma, (tau, e)) = e;
 
-map_filter :: forall a b. (a -> Maybe b) -> [a] -> [b];
-map_filter f [] = [];
-map_filter f (x : xs) = (case f x of {
-                          Nothing -> map_filter f xs;
-                          Just y -> y : map_filter f xs;
-                        });
+xmon ::
+  forall a b c d.
+    (Eq a, Eq b, Eq d,
+      Value_order d) => a -> b -> Expr c d ->
+                                    Nat ->
+                                      (c -> Maybe d) ->
+[(c -> Maybe d, (Int, Event c a b))] -> [(Nat, Bool)];
+xmon s a c j sigma [] = [];
+xmon s a c j sigma (e : es) =
+  (if does s a (evt e) then (j, blocks c sigma) : xmon s a c (suc j) (sta e) es
+    else xmon s a c (suc j) (sta e) es);
 
 monitor_decisions ::
   forall a b c d.
@@ -1253,12 +1258,10 @@ monitor_decisions ::
       Value_order d) => a -> b -> Expr c d ->
                                     [(c -> Maybe d, (Int, Event c a b))] ->
                                       [(Nat, Bool)];
-monitor_decisions s a c pi =
-  map_filter
-    (\ x ->
-      (if does s a (evt (nth pi x))
-        then Just (x, blocks c (st pi (minus_nat x one_nat))) else Nothing))
-    (upt one_nat (size_list pi));
+monitor_decisions s a c pi = (case pi of {
+                               [] -> [];
+                               e : b -> xmon s a c one_nat (sta e) b;
+                             });
 
 monitor_line ::
   [Sterm [String] Atom String Act (Pen [String] Atom)] ->
@@ -1351,6 +1354,13 @@ wf_actions :: forall a b. [Baction a b] -> Bool;
 wf_actions acts =
   not (null acts) && less_eq_nat (size_list (filter is_cont acts)) one_nat;
 
+map_filter :: forall a b. (a -> Maybe b) -> [a] -> [b];
+map_filter f [] = [];
+map_filter f (x : xs) = (case f x of {
+                          Nothing -> map_filter f xs;
+                          Just y -> y : map_filter f xs;
+                        });
+
 wf_block :: forall a b c d e. (Eq c) => [Sterm a b c d e] -> Bool;
 wf_block blk =
   all (\ i ->
@@ -1376,6 +1386,92 @@ wf_block blk =
           (if not (is_none (handler_bound blk x))
             then Just (handler_bound blk x) else Nothing))
         (upt zero_nat (size_list blk)));
+
+uminus_rat :: Rat -> Rat;
+uminus_rat p = Frct (case quotient_of p of {
+                      (a, b) -> (uminus_int a, b);
+                    });
+
+minus_int :: Int -> Int -> Int;
+minus_int k l = Int_of_integer (integer_of_int k - integer_of_int l);
+
+minus_rat :: Rat -> Rat -> Rat;
+minus_rat p q =
+  Frct (case quotient_of p of {
+         (a, c) ->
+           (case quotient_of q of {
+             (b, d) ->
+               normalize
+                 (minus_int (times_int a d) (times_int b c), times_int c d);
+           });
+       });
+
+lift2 :: (Rat -> Rat -> Rat) -> Maybe Rat -> Maybe Rat -> Maybe Rat;
+lift2 f (Just x) (Just y) = Just (f x y);
+lift2 f Nothing uv = Nothing;
+lift2 f uu Nothing = Nothing;
+
+evalP ::
+  forall a b. (a -> Maybe Rat) -> Pexp b a -> (b -> Maybe a) -> Maybe Rat;
+evalP num (PVal a) sigma = bind (evalV a sigma) num;
+evalP num (PAdd p q) sigma =
+  lift2 plus_rat (evalP num p sigma) (evalP num q sigma);
+evalP num (PSub p q) sigma =
+  lift2 minus_rat (evalP num p sigma) (evalP num q sigma);
+evalP num (PMul p q) sigma =
+  lift2 times_rat (evalP num p sigma) (evalP num q sigma);
+evalP num (PNeg p) sigma = map_option uminus_rat (evalP num p sigma);
+
+pen_amount ::
+  forall a b. (a -> Maybe Rat) -> Pen b a -> (b -> Maybe a) -> Amount;
+pen_amount num (Pen e cap) sigma =
+  (case evalP num e sigma of {
+    Nothing -> PUndefined;
+    Just v ->
+      (if less_rat v zero_rat then PNegative v
+        else (case cap of {
+               Nothing -> PAmount v False;
+               Just c ->
+                 (if less_rat c v then PAmount c True else PAmount v False);
+             }));
+  });
+
+ract_of ::
+  forall a b c.
+    (a -> Maybe Rat) -> (b -> Maybe a) -> Baction c (Pen b a) -> [Ract c];
+ract_of num sigma (Notify s) = [RNotify s];
+ract_of num sigma (Penalty p) = [RPenalty (pen_amount num p sigma)];
+ract_of num sigma Terminate = [];
+ract_of num sigma (CureBy v) = [];
+ract_of num sigma (EscalateTo v) = [];
+
+report_actions ::
+  forall a b c.
+    (a -> Maybe Rat) -> (b -> Maybe a) -> [Baction c (Pen b a)] -> [Ract c];
+report_actions num sigma acts = concatMap (ract_of num sigma) acts;
+
+xforb ::
+  forall a b c d.
+    (Eq a, Eq b, Eq d,
+      Value_order d) => a -> b -> Expr c d ->
+                                    (c -> Maybe d) ->
+                                      [(c -> Maybe d, (Int, Event c a b))] ->
+Maybe (c -> Maybe d, Int);
+xforb s a c sigma [] = Nothing;
+xforb s a c sigma (e : es) =
+  (if does s a (evt e) && eval c sigma == Just True then Just (sigma, tstamp e)
+    else xforb s a c (sta e) es);
+
+xbreach ::
+  forall a b c d.
+    (Eq a, Eq b, Eq d,
+      Value_order d) => a -> b -> Expr c d ->
+                                    [(c -> Maybe d, (Int, Event c a b))] ->
+                                      Maybe (c -> Maybe d, Int);
+xbreach s a c pi = (case pi of {
+                     [] -> Nothing;
+                     e : b -> xforb s a c (sta e) b;
+                   });
 
 equal_mode :: Mode -> Mode -> Bool;
 equal_mode Exec Held = False;
@@ -1660,114 +1756,6 @@ may_verdict s a c pi =
         (upt one_nat (size_list pi))
     then Fulfilled else Pending);
 
-uminus_rat :: Rat -> Rat;
-uminus_rat p = Frct (case quotient_of p of {
-                      (a, b) -> (uminus_int a, b);
-                    });
-
-minus_int :: Int -> Int -> Int;
-minus_int k l = Int_of_integer (integer_of_int k - integer_of_int l);
-
-minus_rat :: Rat -> Rat -> Rat;
-minus_rat p q =
-  Frct (case quotient_of p of {
-         (a, c) ->
-           (case quotient_of q of {
-             (b, d) ->
-               normalize
-                 (minus_int (times_int a d) (times_int b c), times_int c d);
-           });
-       });
-
-lift2 :: (Rat -> Rat -> Rat) -> Maybe Rat -> Maybe Rat -> Maybe Rat;
-lift2 f (Just x) (Just y) = Just (f x y);
-lift2 f Nothing uv = Nothing;
-lift2 f uu Nothing = Nothing;
-
-evalP ::
-  forall a b. (a -> Maybe Rat) -> Pexp b a -> (b -> Maybe a) -> Maybe Rat;
-evalP num (PVal a) sigma = bind (evalV a sigma) num;
-evalP num (PAdd p q) sigma =
-  lift2 plus_rat (evalP num p sigma) (evalP num q sigma);
-evalP num (PSub p q) sigma =
-  lift2 minus_rat (evalP num p sigma) (evalP num q sigma);
-evalP num (PMul p q) sigma =
-  lift2 times_rat (evalP num p sigma) (evalP num q sigma);
-evalP num (PNeg p) sigma = map_option uminus_rat (evalP num p sigma);
-
-pen_amount ::
-  forall a b. (a -> Maybe Rat) -> Pen b a -> (b -> Maybe a) -> Amount;
-pen_amount num (Pen e cap) sigma =
-  (case evalP num e sigma of {
-    Nothing -> PUndefined;
-    Just v ->
-      (if less_rat v zero_rat then PNegative v
-        else (case cap of {
-               Nothing -> PAmount v False;
-               Just c ->
-                 (if less_rat c v then PAmount c True else PAmount v False);
-             }));
-  });
-
-ract_of ::
-  forall a b c.
-    (a -> Maybe Rat) -> (b -> Maybe a) -> Baction c (Pen b a) -> [Ract c];
-ract_of num sigma (Notify s) = [RNotify s];
-ract_of num sigma (Penalty p) = [RPenalty (pen_amount num p sigma)];
-ract_of num sigma Terminate = [];
-ract_of num sigma (CureBy v) = [];
-ract_of num sigma (EscalateTo v) = [];
-
-report_actions ::
-  forall a b c.
-    (a -> Maybe Rat) -> (b -> Maybe a) -> [Baction c (Pen b a)] -> [Ract c];
-report_actions num sigma acts = concatMap (ract_of num sigma) acts;
-
-first_forbidden ::
-  forall a b c d.
-    (Eq a, Eq b, Eq d,
-      Value_order d) => a -> b -> Expr c d ->
-                                    [(c -> Maybe d, (Int, Event c a b))] -> Nat;
-first_forbidden s a c pi =
-  (case find (forbidden s a c pi) (upt zero_nat (size_list pi)) of {
-    Nothing -> size_list pi;
-    Just j -> j;
-  });
-
-pr_pen_state ::
-  forall a b c d.
-    (Eq a, Eq b, Eq d,
-      Value_order d) => a -> b -> Expr c d ->
-                                    [(c -> Maybe d, (Int, Event c a b))] ->
-                                      c -> Maybe d;
-pr_pen_state s a c pi = st pi (minus_nat (first_forbidden s a c pi) one_nat);
-
-pr_verdict ::
-  forall a b c d.
-    (Eq a, Eq b, Eq d,
-      Value_order d) => a -> b -> Expr c d ->
-                                    [(c -> Maybe d, (Int, Event c a b))] ->
-                                      Verdict;
-pr_verdict s a c pi =
-  (case find (forbidden s a c pi) (upt zero_nat (size_list pi)) of {
-    Nothing -> Pending;
-    Just j -> Breached (time pi j);
-  });
-
-pr_report ::
-  forall a b c d.
-    (Eq a, Value_order a, Eq b,
-      Eq c) => (a -> Maybe Rat) ->
-                 b -> c -> Expr d a ->
-                             [Baction b (Pen d a)] ->
-                               [(d -> Maybe a, (Int, Event d b c))] -> [Ract b];
-pr_report num s a c acts pi =
-  (case pr_verdict s a c pi of {
-    Fulfilled -> [];
-    Breached _ -> report_actions num (pr_pen_state s a c pi) acts;
-    Pending -> [];
-  });
-
 after :: Maybe Int -> Int -> Bool;
 after Nothing tau = True;
 after (Just l) tau = less_int l tau;
@@ -2031,8 +2019,12 @@ term_line tau_0 sigma_0 blk pi i =
   (case nth blk i of {
     SMust a b c d -> must_line tau_0 sigma_0 blk pi i a b c d;
     SMustNot s a c ->
-      LMustNot (suc i) s a (pr_verdict s a c pi)
-        (pr_report num_of s a c (handler_of blk i) pi);
+      (case xbreach s a c pi of {
+        Nothing -> LMustNot (suc i) s a Pending [];
+        Just (sigma, tau) ->
+          LMustNot (suc i) s a (Breached tau)
+            (report_actions num_of sigma (handler_of blk i));
+      });
     SMay s a c -> LMay (suc i) s a (may_verdict s a c pi);
     SThen _ _ -> composite_line (suc i) (nth (benv blk) i) pi;
     SOr _ _ -> composite_line (suc i) (nth (benv blk) i) pi;
@@ -2129,16 +2121,26 @@ interp PTime b = (case b of {
 fd_ty :: Fdecl -> Ty String Prim;
 fd_ty (Fdecl f t m h) = t;
 
+xtyped ::
+  [Fdecl] ->
+    Nat ->
+      [(Nd String Atom, (Int, Event [String] String Act))] ->
+        Maybe (Nat, String);
+xtyped fs j [] = Nothing;
+xtyped fs j (ob : obs) =
+  (case find (\ x ->
+               not (wt_fun interp (TOptional (fd_ty x))
+                     (denaming (fd_name x) (fst ob))))
+          fs
+    of {
+    Nothing -> xtyped fs (suc j) obs;
+    Just x -> Just (j, fd_name x);
+  });
+
 ill_typed ::
   [Fdecl] ->
     [(Nd String Atom, (Int, Event [String] String Act))] -> Maybe (Nat, String);
-ill_typed fs obs =
-  map_option (\ (j, x) -> (j, fd_name x))
-    (find (\ (j, x) ->
-            not (wt_fun interp (TOptional (fd_ty x))
-                  (denaming (fd_name x) (fst (nth obs j)))))
-      (concatMap (\ j -> map (\ a -> (j, a)) fs)
-        (upt zero_nat (size_list obs))));
+ill_typed fs obs = xtyped fs zero_nat obs;
 
 all_interval :: forall a. (Eq a, Interval a) => (a -> Bool) -> a -> a -> Bool;
 all_interval p a b =
@@ -2267,16 +2269,18 @@ evaluate_trace sp obs =
                              })));
   });
 
+xtorder :: Nat -> Int -> [Int] -> Maybe Nat;
+xtorder j t [] = Nothing;
+xtorder j t (u : us) = (if less_int u t then Just j else xtorder (suc j) u us);
+
 obs_time :: (Nd String Atom, (Int, Event [String] String Act)) -> Int;
 obs_time x = fst (snd x);
 
 time_order :: [(Nd String Atom, (Int, Event [String] String Act))] -> Maybe Nat;
-time_order obs =
-  find (\ j ->
-         less_nat zero_nat j &&
-           less_int (obs_time (nth obs j))
-             (obs_time (nth obs (minus_nat j one_nat))))
-    (upt zero_nat (size_list obs));
+time_order obs = (case map obs_time obs of {
+                   [] -> Nothing;
+                   a : b -> xtorder one_nat a b;
+                 });
 
 evaluate ::
   Spec -> [(Nd String Atom, (Int, Event [String] String Act))] -> [Line];
@@ -2519,6 +2523,91 @@ dfac (XOver e k) = DOver (evp e) k;
 dfac (XSince e r k) = DSince (evp e) (evp r) k;
 dfac (XPast x k) = DPast x k;
 
+xordered :: [Int] -> Bool;
+xordered [] = True;
+xordered [t] = True;
+xordered (t : u : ts) = less_eq_int t u && xordered (u : ts);
+
+xdrop ::
+  (Int -> Bool) ->
+    [(Int, Maybe Rat)] -> Rat -> Nat -> ([(Int, Maybe Rat)], (Rat, Nat));
+xdrop out [] s m = ([], (s, m));
+xdrop out ((t, v) : q) s m =
+  (if out t then (case v of {
+                   Nothing -> xdrop out q s (minus_nat m one_nat);
+                   Just r -> xdrop out q (minus_rat s r) m;
+                 })
+    else ((t, v) : q, (s, m)));
+
+xwcut ::
+  (Int -> Bool) ->
+    ([(Int, Maybe Rat)], ([(Int, Maybe Rat)], (Rat, Nat))) ->
+      ([(Int, Maybe Rat)], ([(Int, Maybe Rat)], (Rat, Nat)));
+xwcut out (f, (b, (s, m))) =
+  (case xdrop out f s m of {
+    ([], (sa, ma)) -> (case xdrop out (reverse b) sa ma of {
+                        (fa, (sb, mb)) -> (fa, ([], (sb, mb)));
+                      });
+    (x : fa, (sa, ma)) -> (x : fa, (b, (sa, ma)));
+  });
+
+xwadd ::
+  Int ->
+    Maybe Rat ->
+      ([(Int, Maybe Rat)], ([(Int, Maybe Rat)], (Rat, Nat))) ->
+        ([(Int, Maybe Rat)], ([(Int, Maybe Rat)], (Rat, Nat)));
+xwadd tau Nothing (f, (b, (s, m))) = (f, ((tau, Nothing) : b, (s, suc m)));
+xwadd tau (Just r) (f, (b, (s, m))) =
+  (f, ((tau, Just r) : b, (plus_rat s r, m)));
+
+xwstep ::
+  forall a b c d.
+    (Int -> Int -> Bool) ->
+      ((a -> Maybe b, (Int, Event a c d)) -> Bool) ->
+        ((a -> Maybe b, (Int, Event a c d)) -> Maybe Rat) ->
+          ([(Int, Maybe Rat)], ([(Int, Maybe Rat)], (Rat, Nat))) ->
+            (a -> Maybe b, (Int, Event a c d)) ->
+              ([(Int, Maybe Rat)], ([(Int, Maybe Rat)], (Rat, Nat)));
+xwstep r p h c e =
+  xwcut (\ t -> not (r t (tstamp e)))
+    (if p e then xwadd (tstamp e) (h e) c else c);
+
+xwout :: ([(Int, Maybe Rat)], ([(Int, Maybe Rat)], (Rat, Nat))) -> Maybe Rat;
+xwout (f, (b, (s, m))) = (if equal_nat m zero_nat then Just s else Nothing);
+
+xcol ::
+  Dspec ->
+    [([String] -> Maybe Atom, (Int, Event [String] String Act))] ->
+      [Maybe Atom];
+xcol (XSum x w e) pi =
+  (if xordered (map tstamp pi)
+    then xscan (xwstep (wrel w) (\ ea -> evp e (evt ea))
+                 (\ ea -> bind (sta ea x) num_of))
+           (\ c _ -> map_option ANum (xwout c)) ([], ([], (zero_rat, zero_nat)))
+           pi
+    else dcol (dfac (XSum x w e)) pi);
+xcol (XTot x w e) pi =
+  (if xordered (map tstamp pi)
+    then xscan (xwstep (wrel w) (\ ea -> evp e (evt ea))
+                 (\ ea -> bind (sta ea x) num_of))
+           (\ c ea ->
+             map_option ANum
+               (if evp e (evt ea) then xwout c
+                 else lift2 plus_rat (xwout c) (bind (sta ea x) num_of)))
+           ([], ([], (zero_rat, zero_nat))) pi
+    else dcol (dfac (XTot x w e)) pi);
+xcol (XCnt w e) pi =
+  (if xordered (map tstamp pi)
+    then xscan (xwstep (wrel w) (\ ea -> evp e (evt ea)) (\ _ -> Just one_rat))
+           (\ c _ -> map_option ANum (xwout c)) ([], ([], (zero_rat, zero_nat)))
+           pi
+    else dcol (dfac (XCnt w e)) pi);
+xcol (XRecent v va) pi = dcol (dfac (XRecent v va)) pi;
+xcol (XRunning v va) pi = dcol (dfac (XRunning v va)) pi;
+xcol (XOver v va) pi = dcol (dfac (XOver v va)) pi;
+xcol (XSince v va vb) pi = dcol (dfac (XSince v va vb)) pi;
+xcol (XPast v va) pi = dcol (dfac (XPast v va)) pi;
+
 check_action :: Expr [String] Atom -> ([String] -> Maybe Atom) -> Bool;
 check_action c sigma = (case eval c sigma of {
                          Nothing -> True;
@@ -2586,9 +2675,8 @@ xrows ::
     [([String] -> Maybe Atom, (Int, Event [String] String Act))] ->
       [[(String, Maybe Atom)]];
 xrows ds pi =
-  foldr (\ (y, s) rs ->
-          map (\ (v, a) -> (y, v) : a) (zip (dcol (dfac s) pi) rs))
-    ds (map (\ _ -> []) pi);
+  foldr (\ (y, s) rs -> map (\ (v, a) -> (y, v) : a) (zip (xcol s pi) rs)) ds
+    (map (\ _ -> []) pi);
 
 xtrace ::
   [(String, Dspec)] ->

@@ -2,8 +2,8 @@
   "suite": "TRIEL core conformance suite",
   "language_version": "2.5.1",
   "edition": "Core Language Edition",
-  "revision": 5,
-  "evaluator_sha256": "34ea9195c72218a1bad6346a7561aae25c9b9f8e1fd06d57c6802270b8c681c6",
+  "revision": 6,
+  "evaluator_sha256": "50fdef0db7d66b069484b0dd8e24a3350ab62f1fbdffaf16c9e4f3e03b1fe0a5",
   "levels": {
     "verdicts": {
       "lines": [
