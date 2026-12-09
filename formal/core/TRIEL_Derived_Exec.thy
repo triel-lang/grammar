@@ -3203,7 +3203,7 @@ lemma pr_report_xbreach:
   by (simp add: pr_report_def pr_verdict_code pr_pen_state_def first_forbidden_def xbreach_find
       split: option.split)
 
-lemma term_line_xbreach [code]:
+lemma term_line_xbreach:
   "term_line \<tau>\<^sub>0 \<sigma>\<^sub>0 blk \<pi> i =
      (case blk ! i of
         SMust s a D F \<Rightarrow> must_line \<tau>\<^sub>0 \<sigma>\<^sub>0 blk \<pi> i s a D F
@@ -3597,6 +3597,1996 @@ lemma xrows_xcol [code]:
   "xrows ds \<pi> =
      foldr (\<lambda>(y, s) rs. map (\<lambda>(v, r). (y, v) # r) (zip (xcol s \<pi>) rs)) ds (map (\<lambda>e. []) \<pi>)"
   by (simp add: xrows_def xcol_dcol)
+
+
+section \<open>Code equations for the lines of the terms and of the invariants\<close>
+
+text \<open>The code equations of the two sections before leave the lines of an obligation, of a
+  fallback, of a permission and of a composite term and the value of an invariant as the export
+  had them. With them alone, the verdict of an obligation, of a fallback and of a permission
+  and the value of an invariant are exported from equations that read the entries of the trace
+  by their index, from the head of the list, at every index (\<open>acted_code\<close>, \<open>passed_code\<close>,
+  \<open>ob_verdict_code\<close>, \<open>may_verdict_code\<close>, \<open>inv_eval_code\<close> and \<open>ew_eval_code\<close> of
+  \<open>TRIEL_Exec\<close>), and the line of a composite term is exported from its definition: the status
+  (\<open>status\<close>) asks at every prefix of the trace for the membership of the prefix (\<open>pstep\<close>),
+  the membership of a sequence and of an exception asks at every cut of its trace for the
+  membership of the two parts (\<open>mem3\<close>, \<open>mem3m\<close>), and every atom tests the order of the times
+  of the segment that it is asked about (\<open>is_trace\<close>). This section proves five more code
+  equations, each equal to the definition for every argument, and the exported code of these
+  functions is that of the equations: \<open>must_line_xmust\<close>, \<open>else_line_xelse\<close>,
+  \<open>term_line_xline\<close>, \<open>sinv_eval_xinv\<close> and \<open>composite_line_xcomp\<close>. In the export the first
+  two and the last take the place of the definitions of \<open>must_line\<close>, \<open>else_line\<close> and
+  \<open>composite_line\<close> (\<open>TRIEL_Exec\<close>), and \<open>sinv_eval_xinv\<close> that of the two equations of
+  \<open>sinv_eval\<close> (\<open>TRIEL_Invariants\<close>); none of the four had a code equation proved for it.
+  \<open>term_line_xline\<close> takes the place of \<open>term_line_xbreach\<close>, the code equation of
+  \<open>term_line\<close> of the section before, which is still proved there but no longer has the
+  attribute: what the introduction of the section before says of \<open>term_line_xbreach\<close>, and of
+  the obligations, the permissions, the composite terms and the invariants, that they keep the
+  equations they have, describes the export before this section. With the five equations the
+  exported code no longer holds \<open>acted\<close>, \<open>passed\<close>, \<open>ob_verdict\<close>, \<open>may_verdict\<close>, \<open>inv_eval\<close>
+  and \<open>ew_eval\<close> with their code equations named above, nor \<open>window\<close>, \<open>continue_after\<close>,
+  \<open>handle_breach\<close>, \<open>else_verdict\<close>, \<open>breach_entry\<close>, \<open>ob_pen_state\<close> and \<open>ob_report\<close>. No other
+  equation of the two sections before is replaced. The equations for the obligations, the
+  fallbacks, the permissions and the invariants read the trace as a list, from left to right,
+  and are what the export runs for every trace. The equation for the composite terms tests
+  first that the trace is not empty and in time order (\<open>xordered\<close>); if so it computes the line
+  in passes over the trace, one for every part of the term, and if not it is the right side of
+  the definition, so that \<open>mem3\<close>, \<open>mem3m\<close>, \<open>ext3\<close> and \<open>status\<close> with \<open>pstep\<close>, \<open>held_upto\<close> and
+  \<open>hstep\<close> stay in the export. Nothing is proved here about the time that the exported code
+  takes.\<close>
+
+text \<open>The line of an obligation and of a fallback. The definitions ask with a quantifier over
+  the indices of the trace whether an entry acts in the window (\<open>acted\<close>) and whether an entry
+  lies after the deadline (\<open>passed\<close>), and they find the first entry after the deadline by its
+  index (\<open>breach_entry\<close>). \<open>xact\<close> and \<open>xpast\<close> ask the same of the entries of the list
+  (\<open>xact_acted\<close>, \<open>xpast_passed\<close>): the entries with an index from 1 on are those of the tail
+  (\<open>xtl_ex\<close>). \<open>xwin\<close>, \<open>xobv\<close>, \<open>xcont\<close> and \<open>xhandle\<close> are \<open>window\<close>, \<open>ob_verdict\<close>,
+  \<open>continue_after\<close> and \<open>handle_breach\<close> with them. \<open>xpen1 d p es\<close> carries the entry \<open>p\<close>
+  before the entries \<open>es\<close> and gives the state of \<open>p\<close> at the first entry that lies after \<open>d\<close>,
+  or at the end of the list; with it \<open>xpen\<close> is the state in which the penalties of a breached
+  obligation are computed (\<open>xpen_ob_pen_state\<close>). \<open>xmust\<close> and \<open>xelse\<close> are the right sides of
+  the definitions of \<open>must_line\<close> and of \<open>else_line\<close> with these parts, with \<open>ob_report\<close> and
+  \<open>else_verdict\<close> written out.\<close>
+
+lemma xtl_ex: "(\<exists>e \<in> set (tl \<pi>). P e) \<longleftrightarrow> (\<exists>j. 1 \<le> j \<and> j < length \<pi> \<and> P (\<pi> ! j))"
+proof (cases \<pi>)
+  case Nil
+  then show ?thesis by simp
+next
+  case (Cons e es)
+  have "(\<exists>x \<in> set es. P x) \<longleftrightarrow> (\<exists>j. 1 \<le> j \<and> j < Suc (length es) \<and> P ((e # es) ! j))"
+  proof
+    assume "\<exists>x \<in> set es. P x"
+    then obtain i where "i < length es" "P (es ! i)" by (auto simp: in_set_conv_nth)
+    then have "1 \<le> Suc i \<and> Suc i < Suc (length es) \<and> P ((e # es) ! Suc i)" by simp
+    then show "\<exists>j. 1 \<le> j \<and> j < Suc (length es) \<and> P ((e # es) ! j)" by blast
+  next
+    assume "\<exists>j. 1 \<le> j \<and> j < Suc (length es) \<and> P ((e # es) ! j)"
+    then obtain j where j: "1 \<le> j" "j < Suc (length es)" "P ((e # es) ! j)" by blast
+    then obtain i where "j = Suc i" by (cases j) auto
+    with j have "i < length es" "P (es ! i)" by auto
+    then show "\<exists>x \<in> set es. P x" using nth_mem by blast
+  qed
+  with Cons show ?thesis by simp
+qed
+
+lemma xset_ex: "(\<exists>e \<in> set \<pi>. P e) \<longleftrightarrow> (\<exists>j < length \<pi>. P (\<pi> ! j))"
+  by (metis in_set_conv_nth)
+
+lemma xset_all: "(\<forall>e \<in> set \<pi>. P e) \<longleftrightarrow> (\<forall>j < length \<pi>. P (\<pi> ! j))"
+  by (metis in_set_conv_nth)
+
+definition xact :: "'s \<Rightarrow> 'a \<Rightarrow> int option \<Rightarrow> int \<Rightarrow> ('n, 'v, 's, 'a) itrace \<Rightarrow> bool" where
+  "xact s a lo d \<pi> \<longleftrightarrow> (\<exists>e \<in> set (tl \<pi>). does s a (evt e) \<and> after lo (tstamp e) \<and> tstamp e \<le> d)"
+
+lemma xact_acted: "xact s a lo d \<pi> = acted s a lo d \<pi>"
+  by (simp add: xact_def acted_def xtl_ex time_def)
+
+definition xpast :: "int \<Rightarrow> ('n, 'v, 's, 'a) itrace \<Rightarrow> bool" where
+  "xpast d \<pi> \<longleftrightarrow> (\<exists>e \<in> set \<pi>. d < tstamp e)"
+
+lemma xpast_passed: "xpast d \<pi> = passed d \<pi>"
+  by (simp add: xpast_def passed_def xset_ex time_def)
+
+definition xwin :: "'s \<Rightarrow> 'a \<Rightarrow> int option \<Rightarrow> int \<Rightarrow> ('n, 'v, 's, 'a) itrace \<Rightarrow> verdict" where
+  "xwin s a lo d \<pi> = (if xact s a lo d \<pi> then Fulfilled else if xpast d \<pi> then Breached d else Pending)"
+
+lemma xwin_window: "xwin s a lo d \<pi> = window s a lo d \<pi>"
+  by (simp add: xwin_def window_def xact_acted xpast_passed)
+
+definition xobv :: "'s \<Rightarrow> 'a \<Rightarrow> int option \<Rightarrow> int option \<Rightarrow> ('n, 'v, 's, 'a) itrace \<Rightarrow> verdict" where
+  "xobv s a lo D \<pi> =
+     (case D of
+        Some d \<Rightarrow> xwin s a lo d \<pi>
+      | None \<Rightarrow> (if \<exists>e \<in> set (tl \<pi>). does s a (evt e) \<and> after lo (tstamp e) then Fulfilled else Pending))"
+
+lemma xobv_ob_verdict: "xobv s a lo D \<pi> = ob_verdict s a lo D \<pi>"
+  by (auto simp: xobv_def ob_verdict_def xwin_window xtl_ex time_def split: option.split)
+
+definition xcont :: "int \<Rightarrow> 's \<Rightarrow> 'a \<Rightarrow> int \<Rightarrow> int \<Rightarrow> ('s, 'p) baction option
+    \<Rightarrow> ('n, 'v, 's, 'a) itrace \<Rightarrow> 's continuation" where
+  "xcont \<tau>\<^sub>0 s a d \<tau>\<^sub>b h \<pi> =
+     (case h of
+        Some Terminate \<Rightarrow> Terminated
+      | Some (CureBy k) \<Rightarrow> Cure (xwin s a (Some \<tau>\<^sub>b) (\<tau>\<^sub>b + k) \<pi>)
+      | Some (EscalateTo s') \<Rightarrow> Escalated s' (xwin s' a (Some \<tau>\<^sub>b) (\<tau>\<^sub>b + (d - \<tau>\<^sub>0)) \<pi>)
+      | _ \<Rightarrow> NoContinuation)"
+
+lemma xcont_continue_after: "xcont \<tau>\<^sub>0 s a d \<tau>\<^sub>b h \<pi> = continue_after \<tau>\<^sub>0 s a d \<tau>\<^sub>b h \<pi>"
+proof (cases h)
+  case None
+  then show ?thesis by (simp add: xcont_def)
+next
+  case (Some x)
+  then show ?thesis by (cases x) (simp_all add: xcont_def xwin_window)
+qed
+
+definition xhandle :: "int \<Rightarrow> int option \<Rightarrow> 's \<Rightarrow> 'a \<Rightarrow> int \<Rightarrow> ('s, 'p) baction list
+    \<Rightarrow> ('n, 'v, 's, 'a) itrace \<Rightarrow> 's status" where
+  "xhandle \<tau>\<^sub>0 lo s a d acts \<pi> =
+     (case xwin s a lo d \<pi> of
+        Fulfilled \<Rightarrow> SFulfilled
+      | Pending \<Rightarrow> SPending
+      | Breached \<tau>\<^sub>b \<Rightarrow> SBreached \<tau>\<^sub>b (xcont \<tau>\<^sub>0 s a d \<tau>\<^sub>b (cont_of acts) \<pi>))"
+
+lemma xhandle_handle_breach: "xhandle \<tau>\<^sub>0 lo s a d acts \<pi> = handle_breach \<tau>\<^sub>0 lo s a d acts \<pi>"
+  by (simp add: xhandle_def handle_breach_def xwin_window xcont_continue_after split: verdict.split)
+
+fun xpen1 :: "int \<Rightarrow> ('n, 'v, int, 's, 'a) entry \<Rightarrow> ('n, 'v, 's, 'a) itrace \<Rightarrow> ('n, 'v) state" where
+  "xpen1 d p [] = sta p"
+| "xpen1 d p (e # es) = (if d < tstamp e then sta p else xpen1 d e es)"
+
+lemma xpen1_find:
+  "xpen1 d p es
+    = sta ((p # es) ! (case find (\<lambda>j. d < tstamp (es ! j)) [0..<length es] of Some j \<Rightarrow> j | None \<Rightarrow> length es))"
+proof (induction es arbitrary: p)
+  case Nil
+  show ?case by simp
+next
+  case (Cons e es)
+  show ?case
+    by (simp add: xupt_Suc xfind_map Cons.IH del: upt_Suc split: option.split)
+qed
+
+definition xpen :: "int \<Rightarrow> ('n, 'v, 's, 'a) itrace \<Rightarrow> ('n, 'v) state" where
+  "xpen d \<pi> = (case \<pi> of [] \<Rightarrow> st \<pi> 0 | e # es \<Rightarrow> if d < tstamp e then sta e else xpen1 d e es)"
+
+lemma xpen_ob_pen_state: "xpen d \<pi> = ob_pen_state d \<pi>"
+proof (cases \<pi>)
+  case Nil
+  then show ?thesis by (simp add: xpen_def ob_pen_state_def breach_entry_def)
+next
+  case (Cons e es)
+  then show ?thesis
+    by (simp add: xpen_def ob_pen_state_def breach_entry_def xpen1_find xupt_Suc xfind_map time_def
+        st_def del: upt_Suc split: option.split)
+qed
+
+definition xmust :: "int \<Rightarrow> (path, atom) state \<Rightarrow> cterm list \<Rightarrow> ctrace \<Rightarrow> nat
+    \<Rightarrow> name \<Rightarrow> act \<Rightarrow> path deadline option \<Rightarrow> path deadline option \<Rightarrow> line" where
+  "xmust \<tau>\<^sub>0 \<sigma>\<^sub>0 blk \<pi> i s a D F =
+     (case start_of time_of \<tau>\<^sub>0 \<sigma>\<^sub>0 F of
+        None \<Rightarrow> LMust (Suc i) s a None SPending []
+      | Some b \<Rightarrow>
+          (case deadline_of time_of \<tau>\<^sub>0 \<sigma>\<^sub>0 F D of
+             None \<Rightarrow> LMust (Suc i) s a None
+                       (case xobv s a (lo_of F b) None \<pi> of Fulfilled \<Rightarrow> SFulfilled | _ \<Rightarrow> SPending) []
+           | Some d \<Rightarrow>
+               (let hs = xhandle b (lo_of F b) s a d (handler_of blk i) \<pi> in
+                LMust (Suc i) s a (Some d) hs
+                  (case hs of SBreached \<tau> c \<Rightarrow> report_actions num_of (xpen d \<pi>) (handler_of blk i)
+                   | _ \<Rightarrow> []))))"
+
+lemma must_line_xmust [code]:
+  "must_line \<tau>\<^sub>0 \<sigma>\<^sub>0 blk \<pi> i s a D F = xmust \<tau>\<^sub>0 \<sigma>\<^sub>0 blk \<pi> i s a D F"
+  by (simp add: must_line_def xmust_def xobv_ob_verdict xhandle_handle_breach ob_report_def
+      xpen_ob_pen_state Let_def split: option.split status.split)
+
+definition xelse :: "int \<Rightarrow> (path, atom) state \<Rightarrow> ctrace \<Rightarrow> nat \<Rightarrow> name \<Rightarrow> act
+    \<Rightarrow> path deadline \<Rightarrow> name \<Rightarrow> act \<Rightarrow> path deadline option \<Rightarrow> line" where
+  "xelse \<tau>\<^sub>0 \<sigma>\<^sub>0 \<pi> i s a d s' a' D' =
+     (case resolve time_of \<tau>\<^sub>0 \<sigma>\<^sub>0 d of
+        None \<Rightarrow> LMustElse (Suc i) s a None s' a' None EPending
+      | Some e \<Rightarrow>
+          (let e' = else_deadline time_of \<sigma>\<^sub>0 e D' in
+           LMustElse (Suc i) s a (Some e) s' a' e'
+             (if xact s a None e \<pi> then EFulfilled
+              else if xpast e \<pi> then EElse e (xobv s' a' (Some e) e' \<pi>)
+              else EPending)))"
+
+lemma else_line_xelse [code]:
+  "else_line \<tau>\<^sub>0 \<sigma>\<^sub>0 \<pi> i s a d s' a' D' = xelse \<tau>\<^sub>0 \<sigma>\<^sub>0 \<pi> i s a d s' a' D'"
+  by (simp add: else_line_def xelse_def else_verdict_def xact_acted xpast_passed xobv_ob_verdict
+      Let_def split: option.split)
+
+text \<open>The line of a permission. A permission is exercised by an action of its subject at an
+  entry before which its condition holds, which is the entry that \<open>forbidden\<close> describes for the
+  prohibition with this subject, action and condition; so the verdict is read from \<open>xbreach\<close>
+  of the section before (\<open>may_verdict_xbreach\<close>), which reads the trace once, up to the first
+  such entry. \<open>term_line_xline\<close> is \<open>term_line_xbreach\<close> with this verdict in the line of a
+  permission.\<close>
+
+lemma may_verdict_xbreach:
+  "may_verdict s a c \<pi> = (case xbreach s a c \<pi> of None \<Rightarrow> Pending | Some x \<Rightarrow> Fulfilled)"
+proof -
+  have "(\<exists>j. 1 \<le> j \<and> j < length \<pi> \<and> does s a (evt (\<pi> ! j)) \<and> eval c (st \<pi> (j - 1)) = Some True)
+      \<longleftrightarrow> find (forbidden s a c \<pi>) [0..<length \<pi>] \<noteq> None"
+    by (auto simp: find_None_iff forbidden_def)
+  then show ?thesis
+    by (cases "find (forbidden s a c \<pi>) [0..<length \<pi>]") (simp_all add: may_verdict_def xbreach_find)
+qed
+
+lemma term_line_xline [code]:
+  "term_line \<tau>\<^sub>0 \<sigma>\<^sub>0 blk \<pi> i =
+     (case blk ! i of
+        SMust s a D F \<Rightarrow> must_line \<tau>\<^sub>0 \<sigma>\<^sub>0 blk \<pi> i s a D F
+      | SMustNot s a c \<Rightarrow>
+          (case xbreach s a c \<pi> of
+             None \<Rightarrow> LMustNot (Suc i) s a Pending []
+           | Some (\<sigma>, \<tau>) \<Rightarrow>
+               LMustNot (Suc i) s a (Breached \<tau>) (report_actions num_of \<sigma> (handler_of blk i)))
+      | SMay s a c \<Rightarrow> LMay (Suc i) s a (case xbreach s a c \<pi> of None \<Rightarrow> Pending | Some x \<Rightarrow> Fulfilled)
+      | SMustElse s a d s' a' D' \<Rightarrow> else_line \<tau>\<^sub>0 \<sigma>\<^sub>0 \<pi> i s a d s' a' D'
+      | SOnBreach s acts \<Rightarrow> LOnBreach (Suc i) s (map_option Suc (bound_to blk i s))
+      | _ \<Rightarrow> composite_line (Suc i) (benv blk ! i) \<pi>)"
+  by (simp add: term_line_xbreach may_verdict_xbreach split: sterm.split)
+
+text \<open>The value of an invariant. \<open>xinv\<close> and \<open>xew\<close> are \<open>inv_eval\<close> and \<open>ew_eval\<close> with the
+  quantifiers over the entries of the list instead of over the indices (\<open>xinv_inv_eval\<close>,
+  \<open>xew_ew_eval\<close>); for \<open>Next\<close> the second entry is read from the tail of the list.\<close>
+
+definition xinv :: "('n, 'v :: value_order) inv \<Rightarrow> ('n, 'v, 's, 'a) itrace \<Rightarrow> bool option" where
+  "xinv \<iota> \<pi> =
+     (case \<iota> of
+        Always \<phi> \<Rightarrow> (if \<exists>e \<in> set \<pi>. eval \<phi> (sta e) = Some False then Some False else None)
+      | Eventually \<phi> \<Rightarrow> (if \<exists>e \<in> set \<pi>. eval \<phi> (sta e) = Some True then Some True else None)
+      | Next \<phi> \<Rightarrow> (case tl \<pi> of [] \<Rightarrow> None | e # es \<Rightarrow> eval \<phi> (sta e)))"
+
+lemma xinv_inv_eval: "xinv \<iota> \<pi> = inv_eval \<iota> \<pi>"
+proof (cases \<iota>)
+  case (Always \<phi>)
+  then show ?thesis by (simp add: xinv_def xset_ex st_def)
+next
+  case (Eventually \<phi>)
+  then show ?thesis by (simp add: xinv_def xset_ex st_def)
+next
+  case (Next \<phi>)
+  show ?thesis
+  proof (cases \<pi>)
+    case Nil
+    with Next show ?thesis by (simp add: xinv_def)
+  next
+    case (Cons x xs)
+    with Next show ?thesis by (cases xs) (simp_all add: xinv_def st_def)
+  qed
+qed
+
+definition xew :: "('n, 'v :: value_order) expr \<Rightarrow> int \<Rightarrow> ('n, 'v, 's, 'a) itrace \<Rightarrow> bool option" where
+  "xew \<phi> D \<pi> =
+     (if \<exists>e \<in> set \<pi>. tstamp e \<le> D \<and> eval \<phi> (sta e) = Some True then Some True
+      else if xpast D \<pi> \<and> (\<forall>e \<in> set \<pi>. tstamp e \<le> D \<longrightarrow> eval \<phi> (sta e) = Some False) then Some False
+      else None)"
+
+lemma xew_ew_eval: "xew \<phi> D \<pi> = ew_eval \<phi> D \<pi>"
+  by (auto simp: xew_def ew_eval_def xpast_passed xset_ex xset_all time_def st_def)
+
+lemma sinv_eval_xinv [code]:
+  "sinv_eval T \<iota> \<pi> =
+     (case \<iota> of
+        SInv i \<Rightarrow> xinv i \<pi>
+      | SEventuallyWithin \<phi> d \<Rightarrow>
+          (case resolve T (time \<pi> 0) (st \<pi> 0) d of None \<Rightarrow> None | Some D \<Rightarrow> xew \<phi> D \<pi>))"
+  by (cases \<iota>) (simp_all add: xinv_inv_eval xew_ew_eval split: option.split)
+
+text \<open>The line of a composite term. Its three memberships and its status are those of the
+  prefixes of the trace, and the definitions give the membership of a prefix through the
+  membership of the segments of the trace in the parts of the term. The equation of this
+  section computes them in passes over the trace, one for every part of the term: a pass gives
+  at every entry \<open>j\<close> the values that the definitions give to the segments that end at \<open>j\<close>,
+  joined with \<open>kor\<close> over the entries at which the segments start. The rest of the section
+  defines the pass and proves it right on a trace in time order.\<close>
+
+text \<open>The values are three-valued. \<open>xkh b x\<close> reads a three-valued \<open>x\<close> as a Boolean in one of two
+  ways: \<open>x\<close> is true, or \<open>x\<close> is not false. Each reading turns \<open>kor\<close> into a disjunction, \<open>kand\<close>
+  into a conjunction and \<open>kors\<close> into an existential quantifier, and two values with the same
+  two readings are equal (\<open>xkh_eqI\<close>); so an equation between three-valued values is proved as
+  an equivalence of Booleans for each of the two readings.\<close>
+
+definition xkh :: "bool \<Rightarrow> bool option \<Rightarrow> bool" where
+  "xkh b x \<longleftrightarrow> (if b then x = Some True else x \<noteq> Some False)"
+
+lemma xkh_kor [simp]: "xkh b (kor x y) \<longleftrightarrow> xkh b x \<or> xkh b y"
+  by (simp add: xkh_def kor_True_iff kor_False_iff)
+
+lemma xkh_kand [simp]: "xkh b (kand x y) \<longleftrightarrow> xkh b x \<and> xkh b y"
+  by (simp add: xkh_def kand_True_iff kand_False_iff)
+
+lemma xkh_Some [simp]: "xkh b (Some v) \<longleftrightarrow> v"
+  by (simp add: xkh_def)
+
+lemma xkh_None [simp]: "xkh b None \<longleftrightarrow> \<not> b"
+  by (simp add: xkh_def)
+
+lemma xkh_if: "xkh b (if c then x else y) \<longleftrightarrow> (if c then xkh b x else xkh b y)"
+  by simp
+
+lemma xkh_kors: "xkh b (kors xs) \<longleftrightarrow> (\<exists>x \<in> set xs. xkh b x)"
+  by (simp add: xkh_def kors_True kors_False)
+
+lemma xkh_upt: "xkh b (kors (map f [0..<n])) \<longleftrightarrow> (\<exists>i<n. xkh b (f i))"
+  by (auto simp: xkh_kors)
+
+lemma xkh_modes:
+  "xkh b (kors (map (\<lambda>(m1, m2). kand (f m1) (h m2))
+                    (filter (\<lambda>(m1, m2). mmax m1 m2 = m) (List.product modes modes))))
+    \<longleftrightarrow> (\<exists>m1 m2. mmax m1 m2 = m \<and> xkh b (f m1) \<and> xkh b (h m2))"
+proof -
+  have "xkh b (kors (map (\<lambda>(m1, m2). kand (f m1) (h m2))
+                    (filter (\<lambda>(m1, m2). mmax m1 m2 = m) (List.product modes modes))))
+      \<longleftrightarrow> (\<exists>p \<in> set (filter (\<lambda>(m1, m2). mmax m1 m2 = m) (List.product modes modes)).
+             case p of (m1, m2) \<Rightarrow> xkh b (f m1) \<and> xkh b (h m2))"
+    by (auto simp: xkh_kors)
+  then show ?thesis unfolding ex_mode_pairs by auto
+qed
+
+lemma xkh_kappa:
+  "xkh b (kors (map f (filter (\<lambda>r'. kappa r' = r) [Done, Interrupted, Violated])))
+    \<longleftrightarrow> (\<exists>r'. kappa r' = r \<and> xkh b (f r'))"
+  unfolding kappa_exists by (auto simp: xkh_kors)
+
+lemma xkh_eqI:
+  assumes "\<And>b. xkh b x = xkh b y"
+  shows "x = y"
+proof -
+  have "(x = Some True) = (y = Some True)" using assms[of True] by (simp add: xkh_def)
+  moreover have "(x = Some False) = (y = Some False)" using assms[of False] by (simp add: xkh_def)
+  ultimately show ?thesis by (cases x; cases y) auto
+qed
+
+lemma xkh_fold: "xkh b (fold (\<lambda>t h. kor h (g t)) ts c) \<longleftrightarrow> xkh b c \<or> (\<exists>t \<in> set ts. xkh b (g t))"
+  by (induction ts arbitrary: c) auto
+
+text \<open>The definitions of the membership of a sequence and of an exception, read with \<open>xkh\<close>;
+  and membership is membership with some mode (\<open>xmem3\<close>).\<close>
+
+lemma xkh_mem3_then:
+  "xkh b (mem3 (TThen t u) \<rho> r) \<longleftrightarrow>
+     (\<exists>i<length \<rho>. xkh b (mem3 t (take (Suc i) \<rho>) Done) \<and> xkh b (mem3 u (drop i \<rho>) r))
+     \<or> (r \<noteq> Done \<and> xkh b (mem3 t \<rho> r))"
+  by (auto simp: xkh_upt)
+
+lemma xkh_mem3m_then:
+  "xkh b (mem3m (TThen t u) \<rho> r m) \<longleftrightarrow>
+     (\<exists>i<length \<rho> - 1. xkh b (mem3 t (take (Suc i) \<rho>) Done) \<and> xkh b (mem3m u (drop i \<rho>) r m))
+     \<or> (\<rho> \<noteq> [] \<and> (\<exists>m1 m2. mmax m1 m2 = m \<and> xkh b (mem3m t \<rho> Done m1)
+                                 \<and> xkh b (mem3m u [last \<rho>] r m2)))
+     \<or> (r \<noteq> Done \<and> xkh b (mem3m t \<rho> r m))"
+  by (auto simp: xkh_upt xkh_modes)
+
+lemma xkh_ext3_then:
+  "xkh b (ext3 (TThen t u) \<rho>) \<longleftrightarrow>
+     xkh b (ext3 t \<rho>)
+     \<or> (\<exists>i<length \<rho>. xkh b (mem3 t (take (Suc i) \<rho>) Done) \<and> xkh b (ext3 u (drop i \<rho>)))"
+  by (auto simp: xkh_upt)
+
+lemma xkh_mem3_unless:
+  "xkh b (mem3 (TUnless t c u) \<rho> r) \<longleftrightarrow>
+     (xkh b (mem3 t \<rho> r) \<and> (\<forall>i<length \<rho> - 1. eval c (st \<rho> i) \<noteq> Some True))
+     \<or> (\<exists>i<length \<rho>. first_at c \<rho> i \<and> xkh b (ext3 t (take (Suc i) \<rho>))
+            \<and> (\<exists>r'. kappa r' = r \<and> xkh b (mem3 u (drop i \<rho>) r')))"
+  unfolding mem3.simps xkh_kor xkh_kand xkh_if xkh_upt xkh_kappa xkh_Some by auto
+
+lemma xkh_mem3m_unless:
+  "xkh b (mem3m (TUnless t c u) \<rho> r m) \<longleftrightarrow>
+     (xkh b (mem3m t \<rho> r m) \<and> (\<forall>i<length \<rho> - 1. eval c (st \<rho> i) \<noteq> Some True))
+     \<or> (\<exists>i<length \<rho>. first_at c \<rho> i \<and> xkh b (ext3 t (take (Suc i) \<rho>))
+            \<and> (\<exists>r'. kappa r' = r \<and> xkh b (mem3m u (drop i \<rho>) r' m)))"
+  unfolding mem3m.simps xkh_kor xkh_kand xkh_if xkh_upt xkh_kappa xkh_Some by auto
+
+lemma xmem3: "xkh b (mem3 t \<rho> r) \<longleftrightarrow> (\<exists>m. xkh b (mem3m t \<rho> r m))"
+proof (induction t arbitrary: \<rho> r)
+  case (TMust s a)
+  show ?case by auto
+next
+  case (TMay s a c)
+  show ?case by auto
+next
+  case (TMustNot s a c)
+  show ?case by auto
+next
+  case (TThen t u)
+  have l: "take (Suc (length \<rho> - 1)) \<rho> = \<rho> \<and> drop (length \<rho> - 1) \<rho> = [last \<rho>]" if "\<rho> \<noteq> []"
+    using that by (cases \<rho> rule: rev_cases) simp_all
+  have s: "(\<exists>i<length \<rho>. P i) \<longleftrightarrow> (\<exists>i<length \<rho> - 1. P i) \<or> (\<rho> \<noteq> [] \<and> P (length \<rho> - 1))" for P
+    by (cases \<rho>) (auto simp: less_Suc_eq)
+  let ?R = "(\<exists>i<length \<rho> - 1. (\<exists>m1. xkh b (mem3m t (take (Suc i) \<rho>) Done m1))
+                                    \<and> (\<exists>m. xkh b (mem3m u (drop i \<rho>) r m)))
+            \<or> (\<rho> \<noteq> [] \<and> (\<exists>m1. xkh b (mem3m t \<rho> Done m1)) \<and> (\<exists>m2. xkh b (mem3m u [last \<rho>] r m2)))
+            \<or> (r \<noteq> Done \<and> (\<exists>m. xkh b (mem3m t \<rho> r m)))"
+  have L: "xkh b (mem3 (TThen t u) \<rho> r) \<longleftrightarrow> ?R"
+    unfolding xkh_mem3_then s using l by (auto simp: TThen.IH)
+  have R: "(\<exists>m. xkh b (mem3m (TThen t u) \<rho> r m)) \<longleftrightarrow> ?R"
+    unfolding xkh_mem3m_then TThen.IH by blast
+  show ?case unfolding L R ..
+next
+  case (TOr t u)
+  show ?case by (auto simp: TOr.IH)
+next
+  case (TUnless t c u)
+  show ?case unfolding xkh_mem3_unless xkh_mem3m_unless by (auto simp: TUnless.IH)
+next
+  case (TAnd t u)
+  show ?case by simp
+next
+  case (TIf c t u)
+  show ?case by (auto simp: TIf.IH)
+next
+  case TSkip
+  show ?case by auto
+qed
+
+text \<open>\<open>xcut \<pi> k j\<close> is the segment of \<open>\<pi>\<close> from entry \<open>k\<close> to entry \<open>j\<close>, both included. A
+  prefix and a suffix of a segment are segments (\<open>xcut_take\<close>, \<open>xcut_drop\<close>), and a segment of
+  a trace in time order is a trace (\<open>xcut_trace\<close>).\<close>
+
+definition xcut :: "'e list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 'e list" where
+  "xcut \<pi> k j = drop k (take (Suc j) \<pi>)"
+
+lemma xcut_length: "k \<le> j \<Longrightarrow> j < length \<pi> \<Longrightarrow> length (xcut \<pi> k j) = Suc (j - k)"
+  by (simp add: xcut_def)
+
+lemma xcut_nth: "k + i \<le> j \<Longrightarrow> j < length \<pi> \<Longrightarrow> xcut \<pi> k j ! i = \<pi> ! (k + i)"
+  by (simp add: xcut_def)
+
+lemma xcut_take: "k + i \<le> j \<Longrightarrow> j < length \<pi> \<Longrightarrow> take (Suc i) (xcut \<pi> k j) = xcut \<pi> k (k + i)"
+  by (simp add: xcut_def take_drop min_def add.commute)
+
+lemma xcut_drop: "drop i (xcut \<pi> k j) = xcut \<pi> (k + i) j"
+  by (simp add: xcut_def add.commute)
+
+lemma xcut_one: "j < length \<pi> \<Longrightarrow> xcut \<pi> j j = [\<pi> ! j]"
+  by (simp add: xcut_def take_Suc_conv_app_nth)
+
+lemma xcut_zero: "xcut \<pi> 0 j = take (Suc j) \<pi>"
+  by (simp add: xcut_def)
+
+lemma xcut_last:
+  assumes "k \<le> j" "j < length \<pi>"
+  shows "last (xcut \<pi> k j) = \<pi> ! j"
+proof -
+  have l: "length (xcut \<pi> k j) = Suc (j - k)" using assms by (rule xcut_length)
+  then have "xcut \<pi> k j \<noteq> []" by auto
+  then have "last (xcut \<pi> k j) = xcut \<pi> k j ! (j - k)" using l by (simp add: last_conv_nth)
+  also have "\<dots> = \<pi> ! j" using assms by (simp add: xcut_nth)
+  finally show ?thesis .
+qed
+
+lemma xcut_st: "k + i \<le> j \<Longrightarrow> j < length \<pi> \<Longrightarrow> st (xcut \<pi> k j) i = st \<pi> (k + i)"
+  by (simp add: st_def xcut_nth)
+
+lemma xcut_trace:
+  assumes "sorted (map tstamp \<pi>)" "k \<le> j" "j < length \<pi>"
+  shows "is_trace (xcut \<pi> k j)"
+proof -
+  have "sorted (drop k (take (Suc j) (map tstamp \<pi>)))"
+    by (intro sorted_wrt_drop sorted_wrt_take assms(1))
+  then have "sorted (map tstamp (xcut \<pi> k j))" by (simp add: xcut_def drop_map take_map)
+  moreover have "xcut \<pi> k j \<noteq> []" using xcut_length[OF assms(2,3)] by auto
+  ultimately show ?thesis by (simp add: is_trace_def)
+qed
+
+lemma xshift_ex: "(\<exists>i<n. P (k + i)) \<longleftrightarrow> (\<exists>p::nat. k \<le> p \<and> p < k + n \<and> P p)"
+proof
+  assume "\<exists>i<n. P (k + i)"
+  then obtain i where "i < n" "P (k + i)" by blast
+  then have "k \<le> k + i \<and> k + i < k + n \<and> P (k + i)" by simp
+  then show "\<exists>p. k \<le> p \<and> p < k + n \<and> P p" by blast
+next
+  assume "\<exists>p. k \<le> p \<and> p < k + n \<and> P p"
+  then obtain p where p: "k \<le> p" "p < k + n" "P p" by blast
+  then have "p - k < n \<and> P (k + (p - k))" by simp
+  then show "\<exists>i<n. P (k + i)" by blast
+qed
+
+lemma xshift_all: "(\<forall>i<n. P (k + i)) \<longleftrightarrow> (\<forall>p::nat. k \<le> p \<and> p < k + n \<longrightarrow> P p)"
+  using xshift_ex[of n "\<lambda>p. \<not> P p" k] by blast
+
+text \<open>The sequence and the exception on a segment: the cuts of the segment are entries of the
+  trace.\<close>
+
+lemma xcut_then:
+  assumes "k \<le> j" "j < length \<pi>"
+  shows "xkh b (mem3m (TThen t u) (xcut \<pi> k j) r m) \<longleftrightarrow>
+     (\<exists>l. k \<le> l \<and> l < j \<and> xkh b (mem3 t (xcut \<pi> k l) Done) \<and> xkh b (mem3m u (xcut \<pi> l j) r m))
+     \<or> (\<exists>m1 m2. mmax m1 m2 = m \<and> xkh b (mem3m t (xcut \<pi> k j) Done m1)
+                  \<and> xkh b (mem3m u [\<pi> ! j] r m2))
+     \<or> (r \<noteq> Done \<and> xkh b (mem3m t (xcut \<pi> k j) r m))"
+proof -
+  let ?\<rho> = "xcut \<pi> k j"
+  have l: "length ?\<rho> - 1 = j - k" using assms by (simp add: xcut_length)
+  have ne: "?\<rho> \<noteq> []" using xcut_length[OF assms] by auto
+  have la: "last ?\<rho> = \<pi> ! j" using assms by (rule xcut_last)
+  have "(\<exists>i<j - k. xkh b (mem3 t (take (Suc i) ?\<rho>) Done) \<and> xkh b (mem3m u (drop i ?\<rho>) r m))
+      \<longleftrightarrow> (\<exists>i<j - k. xkh b (mem3 t (xcut \<pi> k (k + i)) Done) \<and> xkh b (mem3m u (xcut \<pi> (k + i) j) r m))"
+    using assms by (auto simp: xcut_take xcut_drop)
+  also have "\<dots> \<longleftrightarrow> (\<exists>l. k \<le> l \<and> l < k + (j - k) \<and> xkh b (mem3 t (xcut \<pi> k l) Done)
+                          \<and> xkh b (mem3m u (xcut \<pi> l j) r m))"
+    by (rule xshift_ex)
+  finally have A: "(\<exists>i<j - k. xkh b (mem3 t (take (Suc i) ?\<rho>) Done) \<and> xkh b (mem3m u (drop i ?\<rho>) r m))
+      \<longleftrightarrow> (\<exists>l. k \<le> l \<and> l < j \<and> xkh b (mem3 t (xcut \<pi> k l) Done) \<and> xkh b (mem3m u (xcut \<pi> l j) r m))"
+    using assms by simp
+  show ?thesis unfolding xkh_mem3m_then l la A using ne by simp
+qed
+
+lemma xcut_then_ext:
+  assumes "k \<le> j" "j < length \<pi>"
+  shows "xkh b (ext3 (TThen t u) (xcut \<pi> k j)) \<longleftrightarrow>
+     xkh b (ext3 t (xcut \<pi> k j))
+     \<or> (\<exists>l. k \<le> l \<and> l \<le> j \<and> xkh b (mem3 t (xcut \<pi> k l) Done) \<and> xkh b (ext3 u (xcut \<pi> l j)))"
+proof -
+  let ?\<rho> = "xcut \<pi> k j"
+  have l: "length ?\<rho> = Suc (j - k)" using assms by (rule xcut_length)
+  have "(\<exists>i<Suc (j - k). xkh b (mem3 t (take (Suc i) ?\<rho>) Done) \<and> xkh b (ext3 u (drop i ?\<rho>)))
+      \<longleftrightarrow> (\<exists>i<Suc (j - k). xkh b (mem3 t (xcut \<pi> k (k + i)) Done) \<and> xkh b (ext3 u (xcut \<pi> (k + i) j)))"
+    using assms by (auto simp: xcut_take xcut_drop)
+  also have "\<dots> \<longleftrightarrow> (\<exists>l. k \<le> l \<and> l < k + Suc (j - k) \<and> xkh b (mem3 t (xcut \<pi> k l) Done)
+                          \<and> xkh b (ext3 u (xcut \<pi> l j)))"
+    by (rule xshift_ex)
+  finally have A: "(\<exists>i<Suc (j - k). xkh b (mem3 t (take (Suc i) ?\<rho>) Done) \<and> xkh b (ext3 u (drop i ?\<rho>)))
+      \<longleftrightarrow> (\<exists>l. k \<le> l \<and> l \<le> j \<and> xkh b (mem3 t (xcut \<pi> k l) Done) \<and> xkh b (ext3 u (xcut \<pi> l j)))"
+    using assms by (simp add: less_Suc_eq_le)
+  show ?thesis unfolding xkh_ext3_then l A ..
+qed
+
+lemma xcut_unless:
+  assumes "k \<le> j" "j < length \<pi>"
+  shows "xkh b (mem3m (TUnless t c u) (xcut \<pi> k j) r m) \<longleftrightarrow>
+     (xkh b (mem3m t (xcut \<pi> k j) r m) \<and> (\<forall>p. k \<le> p \<and> p < j \<longrightarrow> eval c (st \<pi> p) \<noteq> Some True))
+     \<or> (\<exists>l. k \<le> l \<and> l \<le> j \<and> eval c (st \<pi> l) = Some True
+            \<and> (\<forall>p. k \<le> p \<and> p < l \<longrightarrow> eval c (st \<pi> p) \<noteq> Some True)
+            \<and> xkh b (ext3 t (xcut \<pi> k l))
+            \<and> (\<exists>r'. kappa r' = r \<and> xkh b (mem3m u (xcut \<pi> l j) r' m)))"
+proof -
+  let ?\<rho> = "xcut \<pi> k j"
+  have l: "length ?\<rho> = Suc (j - k)" using assms by (rule xcut_length)
+  have "(\<forall>i<j - k. eval c (st ?\<rho> i) \<noteq> Some True) \<longleftrightarrow> (\<forall>i<j - k. eval c (st \<pi> (k + i)) \<noteq> Some True)"
+    using assms by (auto simp: xcut_st)
+  also have "\<dots> \<longleftrightarrow> (\<forall>p. k \<le> p \<and> p < k + (j - k) \<longrightarrow> eval c (st \<pi> p) \<noteq> Some True)"
+    by (rule xshift_all)
+  finally have A: "(\<forall>i<j - k. eval c (st ?\<rho> i) \<noteq> Some True)
+      \<longleftrightarrow> (\<forall>p. k \<le> p \<and> p < j \<longrightarrow> eval c (st \<pi> p) \<noteq> Some True)"
+    using assms by simp
+  have f: "first_at c ?\<rho> i \<longleftrightarrow> eval c (st \<pi> (k + i)) = Some True
+             \<and> (\<forall>p. k \<le> p \<and> p < k + i \<longrightarrow> eval c (st \<pi> p) \<noteq> Some True)" if "i < Suc (j - k)" for i
+  proof -
+    have "(\<forall>i'<i. eval c (st ?\<rho> i') \<noteq> Some True) \<longleftrightarrow> (\<forall>i'<i. eval c (st \<pi> (k + i')) \<noteq> Some True)"
+      using assms that by (auto simp: xcut_st)
+    also have "\<dots> \<longleftrightarrow> (\<forall>p. k \<le> p \<and> p < k + i \<longrightarrow> eval c (st \<pi> p) \<noteq> Some True)"
+      by (rule xshift_all)
+    finally show ?thesis using assms that by (simp add: first_at_def xcut_st)
+  qed
+  have "(\<exists>i<Suc (j - k). first_at c ?\<rho> i \<and> xkh b (ext3 t (take (Suc i) ?\<rho>))
+            \<and> (\<exists>r'. kappa r' = r \<and> xkh b (mem3m u (drop i ?\<rho>) r' m)))
+      \<longleftrightarrow> (\<exists>i<Suc (j - k). eval c (st \<pi> (k + i)) = Some True
+            \<and> (\<forall>p. k \<le> p \<and> p < k + i \<longrightarrow> eval c (st \<pi> p) \<noteq> Some True)
+            \<and> xkh b (ext3 t (xcut \<pi> k (k + i)))
+            \<and> (\<exists>r'. kappa r' = r \<and> xkh b (mem3m u (xcut \<pi> (k + i) j) r' m)))"
+    using assms by (auto simp: f xcut_take xcut_drop)
+  also have "\<dots> \<longleftrightarrow> (\<exists>l. k \<le> l \<and> l < k + Suc (j - k) \<and> eval c (st \<pi> l) = Some True
+            \<and> (\<forall>p. k \<le> p \<and> p < l \<longrightarrow> eval c (st \<pi> p) \<noteq> Some True)
+            \<and> xkh b (ext3 t (xcut \<pi> k l))
+            \<and> (\<exists>r'. kappa r' = r \<and> xkh b (mem3m u (xcut \<pi> l j) r' m)))"
+    by (rule xshift_ex)
+  finally have B: "(\<exists>i<Suc (j - k). first_at c ?\<rho> i \<and> xkh b (ext3 t (take (Suc i) ?\<rho>))
+            \<and> (\<exists>r'. kappa r' = r \<and> xkh b (mem3m u (drop i ?\<rho>) r' m)))
+      \<longleftrightarrow> (\<exists>l. k \<le> l \<and> l \<le> j \<and> eval c (st \<pi> l) = Some True
+            \<and> (\<forall>p. k \<le> p \<and> p < l \<longrightarrow> eval c (st \<pi> p) \<noteq> Some True)
+            \<and> xkh b (ext3 t (xcut \<pi> k l))
+            \<and> (\<exists>r'. kappa r' = r \<and> xkh b (mem3m u (xcut \<pi> l j) r' m)))"
+    using assms by (simp add: less_Suc_eq_le)
+  have l1: "length ?\<rho> - 1 = j - k" using l by simp
+  show ?thesis unfolding xkh_mem3m_unless l1 A unfolding l B ..
+qed
+
+text \<open>The atoms, the extension of an exception and the conditional on a segment. A segment of a
+  trace in time order is a trace, so the test of the order of the times in the definitions of
+  the atoms holds and is gone from the right sides.\<close>
+
+lemma xcut_must:
+  assumes "sorted (map tstamp \<pi>)" "k \<le> j" "j < length \<pi>"
+  shows "mem3m (TMust s a) (xcut \<pi> k j) r m
+           = Some (k < j \<and> does s a (evt (\<pi> ! j)) \<and> r = Done \<and> m = Exec)"
+    and "ext3 (TMust s a) (xcut \<pi> k j) = Some True"
+  using assms by (auto simp: xcut_trace xcut_length xcut_last)
+
+lemma xcut_may:
+  assumes "sorted (map tstamp \<pi>)" "k \<le> j" "j < length \<pi>"
+  shows "mem3m (TMay s a c) (xcut \<pi> k j) r m
+           = Some (r = Done \<and> (if k = j then m = Inst
+                                else m = Exec \<and> does s a (evt (\<pi> ! j)) \<and> eval c (st \<pi> (j - 1)) = Some True))"
+    and "ext3 (TMay s a c) (xcut \<pi> k j) = (if eval c (st \<pi> j) = Some True then Some True else None)"
+proof -
+  let ?\<rho> = "xcut \<pi> k j"
+  have l: "length ?\<rho> = Suc (j - k)" using assms(2,3) by (rule xcut_length)
+  have t: "is_trace ?\<rho>" using assms by (rule xcut_trace)
+  have la: "last ?\<rho> = \<pi> ! j" using assms(2,3) by (rule xcut_last)
+  have "st ?\<rho> (j - k) = st \<pi> (k + (j - k))" using assms by (intro xcut_st) simp_all
+  then have e: "st ?\<rho> (length ?\<rho> - 1) = st \<pi> j" using assms l by simp
+  show "ext3 (TMay s a c) ?\<rho> = (if eval c (st \<pi> j) = Some True then Some True else None)"
+    unfolding ext3.simps e using t by simp
+  have n: "length ?\<rho> = 1 \<longleftrightarrow> k = j" using l assms by auto
+  have n1: "1 \<le> length ?\<rho> - 1 \<longleftrightarrow> k < j" using l assms by auto
+  have p: "st ?\<rho> (length ?\<rho> - 2) = st \<pi> (j - 1)" if "k < j"
+  proof -
+    have "st ?\<rho> (j - k - 1) = st \<pi> (k + (j - k - 1))" using assms that by (intro xcut_st) simp_all
+    then show ?thesis using that l by simp
+  qed
+  show "mem3m (TMay s a c) ?\<rho> r m
+           = Some (r = Done \<and> (if k = j then m = Inst
+                                else m = Exec \<and> does s a (evt (\<pi> ! j)) \<and> eval c (st \<pi> (j - 1)) = Some True))"
+    unfolding mem3m.simps mem3.simps n n1 la using t p assms(2) by auto
+qed
+
+lemma xcut_forbidden:
+  assumes "k + i \<le> j" "j < length \<pi>"
+  shows "forbidden s a c (xcut \<pi> k j) i \<longleftrightarrow> 1 \<le> i \<and> forbidden s a c \<pi> (k + i)"
+proof (cases i)
+  case 0
+  then show ?thesis by (simp add: forbidden_def)
+next
+  case (Suc i')
+  have "xcut \<pi> k j ! Suc i' = \<pi> ! (k + Suc i')" using assms Suc by (intro xcut_nth) simp_all
+  moreover have "st (xcut \<pi> k j) i' = st \<pi> (k + i')" using assms Suc by (intro xcut_st) simp_all
+  moreover have "length (xcut \<pi> k j) = Suc (j - k)" using assms by (intro xcut_length) simp_all
+  ultimately show ?thesis using assms Suc by (auto simp: forbidden_def)
+qed
+
+lemma xcut_mustnot:
+  assumes "sorted (map tstamp \<pi>)" "k \<le> j" "j < length \<pi>"
+  shows "mem3m (TMustNot s a c) (xcut \<pi> k j) r m
+           = Some (if r = Done then k = j \<and> m = Held
+                   else r = Violated \<and> m = Exec \<and> k < j \<and> forbidden s a c \<pi> j
+                        \<and> (\<forall>p. k < p \<and> p < j \<longrightarrow> \<not> forbidden s a c \<pi> p))"
+    and "ext3 (TMustNot s a c) (xcut \<pi> k j)
+           = (if \<exists>p. k < p \<and> p \<le> j \<and> forbidden s a c \<pi> p then Some False
+              else if eval c (st \<pi> j) = Some True then Some True else None)"
+proof -
+  let ?\<rho> = "xcut \<pi> k j"
+  have l: "length ?\<rho> = Suc (j - k)" using assms(2,3) by (rule xcut_length)
+  have t: "is_trace ?\<rho>" using assms by (rule xcut_trace)
+  have "st ?\<rho> (j - k) = st \<pi> (k + (j - k))" using assms by (intro xcut_st) simp_all
+  then have e: "st ?\<rho> (length ?\<rho> - 1) = st \<pi> j" using assms l by simp
+  have f: "forbidden s a c ?\<rho> i \<longleftrightarrow> 1 \<le> i \<and> forbidden s a c \<pi> (k + i)" if "i < Suc (j - k)" for i
+    using assms that by (intro xcut_forbidden) simp_all
+  have "forbidden s a c ?\<rho> (j - k) \<longleftrightarrow> 1 \<le> j - k \<and> forbidden s a c \<pi> (k + (j - k))"
+    by (rule f) simp
+  then have f1: "forbidden s a c ?\<rho> (length ?\<rho> - 1) \<longleftrightarrow> k < j \<and> forbidden s a c \<pi> j"
+    using assms l by auto
+  have "(\<forall>i \<in> set [0..<length ?\<rho> - 1]. \<not> forbidden s a c ?\<rho> i) \<longleftrightarrow> (\<forall>i<j - k. \<not> forbidden s a c ?\<rho> i)"
+    by (auto simp: l)
+  also have "\<dots> \<longleftrightarrow> (\<forall>i<j - k. \<not> (1 \<le> i \<and> forbidden s a c \<pi> (k + i)))"
+    using f by auto
+  also have "\<dots> \<longleftrightarrow> (\<forall>p. k \<le> p \<and> p < k + (j - k) \<longrightarrow> \<not> (1 \<le> p - k \<and> forbidden s a c \<pi> p))"
+    using xshift_all[of "j - k" "\<lambda>p. \<not> (1 \<le> p - k \<and> forbidden s a c \<pi> p)" k] by simp
+  also have "\<dots> \<longleftrightarrow> (\<forall>p. k < p \<and> p < j \<longrightarrow> \<not> forbidden s a c \<pi> p)"
+    using assms by (auto simp: Suc_le_eq)
+  finally have f2: "(\<forall>i \<in> set [0..<length ?\<rho> - 1]. \<not> forbidden s a c ?\<rho> i)
+      \<longleftrightarrow> (\<forall>p. k < p \<and> p < j \<longrightarrow> \<not> forbidden s a c \<pi> p)" .
+  have "(\<exists>i \<in> set [0..<length ?\<rho>]. forbidden s a c ?\<rho> i) \<longleftrightarrow> (\<exists>i<Suc (j - k). forbidden s a c ?\<rho> i)"
+    unfolding l set_upt Bex_def atLeastLessThan_iff by simp
+  also have "\<dots> \<longleftrightarrow> (\<exists>i<Suc (j - k). 1 \<le> i \<and> forbidden s a c \<pi> (k + i))"
+    using f by auto
+  also have "\<dots> \<longleftrightarrow> (\<exists>p. k \<le> p \<and> p < k + Suc (j - k) \<and> 1 \<le> p - k \<and> forbidden s a c \<pi> p)"
+    using xshift_ex[of "Suc (j - k)" "\<lambda>p. 1 \<le> p - k \<and> forbidden s a c \<pi> p" k] by simp
+  also have "\<dots> \<longleftrightarrow> (\<exists>p. k < p \<and> p \<le> j \<and> forbidden s a c \<pi> p)"
+  proof
+    assume "\<exists>p. k \<le> p \<and> p < k + Suc (j - k) \<and> 1 \<le> p - k \<and> forbidden s a c \<pi> p"
+    then obtain p where "k \<le> p" "p < k + Suc (j - k)" "1 \<le> p - k" "forbidden s a c \<pi> p" by blast
+    then have "k < p \<and> p \<le> j \<and> forbidden s a c \<pi> p" using assms(2) by auto
+    then show "\<exists>p. k < p \<and> p \<le> j \<and> forbidden s a c \<pi> p" by blast
+  next
+    assume "\<exists>p. k < p \<and> p \<le> j \<and> forbidden s a c \<pi> p"
+    then obtain p where "k < p" "p \<le> j" "forbidden s a c \<pi> p" by blast
+    then have "k \<le> p \<and> p < k + Suc (j - k) \<and> 1 \<le> p - k \<and> forbidden s a c \<pi> p" using assms(2) by auto
+    then show "\<exists>p. k \<le> p \<and> p < k + Suc (j - k) \<and> 1 \<le> p - k \<and> forbidden s a c \<pi> p" by blast
+  qed
+  finally have f3: "(\<exists>i \<in> set [0..<length ?\<rho>]. forbidden s a c ?\<rho> i)
+      \<longleftrightarrow> (\<exists>p. k < p \<and> p \<le> j \<and> forbidden s a c \<pi> p)" .
+  have n: "length ?\<rho> = 1 \<longleftrightarrow> k = j" using l assms by auto
+  show "ext3 (TMustNot s a c) ?\<rho>
+           = (if \<exists>p. k < p \<and> p \<le> j \<and> forbidden s a c \<pi> p then Some False
+              else if eval c (st \<pi> j) = Some True then Some True else None)"
+    unfolding ext3.simps f3 e using t by simp
+  show "mem3m (TMustNot s a c) ?\<rho> r m
+           = Some (if r = Done then k = j \<and> m = Held
+                   else r = Violated \<and> m = Exec \<and> k < j \<and> forbidden s a c \<pi> j
+                        \<and> (\<forall>p. k < p \<and> p < j \<longrightarrow> \<not> forbidden s a c \<pi> p))"
+    unfolding mem3m.simps mem3.simps f1 f2 n using t by auto
+qed
+
+lemma xcut_unless_ext:
+  assumes "sorted (map tstamp \<pi>)" "k \<le> j" "j < length \<pi>"
+  shows "ext3 (TUnless t c u) (xcut \<pi> k j) = None"
+  using xcut_trace[OF assms] by simp
+
+lemma xcut_if:
+  assumes "k \<le> j" "j < length \<pi>"
+  shows "mem3m (TIf c t u) (xcut \<pi> k j) r m
+           = (if eval c (st \<pi> k) = Some True then mem3m t (xcut \<pi> k j) r m else mem3m u (xcut \<pi> k j) r m)"
+    and "ext3 (TIf c t u) (xcut \<pi> k j)
+           = (if eval c (st \<pi> k) = Some True then ext3 t (xcut \<pi> k j) else ext3 u (xcut \<pi> k j))"
+proof -
+  have "st (xcut \<pi> k j) 0 = st \<pi> (k + 0)" using assms by (intro xcut_st) simp_all
+  moreover have "xcut \<pi> k j \<noteq> []" using xcut_length[OF assms] by auto
+  ultimately show "mem3m (TIf c t u) (xcut \<pi> k j) r m
+           = (if eval c (st \<pi> k) = Some True then mem3m t (xcut \<pi> k j) r m else mem3m u (xcut \<pi> k j) r m)"
+    and "ext3 (TIf c t u) (xcut \<pi> k j)
+           = (if eval c (st \<pi> k) = Some True then ext3 t (xcut \<pi> k j) else ext3 u (xcut \<pi> k j))"
+    by simp_all
+qed
+
+text \<open>A table holds one value for every outcome and mode (\<open>xmk\<close>, \<open>xget\<close>). At every entry a
+  pass gives two tables and two values, read with \<open>xS\<close>, \<open>xI\<close>, \<open>xX\<close> and \<open>xY\<close>. \<open>xany\<close>
+  joins the three modes of a row of a table, which gives membership from membership with a mode
+  (\<open>xany_mem3m\<close>); \<open>xmm\<close> joins two rows as the definition of the sequence joins the modes of
+  its two parts with \<open>mmax\<close>, and \<open>xkap\<close> maps the outcomes of the handler of an exception as
+  \<open>kappa\<close> does.\<close>
+
+definition xmk :: "(outcome \<Rightarrow> mode \<Rightarrow> 'x) \<Rightarrow> ('x \<times> 'x \<times> 'x) \<times> ('x \<times> 'x \<times> 'x) \<times> ('x \<times> 'x \<times> 'x)" where
+  "xmk f = ((f Done Inst, f Done Exec, f Done Held),
+            (f Interrupted Inst, f Interrupted Exec, f Interrupted Held),
+            (f Violated Inst, f Violated Exec, f Violated Held))"
+
+definition xget :: "('x \<times> 'x \<times> 'x) \<times> ('x \<times> 'x \<times> 'x) \<times> ('x \<times> 'x \<times> 'x) \<Rightarrow> outcome \<Rightarrow> mode \<Rightarrow> 'x" where
+  "xget v r m = (case v of (d, i, w) \<Rightarrow>
+     (case (case r of Done \<Rightarrow> d | Interrupted \<Rightarrow> i | Violated \<Rightarrow> w) of (x, y, h) \<Rightarrow>
+        (case m of Inst \<Rightarrow> x | Exec \<Rightarrow> y | Held \<Rightarrow> h)))"
+
+lemma xget_xmk [simp]: "xget (xmk f) r m = f r m"
+  by (cases r; cases m) (simp_all add: xget_def xmk_def)
+
+definition xS :: "'a \<times> 'b \<times> 'c \<times> 'd \<Rightarrow> 'a" where "xS p = fst p"
+definition xI :: "'a \<times> 'b \<times> 'c \<times> 'd \<Rightarrow> 'b" where "xI p = fst (snd p)"
+definition xX :: "'a \<times> 'b \<times> 'c \<times> 'd \<Rightarrow> 'c" where "xX p = fst (snd (snd p))"
+definition xY :: "'a \<times> 'b \<times> 'c \<times> 'd \<Rightarrow> 'd" where "xY p = snd (snd (snd p))"
+
+lemma xS_simp [simp]: "xS (a, b, c, d) = a" by (simp add: xS_def)
+lemma xI_simp [simp]: "xI (a, b, c, d) = b" by (simp add: xI_def)
+lemma xX_simp [simp]: "xX (a, b, c, d) = c" by (simp add: xX_def)
+lemma xY_simp [simp]: "xY (a, b, c, d) = d" by (simp add: xY_def)
+
+lemma xex_mode: "(\<exists>m. P m) \<longleftrightarrow> P Inst \<or> P Exec \<or> P Held"
+  by (metis mode.exhaust)
+
+lemma xex_outcome: "(\<exists>r. P r) \<longleftrightarrow> P Done \<or> P Interrupted \<or> P Violated"
+  by (metis outcome.exhaust)
+
+definition xany :: "(mode \<Rightarrow> bool option) \<Rightarrow> bool option" where
+  "xany f = kor (f Inst) (kor (f Exec) (f Held))"
+
+lemma xkh_xany [simp]: "xkh b (xany f) \<longleftrightarrow> (\<exists>m. xkh b (f m))"
+  by (simp add: xany_def xex_mode)
+
+lemma xany_mem3m: "xany (mem3m t \<rho> r) = mem3 t \<rho> r"
+  by (rule xkh_eqI) (simp add: xmem3)
+
+definition xmm :: "(mode \<Rightarrow> bool option) \<Rightarrow> (mode \<Rightarrow> bool option) \<Rightarrow> mode \<Rightarrow> bool option" where
+  "xmm f h m = (case m of Inst \<Rightarrow> kand (f Inst) (h Inst)
+     | Exec \<Rightarrow> kor (kand (f Inst) (h Exec)) (kand (f Exec) (kor (h Inst) (h Exec)))
+     | Held \<Rightarrow> kor (kand (f Held) (xany h)) (kand (kor (f Inst) (f Exec)) (h Held)))"
+
+lemma xkh_xmm [simp]:
+  "xkh b (xmm f h m) \<longleftrightarrow> (\<exists>m1 m2. mmax m1 m2 = m \<and> xkh b (f m1) \<and> xkh b (h m2))"
+  by (cases m) (auto simp: xmm_def xex_mode mmax_def)
+
+definition xkap :: "(outcome \<Rightarrow> bool option) \<Rightarrow> outcome \<Rightarrow> bool option" where
+  "xkap f r = (case r of Done \<Rightarrow> Some False | Interrupted \<Rightarrow> kor (f Done) (f Interrupted)
+     | Violated \<Rightarrow> f Violated)"
+
+lemma xkh_xkap [simp]: "xkh b (xkap f r) \<longleftrightarrow> (\<exists>r'. kappa r' = r \<and> xkh b (f r'))"
+  by (cases r) (auto simp: xkap_def xex_outcome)
+
+text \<open>The scan of the weights. A pass takes two more lists, with one element for every entry of
+  the trace: the weights \<open>w\<close>, three-valued, and the marks \<open>z\<close>. The weight of entry \<open>k\<close> is the
+  value with which the segments that start at \<open>k\<close> count, and a mark at entry \<open>p\<close> removes the
+  segments that start at \<open>p\<close> or before it and end after it: \<open>xlive z k j\<close> says that the start
+  \<open>k\<close> is not removed for the end \<open>j\<close>. \<open>xlf\<close> reads a list of weights, marks and flags once and
+  gives at every entry \<open>j\<close> the weights, joined with \<open>kor\<close>, of the starts before \<open>j\<close> that are
+  not removed for \<open>j\<close> and have no flag strictly between them and \<open>j\<close> (\<open>xlf_spec\<close>, \<open>xnof\<close>);
+  the flags are the forbidden actions of a prohibition. The second equation of \<open>xlf\<close> takes the
+  value that it carries to the next entry apart by cases. This changes nothing in the list that
+  it gives (\<open>xlf_Cons\<close>) and is there for the exported code, which with it computes the carried
+  value at every entry and does not keep it for later. \<open>xlv\<close> is the scan without flags.\<close>
+
+fun xlf :: "bool option \<Rightarrow> (bool option \<times> bool \<times> bool) list \<Rightarrow> bool option list" where
+  "xlf c [] = []"
+| "xlf c ((w, z, f) # es) =
+     (case (if z then Some False else kor w (if f then Some False else c)) of
+        None \<Rightarrow> c # xlf None es
+      | Some b \<Rightarrow> c # xlf (Some b) es)"
+
+lemma xlf_Cons:
+  "xlf c ((w, z, f) # es) = c # xlf (if z then Some False else kor w (if f then Some False else c)) es"
+proof (cases "if z then Some False else kor w (if f then Some False else c)")
+  case None
+  show ?thesis unfolding xlf.simps None by simp
+next
+  case (Some b)
+  show ?thesis unfolding xlf.simps Some by simp
+qed
+
+lemma xlf_length [simp]: "length (xlf c es) = length es"
+proof (induction es arbitrary: c)
+  case Nil
+  show ?case by simp
+next
+  case (Cons e es)
+  obtain w z f where e: "e = (w, z, f)" by (cases e) auto
+  show ?case unfolding e xlf_Cons by (simp add: Cons.IH)
+qed
+
+lemma xlf_0:
+  assumes "es \<noteq> []"
+  shows "xlf c es ! 0 = c"
+proof -
+  obtain e es' where a: "es = e # es'" using assms by (cases es) auto
+  obtain w z f where b: "e = (w, z, f)" by (cases e) auto
+  show ?thesis unfolding a b xlf_Cons by simp
+qed
+
+lemma xlf_Suc:
+  "Suc j < length es \<Longrightarrow> xlf c es ! Suc j
+     = (if fst (snd (es ! j)) then Some False
+        else kor (fst (es ! j)) (if snd (snd (es ! j)) then Some False else xlf c es ! j))"
+proof (induction es arbitrary: c j)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons e es)
+  obtain w z f where e: "e = (w, z, f)" by (cases e) auto
+  define c' where "c' = (if z then Some False else kor w (if f then Some False else c))"
+  have x: "xlf c ((w, z, f) # es) = c # xlf c' es" unfolding c'_def by (rule xlf_Cons)
+  show ?case unfolding e
+  proof (cases j)
+    case 0
+    then have "es \<noteq> []" using Cons.prems by auto
+    then have "xlf c' es ! 0 = c'" by (rule xlf_0)
+    then show "xlf c ((w, z, f) # es) ! Suc j
+       = (if fst (snd (((w, z, f) # es) ! j)) then Some False
+          else kor (fst (((w, z, f) # es) ! j))
+                 (if snd (snd (((w, z, f) # es) ! j)) then Some False else xlf c ((w, z, f) # es) ! j))"
+      unfolding x 0 by (simp add: c'_def)
+  next
+    case (Suc i)
+    then have i: "Suc i < length es" using Cons.prems by simp
+    show "xlf c ((w, z, f) # es) ! Suc j
+       = (if fst (snd (((w, z, f) # es) ! j)) then Some False
+          else kor (fst (((w, z, f) # es) ! j))
+                 (if snd (snd (((w, z, f) # es) ! j)) then Some False else xlf c ((w, z, f) # es) ! j))"
+      unfolding x Suc using Cons.IH[OF i, of c'] by simp
+  qed
+qed
+
+definition xlive :: "bool list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "xlive z k j \<longleftrightarrow> (\<forall>p. k \<le> p \<and> p < j \<longrightarrow> \<not> z ! p)"
+
+lemma xlive_refl [simp]: "xlive z j j"
+  by (auto simp: xlive_def)
+
+lemma xlive_Suc: "k \<le> j \<Longrightarrow> xlive z k (Suc j) \<longleftrightarrow> xlive z k j \<and> \<not> z ! j"
+  by (auto simp: xlive_def less_Suc_eq)
+
+lemma xlive_split:
+  assumes "k \<le> l" "l \<le> j"
+  shows "xlive z k j \<longleftrightarrow> xlive z k l \<and> xlive z l j"
+proof -
+  have "k \<le> p \<and> p < j \<longleftrightarrow> (k \<le> p \<and> p < l) \<or> (l \<le> p \<and> p < j)" for p using assms by auto
+  then show ?thesis unfolding xlive_def by blast
+qed
+
+lemma xlive_or:
+  "j \<le> length z \<Longrightarrow> j \<le> length cs \<Longrightarrow>
+     xlive (map (\<lambda>(z, c). z \<or> c) (zip z cs)) k j \<longleftrightarrow> xlive z k j \<and> xlive cs k j"
+  by (auto simp: xlive_def)
+
+definition xnof :: "bool list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "xnof fs k j \<longleftrightarrow> (\<forall>p. k < p \<and> p < j \<longrightarrow> \<not> fs ! p)"
+
+lemma xnof_refl [simp]: "xnof fs j (Suc j)"
+  by (auto simp: xnof_def)
+
+lemma xnof_Suc: "k < j \<Longrightarrow> xnof fs k (Suc j) \<longleftrightarrow> xnof fs k j \<and> \<not> fs ! j"
+  by (auto simp: xnof_def less_Suc_eq)
+
+lemma xex_Suc: "(\<exists>k<Suc j. P k) \<longleftrightarrow> P j \<or> (\<exists>k<j. P k)"
+  by (auto simp: less_Suc_eq)
+
+lemma xlf_spec:
+  assumes "length w = n" "length z = n" "length fs = n"
+  shows "j < n \<Longrightarrow> xkh b (xlf (Some False) (zip w (zip z fs)) ! j) \<longleftrightarrow>
+           (\<exists>k<j. xlive z k j \<and> xnof fs k j \<and> xkh b (w ! k))"
+proof (induction j)
+  case 0
+  then have "zip w (zip z fs) \<noteq> []" using assms by auto
+  then show ?case by (simp add: xlf_0)
+next
+  case (Suc j)
+  let ?es = "zip w (zip z fs)"
+  have l: "length ?es = n" using assms by simp
+  have e: "?es ! j = (w ! j, z ! j, fs ! j)" using Suc.prems assms by simp
+  have r: "xlf (Some False) ?es ! Suc j
+     = (if z ! j then Some False else kor (w ! j) (if fs ! j then Some False else xlf (Some False) ?es ! j))"
+    using Suc.prems l by (simp add: xlf_Suc e)
+  have ih: "xkh b (xlf (Some False) ?es ! j) \<longleftrightarrow> (\<exists>k<j. xlive z k j \<and> xnof fs k j \<and> xkh b (w ! k))"
+    using Suc by simp
+  have s: "xlive z k (Suc j) \<and> xnof fs k (Suc j) \<and> xkh b (w ! k)
+       \<longleftrightarrow> (xlive z k j \<and> xnof fs k j \<and> xkh b (w ! k)) \<and> \<not> z ! j \<and> \<not> fs ! j" if "k < j" for k
+    using that by (auto simp: xlive_Suc xnof_Suc)
+  have A: "(\<exists>k<Suc j. xlive z k (Suc j) \<and> xnof fs k (Suc j) \<and> xkh b (w ! k))
+      \<longleftrightarrow> (xlive z j (Suc j) \<and> xnof fs j (Suc j) \<and> xkh b (w ! j))
+         \<or> (\<exists>k<j. xlive z k (Suc j) \<and> xnof fs k (Suc j) \<and> xkh b (w ! k))"
+    by (rule xex_Suc)
+  have B: "xlive z j (Suc j) \<and> xnof fs j (Suc j) \<and> xkh b (w ! j) \<longleftrightarrow> \<not> z ! j \<and> xkh b (w ! j)"
+    by (simp add: xlive_Suc)
+  have C: "(\<exists>k<j. xlive z k (Suc j) \<and> xnof fs k (Suc j) \<and> xkh b (w ! k))
+      \<longleftrightarrow> (\<exists>k<j. xlive z k j \<and> xnof fs k j \<and> xkh b (w ! k)) \<and> \<not> z ! j \<and> \<not> fs ! j"
+    using s by blast
+  show ?case unfolding r A B C using ih by auto
+qed
+
+lemma xzip_const: "map (\<lambda>x. (x, c)) z = zip z (map (\<lambda>x. c) z)"
+  by (induction z) simp_all
+
+definition xlv :: "bool option list \<Rightarrow> bool list \<Rightarrow> bool option list" where
+  "xlv w z = xlf (Some False) (zip w (map (\<lambda>z. (z, False)) z))"
+
+lemma xlv_length [simp]: "length (xlv w z) = min (length w) (length z)"
+  by (simp add: xlv_def)
+
+text \<open>\<open>xws b w z j P\<close> is the reading \<open>b\<close> of a value joined over the starts before \<open>j\<close> that
+  are not removed for \<open>j\<close>: the weight of the start \<open>k\<close>, and a value whose reading is \<open>P k\<close>.
+  The lemmas below split such a value as the definitions of the constructors split the
+  membership of a segment; \<open>xws_comp\<close> is the step of the sequence and of the exception, where
+  the weights of the second pass are values of the first.\<close>
+
+definition xws :: "bool \<Rightarrow> bool option list \<Rightarrow> bool list \<Rightarrow> nat \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> bool" where
+  "xws b w z j P \<longleftrightarrow> (\<exists>k<j. xlive z k j \<and> xkh b (w ! k) \<and> P k)"
+
+lemma xws_cong: "(\<And>k. k < j \<Longrightarrow> P k = Q k) \<Longrightarrow> xws b w z j P = xws b w z j Q"
+  by (auto simp: xws_def)
+
+lemma xws_le: "(\<exists>k\<le>j. xlive z k j \<and> xkh b (w ! k) \<and> P k) \<longleftrightarrow> xws b w z j P \<or> (xkh b (w ! j) \<and> P j)"
+  by (auto simp: xws_def order_le_less)
+
+lemma xws_const: "xws b w z j (\<lambda>k. c \<and> P k) \<longleftrightarrow> c \<and> xws b w z j P"
+  by (auto simp: xws_def)
+
+lemma xws_False [simp]: "xws b w z j (\<lambda>k. False) = False"
+  by (simp add: xws_def)
+
+lemma xws_or: "xws b w z j (\<lambda>k. P k \<or> Q k) \<longleftrightarrow> xws b w z j P \<or> xws b w z j Q"
+  by (auto simp: xws_def)
+
+lemma xws_True:
+  assumes "length w = n" "length z = n" "j < n"
+  shows "xws b w z j (\<lambda>k. True) \<longleftrightarrow> xkh b (xlv w z ! j)"
+proof -
+  have "xnof (map (\<lambda>x. False) z) k j" for k using assms by (simp add: xnof_def)
+  moreover have "xkh b (xlf (Some False) (zip w (zip z (map (\<lambda>x. False) z))) ! j)
+      \<longleftrightarrow> (\<exists>k<j. xlive z k j \<and> xnof (map (\<lambda>x. False) z) k j \<and> xkh b (w ! k))"
+    using assms by (intro xlf_spec) simp_all
+  ultimately show ?thesis by (simp add: xws_def xlv_def xzip_const)
+qed
+
+lemma xws_nof:
+  assumes "length w = n" "length z = n" "length fs = n" "j < n"
+  shows "xws b w z j (\<lambda>k. xnof fs k j) \<longleftrightarrow> xkh b (xlf (Some False) (zip w (zip z fs)) ! j)"
+  unfolding xlf_spec[OF assms] xws_def by blast
+
+lemma xws_split:
+  "xws b w z j (\<lambda>k. A k \<or> (\<exists>l. k \<le> l \<and> l \<le> j \<and> B k l)) \<longleftrightarrow>
+     xws b w z j A \<or> xws b w z j (\<lambda>k. \<exists>l. k \<le> l \<and> l < j \<and> B k l) \<or> xws b w z j (\<lambda>k. B k j)"
+proof -
+  have "(\<exists>l. k \<le> l \<and> l \<le> j \<and> B k l) \<longleftrightarrow> (\<exists>l. k \<le> l \<and> l < j \<and> B k l) \<or> B k j" if "k < j" for k
+    using that by (auto simp: order_le_less)
+  then show ?thesis unfolding xws_def by blast
+qed
+
+lemma xws_comp:
+  assumes "\<And>l. l < j \<Longrightarrow> xkh b (v ! l) \<longleftrightarrow> (\<exists>k\<le>l. xlive z k l \<and> xkh b (w ! k) \<and> F k l)"
+  shows "xws b v z j G \<longleftrightarrow> xws b w z j (\<lambda>k. \<exists>l. k \<le> l \<and> l < j \<and> F k l \<and> G l)"
+proof
+  assume "xws b v z j G"
+  then obtain l where l: "l < j" "xlive z l j" "xkh b (v ! l)" "G l" by (auto simp: xws_def)
+  from assms[OF l(1)] l(3) obtain k where k: "k \<le> l" "xlive z k l" "xkh b (w ! k)" "F k l" by blast
+  have "xlive z k j" using xlive_split[of k l j z] k l by simp
+  moreover have "k < j" using k l by simp
+  ultimately show "xws b w z j (\<lambda>k. \<exists>l. k \<le> l \<and> l < j \<and> F k l \<and> G l)"
+    unfolding xws_def using k l by blast
+next
+  assume "xws b w z j (\<lambda>k. \<exists>l. k \<le> l \<and> l < j \<and> F k l \<and> G l)"
+  then obtain k l where k: "k < j" "xlive z k j" "xkh b (w ! k)" "k \<le> l" "l < j" "F k l" "G l"
+    unfolding xws_def by blast
+  have x: "xlive z k l \<and> xlive z l j" using xlive_split[of k l j z] k by simp
+  then have "xkh b (v ! l)" using assms[OF k(5)] k by blast
+  then show "xws b v z j G" unfolding xws_def using x k by blast
+qed
+
+lemma xws_mask:
+  assumes "length w = n" "length cs = n" "j \<le> n"
+  shows "xws b (map (\<lambda>(w, c). if c then w else Some False) (zip w cs)) z j P \<longleftrightarrow> xws b w z j (\<lambda>k. cs ! k \<and> P k)"
+    and "xws b (map (\<lambda>(w, c). if c then Some False else w) (zip w cs)) z j P \<longleftrightarrow> xws b w z j (\<lambda>k. \<not> cs ! k \<and> P k)"
+  using assms by (auto simp: xws_def split: if_splits)
+
+text \<open>The pass. \<open>xtm t \<pi> w z\<close> gives for every entry \<open>j\<close> of \<open>\<pi>\<close>: the table, over the
+  outcomes and the modes, of the membership in \<open>t\<close> of the segments from a start before \<open>j\<close> to
+  \<open>j\<close>, joined over the starts with their weights (\<open>xS\<close>); the table of the membership of the
+  segment of the one entry \<open>j\<close> (\<open>xI\<close>); and in the same way the two values of the extension
+  \<open>ext3\<close>, for the segments from a start before \<open>j\<close> (\<open>xX\<close>) and for the one entry (\<open>xY\<close>). The
+  segment of one entry is kept apart, without a weight: the constructor above joins it with the
+  weight of the entry, which for the second part of a sequence comes from the first part at the
+  same entry. An atom reads its entry and the scan of the weights. A choice runs both parts
+  with the same weights and marks and joins their values (\<open>xorc\<close>). A sequence runs its first
+  part, then its second part with, as the weight of an entry, the value that the first part
+  gives for the outcome \<open>Done\<close> on the segments that end there (\<open>xdone\<close>), and joins the two as
+  the definition does (\<open>xthenc\<close>). An exception runs its body with one more mark at every entry where its condition
+  holds, so that a segment counts only up to the first such entry, then its handler with, as
+  the weight of such an entry, the value of the extension of the body on the segments that end
+  there (\<open>xunlc\<close>). A conditional runs each branch with the weights of the starts at which the
+  condition chooses it (\<open>xifc\<close>). A conjunction is unknown wherever a segment counts, as in the
+  definitions. Every part of the term has one pass.\<close>
+
+definition xdone where
+  "xdone p w = kor (xany (xget (xS p) Done)) (kand w (xany (xget (xI p) Done)))"
+
+definition xorc where
+  "xorc p q = (xmk (\<lambda>r m. kor (xget (xS p) r m) (xget (xS q) r m)),
+               xmk (\<lambda>r m. kor (xget (xI p) r m) (xget (xI q) r m)),
+               kor (xX p) (xX q), kor (xY p) (xY q))"
+
+definition xthenc where
+  "xthenc p q =
+     (xmk (\<lambda>r m. kor (xget (xS q) r m)
+                    (kor (xmm (xget (xS p) Done) (xget (xI q) r) m)
+                         (if r = Done then Some False else xget (xS p) r m))),
+      xmk (\<lambda>r m. kor (xmm (xget (xI p) Done) (xget (xI q) r) m)
+                    (if r = Done then Some False else xget (xI p) r m)),
+      kor (xX p) (kor (xX q) (kand (xany (xget (xS p) Done)) (xY q))),
+      kor (xY p) (kand (xany (xget (xI p) Done)) (xY q)))"
+
+definition xunlc where
+  "xunlc p q c l =
+     (xmk (\<lambda>r m. kor (xget (xS p) r m)
+                    (kor (xkap (\<lambda>r'. xget (xS q) r' m) r)
+                         (if c then kand (xX p) (xkap (\<lambda>r'. xget (xI q) r' m) r) else Some False))),
+      xmk (\<lambda>r m. kor (xget (xI p) r m)
+                    (if c then kand (xY p) (xkap (\<lambda>r'. xget (xI q) r' m) r) else Some False)),
+      kand l None, None)"
+
+definition xifc where
+  "xifc p q c = (xmk (\<lambda>r m. kor (xget (xS p) r m) (xget (xS q) r m)), (if c then xI p else xI q),
+                 kor (xX p) (xX q), (if c then xY p else xY q))"
+
+fun xtm :: "('n, 'v :: value_order, 's, 'a) tm \<Rightarrow> ('n, 'v, 't, 's, 'a) trace \<Rightarrow> bool option list \<Rightarrow> bool list
+    \<Rightarrow> (((bool option \<times> bool option \<times> bool option) \<times> (bool option \<times> bool option \<times> bool option)
+          \<times> (bool option \<times> bool option \<times> bool option))
+        \<times> ((bool option \<times> bool option \<times> bool option) \<times> (bool option \<times> bool option \<times> bool option)
+          \<times> (bool option \<times> bool option \<times> bool option))
+        \<times> bool option \<times> bool option) list" where
+  "xtm (TMust s a) \<pi> w z =
+     map (\<lambda>(e, l). (xmk (\<lambda>r m. if r = Done \<and> m = Exec \<and> does s a (evt e) then l else Some False),
+                    xmk (\<lambda>r m. Some False), l, Some True))
+         (zip \<pi> (xlv w z))"
+| "xtm (TMay s a c) \<pi> w z =
+     (let cs = map (\<lambda>e. eval c (sta e) = Some True) \<pi> in
+      map (\<lambda>(e, cp, cj, l).
+             (xmk (\<lambda>r m. if r = Done \<and> m = Exec \<and> does s a (evt e) \<and> cp then l else Some False),
+              xmk (\<lambda>r m. Some (r = Done \<and> m = Inst)),
+              kand l (if cj then Some True else None), if cj then Some True else None))
+          (zip \<pi> (zip (False # cs) (zip cs (xlv w z)))))"
+| "xtm (TMustNot s a c) \<pi> w z =
+     (let cs = map (\<lambda>e. eval c (sta e) = Some True) \<pi>;
+          fs = map (\<lambda>(e, cp). does s a (evt e) \<and> cp) (zip \<pi> (False # cs)) in
+      map (\<lambda>(f, cj, l).
+             (xmk (\<lambda>r m. if r = Violated \<and> m = Exec \<and> f then l else Some False),
+              xmk (\<lambda>r m. Some (r = Done \<and> m = Held)),
+              kand (if f then Some False else l) (if cj then Some True else None),
+              if cj then Some True else None))
+          (zip fs (zip cs (xlf (Some False) (zip w (zip z fs))))))"
+| "xtm (TOr t u) \<pi> w z = map (\<lambda>(p, q). xorc p q) (zip (xtm t \<pi> w z) (xtm u \<pi> w z))"
+| "xtm (TThen t u) \<pi> w z =
+     (let ps = xtm t \<pi> w z;
+          qs = xtm u \<pi> (map (\<lambda>(p, w). xdone p w) (zip ps w)) z in
+      map (\<lambda>(p, q). xthenc p q) (zip ps qs))"
+| "xtm (TUnless t c u) \<pi> w z =
+     (let cs = map (\<lambda>e. eval c (sta e) = Some True) \<pi>;
+          ps = xtm t \<pi> w (map (\<lambda>(z, c). z \<or> c) (zip z cs));
+          qs = xtm u \<pi> (map (\<lambda>(p, w, c). if c then kor (xX p) (kand w (xY p)) else Some False)
+                             (zip ps (zip w cs))) z in
+      map (\<lambda>(p, q, c, l). xunlc p q c l) (zip ps (zip qs (zip cs (xlv w z)))))"
+| "xtm (TAnd t u) \<pi> w z =
+     map (\<lambda>l. (xmk (\<lambda>r m. kand l None), xmk (\<lambda>r m. None), kand l None, None)) (xlv w z)"
+| "xtm (TIf c t u) \<pi> w z =
+     (let cs = map (\<lambda>e. eval c (sta e) = Some True) \<pi>;
+          ps = xtm t \<pi> (map (\<lambda>(w, c). if c then w else Some False) (zip w cs)) z;
+          qs = xtm u \<pi> (map (\<lambda>(w, c). if c then Some False else w) (zip w cs)) z in
+      map (\<lambda>(p, q, c). xifc p q c) (zip ps (zip qs cs)))"
+| "xtm TSkip \<pi> w z =
+     map (\<lambda>e. (xmk (\<lambda>r m. Some False), xmk (\<lambda>r m. Some (r = Done \<and> m = Inst)), Some False, Some False)) \<pi>"
+
+lemma xthenc_S: "xkh b (xget (xS (xthenc p q)) r m) \<longleftrightarrow>
+     xkh b (xget (xS q) r m)
+   \<or> (\<exists>m1 m2. mmax m1 m2 = m \<and> xkh b (xget (xS p) Done m1) \<and> xkh b (xget (xI q) r m2))
+   \<or> (r \<noteq> Done \<and> xkh b (xget (xS p) r m))"
+  by (auto simp: xthenc_def)
+
+lemma xthenc_I: "xkh b (xget (xI (xthenc p q)) r m) \<longleftrightarrow>
+     (\<exists>m1 m2. mmax m1 m2 = m \<and> xkh b (xget (xI p) Done m1) \<and> xkh b (xget (xI q) r m2))
+   \<or> (r \<noteq> Done \<and> xkh b (xget (xI p) r m))"
+  by (auto simp: xthenc_def)
+
+lemma xthenc_X: "xkh b (xX (xthenc p q)) \<longleftrightarrow>
+     xkh b (xX p) \<or> xkh b (xX q) \<or> ((\<exists>m. xkh b (xget (xS p) Done m)) \<and> xkh b (xY q))"
+  by (simp add: xthenc_def)
+
+lemma xthenc_Y: "xkh b (xY (xthenc p q)) \<longleftrightarrow>
+     xkh b (xY p) \<or> ((\<exists>m. xkh b (xget (xI p) Done m)) \<and> xkh b (xY q))"
+  by (simp add: xthenc_def)
+
+lemma xunlc_S: "xkh b (xget (xS (xunlc p q c l)) r m) \<longleftrightarrow>
+     xkh b (xget (xS p) r m)
+   \<or> (\<exists>r'. kappa r' = r \<and> xkh b (xget (xS q) r' m))
+   \<or> (c \<and> xkh b (xX p) \<and> (\<exists>r'. kappa r' = r \<and> xkh b (xget (xI q) r' m)))"
+  by (auto simp: xunlc_def)
+
+lemma xunlc_I: "xkh b (xget (xI (xunlc p q c l)) r m) \<longleftrightarrow>
+     xkh b (xget (xI p) r m)
+   \<or> (c \<and> xkh b (xY p) \<and> (\<exists>r'. kappa r' = r \<and> xkh b (xget (xI q) r' m)))"
+  by (auto simp: xunlc_def)
+
+text \<open>What a pass returns: \<open>xok t \<pi> w z ps\<close> says that \<open>ps\<close> has, at every entry, the four
+  values of \<open>t\<close> on \<open>\<pi>\<close> with the weights \<open>w\<close> and the marks \<open>z\<close>.\<close>
+
+definition xok where
+  "xok t \<pi> w z ps \<longleftrightarrow> length ps = length \<pi> \<and> (\<forall>j<length \<pi>.
+       (\<forall>b r m. xkh b (xget (xS (ps ! j)) r m) = xws b w z j (\<lambda>k. xkh b (mem3m t (xcut \<pi> k j) r m)))
+     \<and> (\<forall>r m. xget (xI (ps ! j)) r m = mem3m t [\<pi> ! j] r m)
+     \<and> (\<forall>b. xkh b (xX (ps ! j)) = xws b w z j (\<lambda>k. xkh b (ext3 t (xcut \<pi> k j))))
+     \<and> xY (ps ! j) = ext3 t [\<pi> ! j])"
+
+lemma xokI:
+  assumes "length ps = length \<pi>"
+    and "\<And>j b r m. j < length \<pi> \<Longrightarrow>
+           xkh b (xget (xS (ps ! j)) r m) = xws b w z j (\<lambda>k. xkh b (mem3m t (xcut \<pi> k j) r m))"
+    and "\<And>j r m. j < length \<pi> \<Longrightarrow> xget (xI (ps ! j)) r m = mem3m t [\<pi> ! j] r m"
+    and "\<And>j b. j < length \<pi> \<Longrightarrow> xkh b (xX (ps ! j)) = xws b w z j (\<lambda>k. xkh b (ext3 t (xcut \<pi> k j)))"
+    and "\<And>j. j < length \<pi> \<Longrightarrow> xY (ps ! j) = ext3 t [\<pi> ! j]"
+  shows "xok t \<pi> w z ps"
+  using assms by (simp add: xok_def)
+
+lemma xokD:
+  assumes "xok t \<pi> w z ps"
+  shows "length ps = length \<pi>"
+    and "j < length \<pi> \<Longrightarrow> xkh b (xget (xS (ps ! j)) r m) = xws b w z j (\<lambda>k. xkh b (mem3m t (xcut \<pi> k j) r m))"
+    and "j < length \<pi> \<Longrightarrow> xget (xI (ps ! j)) r m = mem3m t [\<pi> ! j] r m"
+    and "j < length \<pi> \<Longrightarrow> xkh b (xX (ps ! j)) = xws b w z j (\<lambda>k. xkh b (ext3 t (xcut \<pi> k j)))"
+    and "j < length \<pi> \<Longrightarrow> xY (ps ! j) = ext3 t [\<pi> ! j]"
+  using assms by (simp_all add: xok_def)
+
+text \<open>The sequence and the exception on a trace of one entry, and the exception on a segment
+  with the entries where its condition holds given as a list.\<close>
+
+lemma xone_then:
+  "xkh b (mem3m (TThen t u) [e] r m) \<longleftrightarrow>
+     (\<exists>m1 m2. mmax m1 m2 = m \<and> xkh b (mem3m t [e] Done m1) \<and> xkh b (mem3m u [e] r m2))
+     \<or> (r \<noteq> Done \<and> xkh b (mem3m t [e] r m))"
+  unfolding xkh_mem3m_then by simp
+
+lemma xone_then_ext:
+  "xkh b (ext3 (TThen t u) [e]) \<longleftrightarrow> xkh b (ext3 t [e]) \<or> (xkh b (mem3 t [e] Done) \<and> xkh b (ext3 u [e]))"
+  unfolding xkh_ext3_then by simp
+
+lemma xone_unless:
+  "xkh b (mem3m (TUnless t c u) [e] r m) \<longleftrightarrow>
+     xkh b (mem3m t [e] r m)
+     \<or> (eval c (sta e) = Some True \<and> xkh b (ext3 t [e])
+          \<and> (\<exists>r'. kappa r' = r \<and> xkh b (mem3m u [e] r' m)))"
+  unfolding xkh_mem3m_unless by (simp add: first_at_def st_def)
+
+lemma xcut_unless_cs:
+  assumes "k \<le> j" "j < length \<pi>" and cs: "cs = map (\<lambda>e. eval c (sta e) = Some True) \<pi>"
+  shows "xkh b (mem3m (TUnless t c u) (xcut \<pi> k j) r m) \<longleftrightarrow>
+     (xkh b (mem3m t (xcut \<pi> k j) r m) \<and> xlive cs k j)
+     \<or> (\<exists>l. k \<le> l \<and> l \<le> j \<and> (cs ! l \<and> xlive cs k l \<and> xkh b (ext3 t (xcut \<pi> k l)))
+            \<and> (\<exists>r'. kappa r' = r \<and> xkh b (mem3m u (xcut \<pi> l j) r' m)))"
+proof -
+  have C: "eval c (st \<pi> l) = Some True \<longleftrightarrow> cs ! l" if "l \<le> j" for l
+    using that assms by (simp add: st_def)
+  have N: "(\<forall>p. k \<le> p \<and> p < l \<longrightarrow> eval c (st \<pi> p) \<noteq> Some True) \<longleftrightarrow> xlive cs k l" if "l \<le> j" for l
+    using that assms by (auto simp: xlive_def st_def)
+  have X: "(\<exists>l. k \<le> l \<and> l \<le> j \<and> eval c (st \<pi> l) = Some True
+            \<and> (\<forall>p. k \<le> p \<and> p < l \<longrightarrow> eval c (st \<pi> p) \<noteq> Some True)
+            \<and> xkh b (ext3 t (xcut \<pi> k l))
+            \<and> (\<exists>r'. kappa r' = r \<and> xkh b (mem3m u (xcut \<pi> l j) r' m)))
+      \<longleftrightarrow> (\<exists>l. k \<le> l \<and> l \<le> j \<and> (cs ! l \<and> xlive cs k l \<and> xkh b (ext3 t (xcut \<pi> k l)))
+            \<and> (\<exists>r'. kappa r' = r \<and> xkh b (mem3m u (xcut \<pi> l j) r' m)))"
+    using C N by blast
+  show ?thesis unfolding xcut_unless[OF assms(1,2)] N[OF order_refl] X ..
+qed
+
+text \<open>The pass is right for every constructor, on a trace in time order and with one weight
+  and one mark for every entry; so it is right for every term (\<open>xtm_ok\<close>).\<close>
+
+lemma xok_skip:
+  "xok TSkip \<pi> w z
+     (map (\<lambda>e. (xmk (\<lambda>r m. Some False), xmk (\<lambda>r m. Some (r = Done \<and> m = Inst)), Some False, Some False)) \<pi>)"
+    (is "xok _ _ _ _ ?rs")
+proof (rule xokI)
+  show "length ?rs = length \<pi>" by simp
+next
+  fix j b r m assume j: "j < length \<pi>"
+  have "xws b w z j (\<lambda>k. xkh b (mem3m TSkip (xcut \<pi> k j) r m)) = xws b w z j (\<lambda>k. False)"
+    using j by (intro xws_cong) (simp add: xcut_length)
+  then show "xkh b (xget (xS (?rs ! j)) r m) = xws b w z j (\<lambda>k. xkh b (mem3m TSkip (xcut \<pi> k j) r m))"
+    using j by simp
+next
+  fix j r m assume j: "j < length \<pi>"
+  show "xget (xI (?rs ! j)) r m = mem3m TSkip [\<pi> ! j] r m" using j by auto
+next
+  fix j b assume j: "j < length \<pi>"
+  show "xkh b (xX (?rs ! j)) = xws b w z j (\<lambda>k. xkh b (ext3 TSkip (xcut \<pi> k j)))" using j by simp
+next
+  fix j assume j: "j < length \<pi>"
+  show "xY (?rs ! j) = ext3 TSkip [\<pi> ! j]" using j by simp
+qed
+
+lemma xok_and:
+  assumes lw: "length w = length \<pi>" and lz: "length z = length \<pi>"
+  shows "xok (TAnd t u) \<pi> w z
+     (map (\<lambda>l. (xmk (\<lambda>r m. kand l None), xmk (\<lambda>r m. None), kand l None, None)) (xlv w z))"
+    (is "xok _ _ _ _ ?rs")
+proof (rule xokI)
+  show "length ?rs = length \<pi>" using lw lz by simp
+next
+  fix j b r m assume j: "j < length \<pi>"
+  have "xws b w z j (\<lambda>k. xkh b (mem3m (TAnd t u) (xcut \<pi> k j) r m)) = xws b w z j (\<lambda>k. \<not> b \<and> True)"
+    by simp
+  then have R: "xws b w z j (\<lambda>k. xkh b (mem3m (TAnd t u) (xcut \<pi> k j) r m)) \<longleftrightarrow> \<not> b \<and> xkh b (xlv w z ! j)"
+    unfolding xws_const xws_True[OF lw lz j] .
+  show "xkh b (xget (xS (?rs ! j)) r m) = xws b w z j (\<lambda>k. xkh b (mem3m (TAnd t u) (xcut \<pi> k j) r m))"
+    unfolding R using j lw lz by auto
+next
+  fix j r m assume j: "j < length \<pi>"
+  show "xget (xI (?rs ! j)) r m = mem3m (TAnd t u) [\<pi> ! j] r m" using j lw lz by simp
+next
+  fix j b assume j: "j < length \<pi>"
+  have "xws b w z j (\<lambda>k. xkh b (ext3 (TAnd t u) (xcut \<pi> k j))) = xws b w z j (\<lambda>k. \<not> b \<and> True)"
+    by simp
+  then have R: "xws b w z j (\<lambda>k. xkh b (ext3 (TAnd t u) (xcut \<pi> k j))) \<longleftrightarrow> \<not> b \<and> xkh b (xlv w z ! j)"
+    unfolding xws_const xws_True[OF lw lz j] .
+  show "xkh b (xX (?rs ! j)) = xws b w z j (\<lambda>k. xkh b (ext3 (TAnd t u) (xcut \<pi> k j)))"
+    unfolding R using j lw lz by auto
+next
+  fix j assume j: "j < length \<pi>"
+  show "xY (?rs ! j) = ext3 (TAnd t u) [\<pi> ! j]" using j lw lz by simp
+qed
+
+lemma xok_must:
+  assumes so: "sorted (map tstamp \<pi>)" and lw: "length w = length \<pi>" and lz: "length z = length \<pi>"
+  shows "xok (TMust s a) \<pi> w z
+     (map (\<lambda>(e, l). (xmk (\<lambda>r m. if r = Done \<and> m = Exec \<and> does s a (evt e) then l else Some False),
+                    xmk (\<lambda>r m. Some False), l, Some True))
+          (zip \<pi> (xlv w z)))" (is "xok _ _ _ _ ?rs")
+proof -
+  have rj: "?rs ! j = (xmk (\<lambda>r m. if r = Done \<and> m = Exec \<and> does s a (evt (\<pi> ! j)) then xlv w z ! j else Some False),
+        xmk (\<lambda>r m. Some False), xlv w z ! j, Some True)" if "j < length \<pi>" for j
+    using that lw lz by simp
+  show ?thesis
+  proof (rule xokI)
+    show "length ?rs = length \<pi>" using lw lz by simp
+  next
+    fix j b r m assume j: "j < length \<pi>"
+    have "xws b w z j (\<lambda>k. xkh b (mem3m (TMust s a) (xcut \<pi> k j) r m))
+        = xws b w z j (\<lambda>k. (does s a (evt (\<pi> ! j)) \<and> r = Done \<and> m = Exec) \<and> True)"
+      using so j by (intro xws_cong) (simp del: mem3m.simps add: xcut_must)
+    then have R: "xws b w z j (\<lambda>k. xkh b (mem3m (TMust s a) (xcut \<pi> k j) r m))
+        \<longleftrightarrow> (does s a (evt (\<pi> ! j)) \<and> r = Done \<and> m = Exec) \<and> xkh b (xlv w z ! j)"
+      unfolding xws_const xws_True[OF lw lz j] .
+    show "xkh b (xget (xS (?rs ! j)) r m) = xws b w z j (\<lambda>k. xkh b (mem3m (TMust s a) (xcut \<pi> k j) r m))"
+      unfolding R rj[OF j] by auto
+  next
+    fix j r m assume j: "j < length \<pi>"
+    show "xget (xI (?rs ! j)) r m = mem3m (TMust s a) [\<pi> ! j] r m"
+      unfolding rj[OF j] by auto
+  next
+    fix j b assume j: "j < length \<pi>"
+    have "xws b w z j (\<lambda>k. xkh b (ext3 (TMust s a) (xcut \<pi> k j))) = xws b w z j (\<lambda>k. True)"
+      using so j by (intro xws_cong) (simp del: ext3.simps add: xcut_must)
+    then have R: "xws b w z j (\<lambda>k. xkh b (ext3 (TMust s a) (xcut \<pi> k j))) \<longleftrightarrow> xkh b (xlv w z ! j)"
+      unfolding xws_True[OF lw lz j] .
+    show "xkh b (xX (?rs ! j)) = xws b w z j (\<lambda>k. xkh b (ext3 (TMust s a) (xcut \<pi> k j)))"
+      unfolding R rj[OF j] by simp
+  next
+    fix j assume j: "j < length \<pi>"
+    show "xY (?rs ! j) = ext3 (TMust s a) [\<pi> ! j]"
+      unfolding rj[OF j] by (simp add: is_trace_def)
+  qed
+qed
+
+lemma xok_may:
+  assumes so: "sorted (map tstamp \<pi>)" and lw: "length w = length \<pi>" and lz: "length z = length \<pi>"
+    and cs: "cs = map (\<lambda>e. eval c (sta e) = Some True) \<pi>"
+  shows "xok (TMay s a c) \<pi> w z
+     (map (\<lambda>(e, cp, cj, l).
+             (xmk (\<lambda>r m. if r = Done \<and> m = Exec \<and> does s a (evt e) \<and> cp then l else Some False),
+              xmk (\<lambda>r m. Some (r = Done \<and> m = Inst)),
+              kand l (if cj then Some True else None), if cj then Some True else None))
+          (zip \<pi> (zip (False # cs) (zip cs (xlv w z)))))" (is "xok _ _ _ _ ?rs")
+proof -
+  have lc: "length cs = length \<pi>" using cs by simp
+  have cj: "cs ! j \<longleftrightarrow> eval c (st \<pi> j) = Some True" if "j < length \<pi>" for j
+    using that cs by (simp add: st_def)
+  have cp: "(False # cs) ! j \<longleftrightarrow> 0 < j \<and> eval c (st \<pi> (j - 1)) = Some True" if "j < length \<pi>" for j
+    using that cj[of "j - 1"] by (cases j) simp_all
+  have rj: "?rs ! j = (xmk (\<lambda>r m. if r = Done \<and> m = Exec \<and> does s a (evt (\<pi> ! j)) \<and> (False # cs) ! j
+                                   then xlv w z ! j else Some False),
+        xmk (\<lambda>r m. Some (r = Done \<and> m = Inst)),
+        kand (xlv w z ! j) (if cs ! j then Some True else None), if cs ! j then Some True else None)"
+    if "j < length \<pi>" for j using that lw lz lc by simp
+  show ?thesis
+  proof (rule xokI)
+    show "length ?rs = length \<pi>" using lw lz lc by simp
+  next
+    fix j b r m assume j: "j < length \<pi>"
+    have "xws b w z j (\<lambda>k. xkh b (mem3m (TMay s a c) (xcut \<pi> k j) r m))
+        = xws b w z j (\<lambda>k. (r = Done \<and> m = Exec \<and> does s a (evt (\<pi> ! j))
+                              \<and> eval c (st \<pi> (j - 1)) = Some True) \<and> True)"
+      using so j by (intro xws_cong) (simp del: mem3m.simps add: xcut_may)
+    then have R: "xws b w z j (\<lambda>k. xkh b (mem3m (TMay s a c) (xcut \<pi> k j) r m))
+        \<longleftrightarrow> (r = Done \<and> m = Exec \<and> does s a (evt (\<pi> ! j)) \<and> eval c (st \<pi> (j - 1)) = Some True)
+            \<and> xkh b (xlv w z ! j)"
+      unfolding xws_const xws_True[OF lw lz j] .
+    have p: "0 < j" if "xkh b (xlv w z ! j)"
+      using that unfolding xws_True[OF lw lz j, symmetric] by (auto simp: xws_def)
+    show "xkh b (xget (xS (?rs ! j)) r m) = xws b w z j (\<lambda>k. xkh b (mem3m (TMay s a c) (xcut \<pi> k j) r m))"
+      unfolding R rj[OF j] using p by (auto simp: cp[OF j])
+  next
+    fix j r m assume j: "j < length \<pi>"
+    show "xget (xI (?rs ! j)) r m = mem3m (TMay s a c) [\<pi> ! j] r m"
+      unfolding rj[OF j] by auto
+  next
+    fix j b assume j: "j < length \<pi>"
+    have "xws b w z j (\<lambda>k. xkh b (ext3 (TMay s a c) (xcut \<pi> k j)))
+        = xws b w z j (\<lambda>k. xkh b (if cs ! j then Some True else None) \<and> True)"
+      using so j by (intro xws_cong) (simp del: ext3.simps add: xcut_may cj)
+    then have R: "xws b w z j (\<lambda>k. xkh b (ext3 (TMay s a c) (xcut \<pi> k j)))
+        \<longleftrightarrow> xkh b (if cs ! j then Some True else None) \<and> xkh b (xlv w z ! j)"
+      unfolding xws_const xws_True[OF lw lz j] .
+    show "xkh b (xX (?rs ! j)) = xws b w z j (\<lambda>k. xkh b (ext3 (TMay s a c) (xcut \<pi> k j)))"
+      unfolding R rj[OF j] by auto
+  next
+    fix j assume j: "j < length \<pi>"
+    show "xY (?rs ! j) = ext3 (TMay s a c) [\<pi> ! j]"
+      unfolding rj[OF j] using j cs by (simp add: is_trace_def st_def)
+  qed
+qed
+
+lemma xok_mustnot:
+  assumes so: "sorted (map tstamp \<pi>)" and lw: "length w = length \<pi>" and lz: "length z = length \<pi>"
+    and cs: "cs = map (\<lambda>e. eval c (sta e) = Some True) \<pi>"
+    and fs: "fs = map (\<lambda>(e, cp). does s a (evt e) \<and> cp) (zip \<pi> (False # cs))"
+  shows "xok (TMustNot s a c) \<pi> w z
+     (map (\<lambda>(f, cj, l).
+             (xmk (\<lambda>r m. if r = Violated \<and> m = Exec \<and> f then l else Some False),
+              xmk (\<lambda>r m. Some (r = Done \<and> m = Held)),
+              kand (if f then Some False else l) (if cj then Some True else None),
+              if cj then Some True else None))
+          (zip fs (zip cs (xlf (Some False) (zip w (zip z fs))))))" (is "xok _ _ _ _ ?rs")
+proof -
+  let ?l = "xlf (Some False) (zip w (zip z fs))"
+  have lc: "length cs = length \<pi>" using cs by simp
+  have lf: "length fs = length \<pi>" using fs lc by simp
+  have cj: "cs ! j \<longleftrightarrow> eval c (st \<pi> j) = Some True" if "j < length \<pi>" for j
+    using that cs by (simp add: st_def)
+  have fj: "fs ! j \<longleftrightarrow> forbidden s a c \<pi> j" if "j < length \<pi>" for j
+  proof (cases j)
+    case 0
+    then show ?thesis using that fs lc by (simp add: forbidden_def)
+  next
+    case (Suc i)
+    then show ?thesis using that fs lc cj[of i] by (simp add: forbidden_def)
+  qed
+  have nf: "xnof fs k j \<longleftrightarrow> (\<forall>p. k < p \<and> p < j \<longrightarrow> \<not> forbidden s a c \<pi> p)" if "j < length \<pi>" for k j
+    using that by (auto simp: xnof_def fj)
+  have rj: "?rs ! j = (xmk (\<lambda>r m. if r = Violated \<and> m = Exec \<and> fs ! j then ?l ! j else Some False),
+        xmk (\<lambda>r m. Some (r = Done \<and> m = Held)),
+        kand (if fs ! j then Some False else ?l ! j) (if cs ! j then Some True else None),
+        if cs ! j then Some True else None)" if "j < length \<pi>" for j
+    using that lw lz lc lf by simp
+  have L: "xws b w z j (\<lambda>k. xnof fs k j) \<longleftrightarrow> xkh b (?l ! j)" if "j < length \<pi>" for j b
+    using that by (rule xws_nof[OF lw lz lf])
+  show ?thesis
+  proof (rule xokI)
+    show "length ?rs = length \<pi>" using lw lz lc lf by simp
+  next
+    fix j b r m assume j: "j < length \<pi>"
+    have "xws b w z j (\<lambda>k. xkh b (mem3m (TMustNot s a c) (xcut \<pi> k j) r m))
+        = xws b w z j (\<lambda>k. (r = Violated \<and> m = Exec \<and> fs ! j) \<and> xnof fs k j)"
+      using so j by (intro xws_cong) (auto simp del: mem3m.simps simp add: xcut_mustnot fj nf)
+    then have R: "xws b w z j (\<lambda>k. xkh b (mem3m (TMustNot s a c) (xcut \<pi> k j) r m))
+        \<longleftrightarrow> (r = Violated \<and> m = Exec \<and> fs ! j) \<and> xkh b (?l ! j)"
+      unfolding xws_const L[OF j] .
+    show "xkh b (xget (xS (?rs ! j)) r m) = xws b w z j (\<lambda>k. xkh b (mem3m (TMustNot s a c) (xcut \<pi> k j) r m))"
+      unfolding R rj[OF j] by auto
+  next
+    fix j r m assume j: "j < length \<pi>"
+    show "xget (xI (?rs ! j)) r m = mem3m (TMustNot s a c) [\<pi> ! j] r m"
+      unfolding rj[OF j] by (auto simp: forbidden_def)
+  next
+    fix j b assume j: "j < length \<pi>"
+    have "xws b w z j (\<lambda>k. xkh b (ext3 (TMustNot s a c) (xcut \<pi> k j)))
+        = xws b w z j (\<lambda>k. (\<not> fs ! j \<and> xkh b (if cs ! j then Some True else None)) \<and> xnof fs k j)"
+    proof (rule xws_cong)
+      fix k assume k: "k < j"
+      have e: "(\<exists>p. k < p \<and> p \<le> j \<and> forbidden s a c \<pi> p) \<longleftrightarrow> \<not> xnof fs k j \<or> fs ! j"
+        unfolding nf[OF j] fj[OF j] using k by (auto simp: order_le_less)
+      have "ext3 (TMustNot s a c) (xcut \<pi> k j)
+          = (if \<not> xnof fs k j \<or> fs ! j then Some False
+             else if cs ! j then Some True else None)"
+        using so j k xcut_mustnot(2)[of \<pi> k j s a c] by (simp del: ext3.simps add: e cj)
+      then show "xkh b (ext3 (TMustNot s a c) (xcut \<pi> k j))
+          = ((\<not> fs ! j \<and> xkh b (if cs ! j then Some True else None)) \<and> xnof fs k j)"
+        by auto
+    qed
+    then have R: "xws b w z j (\<lambda>k. xkh b (ext3 (TMustNot s a c) (xcut \<pi> k j)))
+        \<longleftrightarrow> (\<not> fs ! j \<and> xkh b (if cs ! j then Some True else None)) \<and> xkh b (?l ! j)"
+      unfolding xws_const L[OF j] .
+    show "xkh b (xX (?rs ! j)) = xws b w z j (\<lambda>k. xkh b (ext3 (TMustNot s a c) (xcut \<pi> k j)))"
+      unfolding R rj[OF j] by auto
+  next
+    fix j assume j: "j < length \<pi>"
+    show "xY (?rs ! j) = ext3 (TMustNot s a c) [\<pi> ! j]"
+      unfolding rj[OF j] using j cs by (simp add: is_trace_def st_def forbidden_def)
+  qed
+qed
+
+lemma xok_or:
+  assumes p: "xok t \<pi> w z ps" and q: "xok u \<pi> w z qs"
+  shows "xok (TOr t u) \<pi> w z (map (\<lambda>(p, q). xorc p q) (zip ps qs))" (is "xok _ _ _ _ ?rs")
+proof -
+  have lp: "length ps = length \<pi>" using p by (rule xokD(1))
+  have lq: "length qs = length \<pi>" using q by (rule xokD(1))
+  have rj: "?rs ! j = xorc (ps ! j) (qs ! j)" if "j < length \<pi>" for j using that lp lq by simp
+  show ?thesis
+  proof (rule xokI)
+    show "length ?rs = length \<pi>" using lp lq by simp
+  next
+    fix j b r m assume j: "j < length \<pi>"
+    show "xkh b (xget (xS (?rs ! j)) r m) = xws b w z j (\<lambda>k. xkh b (mem3m (TOr t u) (xcut \<pi> k j) r m))"
+      unfolding rj[OF j] by (simp add: xorc_def xokD(2)[OF p j] xokD(2)[OF q j] xws_or)
+  next
+    fix j r m assume j: "j < length \<pi>"
+    show "xget (xI (?rs ! j)) r m = mem3m (TOr t u) [\<pi> ! j] r m"
+      unfolding rj[OF j] by (simp add: xorc_def xokD(3)[OF p j] xokD(3)[OF q j])
+  next
+    fix j b assume j: "j < length \<pi>"
+    show "xkh b (xX (?rs ! j)) = xws b w z j (\<lambda>k. xkh b (ext3 (TOr t u) (xcut \<pi> k j)))"
+      unfolding rj[OF j] by (simp add: xorc_def xokD(4)[OF p j] xokD(4)[OF q j] xws_or)
+  next
+    fix j assume j: "j < length \<pi>"
+    show "xY (?rs ! j) = ext3 (TOr t u) [\<pi> ! j]"
+      unfolding rj[OF j] by (simp add: xorc_def xokD(5)[OF p j] xokD(5)[OF q j])
+  qed
+qed
+
+lemma xok_if:
+  assumes lw: "length w = length \<pi>"
+    and cs: "cs = map (\<lambda>e. eval c (sta e) = Some True) \<pi>"
+    and p: "xok t \<pi> (map (\<lambda>(w, c). if c then w else Some False) (zip w cs)) z ps"
+    and q: "xok u \<pi> (map (\<lambda>(w, c). if c then Some False else w) (zip w cs)) z qs"
+  shows "xok (TIf c t u) \<pi> w z (map (\<lambda>(p, q, c). xifc p q c) (zip ps (zip qs cs)))" (is "xok _ _ _ _ ?rs")
+proof -
+  have lc: "length cs = length \<pi>" using cs by simp
+  have lp: "length ps = length \<pi>" using p by (rule xokD(1))
+  have lq: "length qs = length \<pi>" using q by (rule xokD(1))
+  have ck: "cs ! k \<longleftrightarrow> eval c (st \<pi> k) = Some True" if "k < length \<pi>" for k
+    using that cs by (simp add: st_def)
+  have rj: "?rs ! j = xifc (ps ! j) (qs ! j) (cs ! j)" if "j < length \<pi>" for j
+    using that lp lq lc by simp
+  note M = xws_mask[OF lw lc]
+  show ?thesis
+  proof (rule xokI)
+    show "length ?rs = length \<pi>" using lp lq lc by simp
+  next
+    fix j b r m assume j: "j < length \<pi>"
+    have jl: "j \<le> length \<pi>" using j by simp
+    have "xws b w z j (\<lambda>k. xkh b (mem3m (TIf c t u) (xcut \<pi> k j) r m))
+        = xws b w z j (\<lambda>k. (cs ! k \<and> xkh b (mem3m t (xcut \<pi> k j) r m))
+                            \<or> (\<not> cs ! k \<and> xkh b (mem3m u (xcut \<pi> k j) r m)))"
+      using j by (intro xws_cong) (auto simp del: mem3m.simps simp add: xcut_if ck)
+    then have R: "xws b w z j (\<lambda>k. xkh b (mem3m (TIf c t u) (xcut \<pi> k j) r m))
+        \<longleftrightarrow> xws b w z j (\<lambda>k. cs ! k \<and> xkh b (mem3m t (xcut \<pi> k j) r m))
+            \<or> xws b w z j (\<lambda>k. \<not> cs ! k \<and> xkh b (mem3m u (xcut \<pi> k j) r m))"
+      unfolding xws_or .
+    show "xkh b (xget (xS (?rs ! j)) r m) = xws b w z j (\<lambda>k. xkh b (mem3m (TIf c t u) (xcut \<pi> k j) r m))"
+      unfolding R rj[OF j] by (simp add: xifc_def xokD(2)[OF p j] xokD(2)[OF q j] M[OF jl])
+  next
+    fix j r m assume j: "j < length \<pi>"
+    show "xget (xI (?rs ! j)) r m = mem3m (TIf c t u) [\<pi> ! j] r m"
+      unfolding rj[OF j] using j cs by (auto simp: xifc_def xokD(3)[OF p j] xokD(3)[OF q j] st_def)
+  next
+    fix j b assume j: "j < length \<pi>"
+    have jl: "j \<le> length \<pi>" using j by simp
+    have "xws b w z j (\<lambda>k. xkh b (ext3 (TIf c t u) (xcut \<pi> k j)))
+        = xws b w z j (\<lambda>k. (cs ! k \<and> xkh b (ext3 t (xcut \<pi> k j)))
+                            \<or> (\<not> cs ! k \<and> xkh b (ext3 u (xcut \<pi> k j))))"
+      using j by (intro xws_cong) (auto simp del: ext3.simps simp add: xcut_if ck)
+    then have R: "xws b w z j (\<lambda>k. xkh b (ext3 (TIf c t u) (xcut \<pi> k j)))
+        \<longleftrightarrow> xws b w z j (\<lambda>k. cs ! k \<and> xkh b (ext3 t (xcut \<pi> k j)))
+            \<or> xws b w z j (\<lambda>k. \<not> cs ! k \<and> xkh b (ext3 u (xcut \<pi> k j)))"
+      unfolding xws_or .
+    show "xkh b (xX (?rs ! j)) = xws b w z j (\<lambda>k. xkh b (ext3 (TIf c t u) (xcut \<pi> k j)))"
+      unfolding R rj[OF j] by (simp add: xifc_def xokD(4)[OF p j] xokD(4)[OF q j] M[OF jl])
+  next
+    fix j assume j: "j < length \<pi>"
+    show "xY (?rs ! j) = ext3 (TIf c t u) [\<pi> ! j]"
+      unfolding rj[OF j] using j cs by (auto simp: xifc_def xokD(5)[OF p j] xokD(5)[OF q j] st_def)
+  qed
+qed
+
+lemma xok_then:
+  assumes lw: "length w = length \<pi>"
+    and p: "xok t \<pi> w z ps"
+    and q: "xok u \<pi> (map (\<lambda>(p, w). xdone p w) (zip ps w)) z qs"
+  shows "xok (TThen t u) \<pi> w z (map (\<lambda>(p, q). xthenc p q) (zip ps qs))" (is "xok _ _ _ _ ?rs")
+proof -
+  let ?W = "map (\<lambda>(p, w). xdone p w) (zip ps w)"
+  have lp: "length ps = length \<pi>" using p by (rule xokD(1))
+  have lq: "length qs = length \<pi>" using q by (rule xokD(1))
+  have rj: "?rs ! j = xthenc (ps ! j) (qs ! j)" if "j < length \<pi>" for j using that lp lq by simp
+  have W: "xkh b (?W ! l) \<longleftrightarrow> (\<exists>k\<le>l. xlive z k l \<and> xkh b (w ! k) \<and> xkh b (mem3 t (xcut \<pi> k l) Done))"
+    if "l < length \<pi>" for l b
+  proof -
+    have wl: "?W ! l = xdone (ps ! l) (w ! l)" using that lp lw by simp
+    have "xkh b (?W ! l) \<longleftrightarrow> (\<exists>m. xws b w z l (\<lambda>k. xkh b (mem3m t (xcut \<pi> k l) Done m)))
+        \<or> (xkh b (w ! l) \<and> (\<exists>m. xkh b (mem3m t [\<pi> ! l] Done m)))"
+      unfolding wl by (simp add: xdone_def xokD(2,3)[OF p that])
+    also have "\<dots> \<longleftrightarrow> xws b w z l (\<lambda>k. xkh b (mem3 t (xcut \<pi> k l) Done))
+        \<or> (xkh b (w ! l) \<and> xkh b (mem3 t (xcut \<pi> l l) Done))"
+      unfolding xmem3 xcut_one[OF that] xws_def by blast
+    also have "\<dots> \<longleftrightarrow> (\<exists>k\<le>l. xlive z k l \<and> xkh b (w ! k) \<and> xkh b (mem3 t (xcut \<pi> k l) Done))"
+      by (rule xws_le[symmetric])
+    finally show ?thesis .
+  qed
+  show ?thesis
+  proof (rule xokI)
+    show "length ?rs = length \<pi>" using lp lq by simp
+  next
+    fix j b r m assume j: "j < length \<pi>"
+    let ?T = "\<lambda>k r m. xkh b (mem3m t (xcut \<pi> k j) r m)"
+    let ?U = "\<lambda>l. xkh b (mem3m u (xcut \<pi> l j) r m)"
+    have A: "xws b w z j (\<lambda>k. xkh b (mem3m (TThen t u) (xcut \<pi> k j) r m))
+        = xws b w z j (\<lambda>k. (\<exists>l. k \<le> l \<and> l < j \<and> xkh b (mem3 t (xcut \<pi> k l) Done) \<and> ?U l)
+              \<or> (\<exists>m1 m2. mmax m1 m2 = m \<and> ?T k Done m1 \<and> xkh b (mem3m u [\<pi> ! j] r m2))
+              \<or> (r \<noteq> Done \<and> ?T k r m))"
+      using j by (intro xws_cong xcut_then) simp_all
+    have B: "xws b w z j (\<lambda>k. (\<exists>l. k \<le> l \<and> l < j \<and> xkh b (mem3 t (xcut \<pi> k l) Done) \<and> ?U l)
+              \<or> (\<exists>m1 m2. mmax m1 m2 = m \<and> ?T k Done m1 \<and> xkh b (mem3m u [\<pi> ! j] r m2))
+              \<or> (r \<noteq> Done \<and> ?T k r m))
+        \<longleftrightarrow> xws b w z j (\<lambda>k. \<exists>l. k \<le> l \<and> l < j \<and> xkh b (mem3 t (xcut \<pi> k l) Done) \<and> ?U l)
+          \<or> (\<exists>m1 m2. mmax m1 m2 = m \<and> xws b w z j (\<lambda>k. ?T k Done m1) \<and> xkh b (mem3m u [\<pi> ! j] r m2))
+          \<or> (r \<noteq> Done \<and> xws b w z j (\<lambda>k. ?T k r m))"
+      unfolding xws_def by blast
+    have C: "xws b ?W z j ?U
+        \<longleftrightarrow> xws b w z j (\<lambda>k. \<exists>l. k \<le> l \<and> l < j \<and> xkh b (mem3 t (xcut \<pi> k l) Done) \<and> ?U l)"
+      using j by (intro xws_comp W) simp
+    show "xkh b (xget (xS (?rs ! j)) r m) = xws b w z j (\<lambda>k. xkh b (mem3m (TThen t u) (xcut \<pi> k j) r m))"
+      unfolding A B C[symmetric] rj[OF j] xthenc_S xokD(2)[OF p j] xokD(2)[OF q j] xokD(3)[OF q j]
+      by blast
+  next
+    fix j r m assume j: "j < length \<pi>"
+    show "xget (xI (?rs ! j)) r m = mem3m (TThen t u) [\<pi> ! j] r m"
+    proof (rule xkh_eqI)
+      fix b
+      show "xkh b (xget (xI (?rs ! j)) r m) = xkh b (mem3m (TThen t u) [\<pi> ! j] r m)"
+        unfolding rj[OF j] xthenc_I xone_then xokD(3)[OF p j] xokD(3)[OF q j] by blast
+    qed
+  next
+    fix j b assume j: "j < length \<pi>"
+    let ?E = "\<lambda>k. xkh b (ext3 t (xcut \<pi> k j))"
+    let ?V = "\<lambda>l. xkh b (ext3 u (xcut \<pi> l j))"
+    have A: "xws b w z j (\<lambda>k. xkh b (ext3 (TThen t u) (xcut \<pi> k j)))
+        = xws b w z j (\<lambda>k. ?E k \<or> (\<exists>l. k \<le> l \<and> l \<le> j \<and> xkh b (mem3 t (xcut \<pi> k l) Done) \<and> ?V l))"
+      using j by (intro xws_cong xcut_then_ext) simp_all
+    have B: "xws b w z j (\<lambda>k. ?E k \<or> (\<exists>l. k \<le> l \<and> l \<le> j \<and> xkh b (mem3 t (xcut \<pi> k l) Done) \<and> ?V l))
+        \<longleftrightarrow> xws b w z j ?E
+          \<or> xws b w z j (\<lambda>k. \<exists>l. k \<le> l \<and> l < j \<and> xkh b (mem3 t (xcut \<pi> k l) Done) \<and> ?V l)
+          \<or> xws b w z j (\<lambda>k. xkh b (mem3 t (xcut \<pi> k j) Done) \<and> ?V j)"
+      by (rule xws_split)
+    have C: "xws b ?W z j ?V
+        \<longleftrightarrow> xws b w z j (\<lambda>k. \<exists>l. k \<le> l \<and> l < j \<and> xkh b (mem3 t (xcut \<pi> k l) Done) \<and> ?V l)"
+      using j by (intro xws_comp W) simp
+    have D: "xws b w z j (\<lambda>k. xkh b (mem3 t (xcut \<pi> k j) Done) \<and> ?V j)
+        \<longleftrightarrow> (\<exists>m. xws b w z j (\<lambda>k. xkh b (mem3m t (xcut \<pi> k j) Done m))) \<and> xkh b (ext3 u [\<pi> ! j])"
+      unfolding xmem3 xcut_one[OF j] xws_def by blast
+    show "xkh b (xX (?rs ! j)) = xws b w z j (\<lambda>k. xkh b (ext3 (TThen t u) (xcut \<pi> k j)))"
+      unfolding A B C[symmetric] D rj[OF j] xthenc_X xokD(2)[OF p j] xokD(4)[OF p j] xokD(4)[OF q j]
+        xokD(5)[OF q j]
+      by blast
+  next
+    fix j assume j: "j < length \<pi>"
+    show "xY (?rs ! j) = ext3 (TThen t u) [\<pi> ! j]"
+    proof (rule xkh_eqI)
+      fix b
+      show "xkh b (xY (?rs ! j)) = xkh b (ext3 (TThen t u) [\<pi> ! j])"
+        unfolding rj[OF j] xthenc_Y xone_then_ext xmem3 xokD(3)[OF p j] xokD(5)[OF p j] xokD(5)[OF q j]
+        by blast
+    qed
+  qed
+qed
+
+lemma xok_unless:
+  assumes so: "sorted (map tstamp \<pi>)" and lw: "length w = length \<pi>" and lz: "length z = length \<pi>"
+    and cs: "cs = map (\<lambda>e. eval c (sta e) = Some True) \<pi>"
+    and p: "xok t \<pi> w (map (\<lambda>(z, c). z \<or> c) (zip z cs)) ps"
+    and q: "xok u \<pi> (map (\<lambda>(p, w, c). if c then kor (xX p) (kand w (xY p)) else Some False)
+                           (zip ps (zip w cs))) z qs"
+  shows "xok (TUnless t c u) \<pi> w z
+           (map (\<lambda>(p, q, c, l). xunlc p q c l) (zip ps (zip qs (zip cs (xlv w z)))))"
+    (is "xok _ _ _ _ ?rs")
+proof -
+  let ?z = "map (\<lambda>(z, c). z \<or> c) (zip z cs)"
+  let ?W = "map (\<lambda>(p, w, c). if c then kor (xX p) (kand w (xY p)) else Some False) (zip ps (zip w cs))"
+  have lc: "length cs = length \<pi>" using cs by simp
+  have lp: "length ps = length \<pi>" using p by (rule xokD(1))
+  have lq: "length qs = length \<pi>" using q by (rule xokD(1))
+  have rj: "?rs ! j = xunlc (ps ! j) (qs ! j) (cs ! j) (xlv w z ! j)" if "j < length \<pi>" for j
+    using that lp lq lc lw lz by simp
+  have Z: "xlive ?z k j \<longleftrightarrow> xlive z k j \<and> xlive cs k j" if "j \<le> length \<pi>" for k j
+    using that lz lc by (intro xlive_or) simp_all
+  have W: "xkh b (?W ! l) \<longleftrightarrow> (\<exists>k\<le>l. xlive z k l \<and> xkh b (w ! k) \<and> cs ! l \<and> xlive cs k l
+                                     \<and> xkh b (ext3 t (xcut \<pi> k l)))"
+    if "l < length \<pi>" for l b
+  proof -
+    have ll: "l \<le> length \<pi>" using that by simp
+    have wl: "?W ! l = (if cs ! l then kor (xX (ps ! l)) (kand (w ! l) (xY (ps ! l))) else Some False)"
+      using that lp lw lc by simp
+    have "xkh b (?W ! l) \<longleftrightarrow> cs ! l \<and> (xws b w ?z l (\<lambda>k. xkh b (ext3 t (xcut \<pi> k l)))
+                                        \<or> (xkh b (w ! l) \<and> xkh b (ext3 t (xcut \<pi> l l))))"
+      unfolding wl by (auto simp: xokD(4,5)[OF p that] xcut_one[OF that])
+    also have "\<dots> \<longleftrightarrow> cs ! l \<and> (\<exists>k\<le>l. xlive ?z k l \<and> xkh b (w ! k) \<and> xkh b (ext3 t (xcut \<pi> k l)))"
+      unfolding xws_le ..
+    also have "\<dots> \<longleftrightarrow> (\<exists>k\<le>l. xlive z k l \<and> xkh b (w ! k) \<and> cs ! l \<and> xlive cs k l
+                             \<and> xkh b (ext3 t (xcut \<pi> k l)))"
+      unfolding Z[OF ll] by blast
+    finally show ?thesis .
+  qed
+  show ?thesis
+  proof (rule xokI)
+    show "length ?rs = length \<pi>" using lp lq lc lw lz by simp
+  next
+    fix j b r m assume j: "j < length \<pi>"
+    have jl: "j \<le> length \<pi>" using j by simp
+    let ?T = "\<lambda>k. xkh b (mem3m t (xcut \<pi> k j) r m)"
+    let ?X = "\<lambda>k l. xkh b (ext3 t (xcut \<pi> k l))"
+    let ?G = "\<lambda>l. \<exists>r'. kappa r' = r \<and> xkh b (mem3m u (xcut \<pi> l j) r' m)"
+    have A: "xws b w z j (\<lambda>k. xkh b (mem3m (TUnless t c u) (xcut \<pi> k j) r m))
+        = xws b w z j (\<lambda>k. (?T k \<and> xlive cs k j)
+              \<or> (\<exists>l. k \<le> l \<and> l \<le> j \<and> (cs ! l \<and> xlive cs k l \<and> ?X k l) \<and> ?G l))"
+      using j cs by (intro xws_cong xcut_unless_cs) simp_all
+    have B: "xws b w z j (\<lambda>k. (?T k \<and> xlive cs k j)
+              \<or> (\<exists>l. k \<le> l \<and> l \<le> j \<and> (cs ! l \<and> xlive cs k l \<and> ?X k l) \<and> ?G l))
+        \<longleftrightarrow> xws b w z j (\<lambda>k. ?T k \<and> xlive cs k j)
+          \<or> xws b w z j (\<lambda>k. \<exists>l. k \<le> l \<and> l < j \<and> (cs ! l \<and> xlive cs k l \<and> ?X k l) \<and> ?G l)
+          \<or> xws b w z j (\<lambda>k. (cs ! j \<and> xlive cs k j \<and> ?X k j) \<and> ?G j)"
+      by (rule xws_split)
+    have C1: "xws b w z j (\<lambda>k. ?T k \<and> xlive cs k j) \<longleftrightarrow> xws b w ?z j ?T"
+      unfolding xws_def Z[OF jl] by blast
+    have C2: "xws b ?W z j ?G
+        \<longleftrightarrow> xws b w z j (\<lambda>k. \<exists>l. k \<le> l \<and> l < j \<and> (cs ! l \<and> xlive cs k l \<and> ?X k l) \<and> ?G l)"
+      using j by (intro xws_comp W) simp
+    have C2': "xws b ?W z j ?G
+        \<longleftrightarrow> (\<exists>r'. kappa r' = r \<and> xws b ?W z j (\<lambda>l. xkh b (mem3m u (xcut \<pi> l j) r' m)))"
+      unfolding xws_def by blast
+    have C3: "xws b w z j (\<lambda>k. (cs ! j \<and> xlive cs k j \<and> ?X k j) \<and> ?G j)
+        \<longleftrightarrow> cs ! j \<and> xws b w ?z j (\<lambda>k. ?X k j) \<and> (\<exists>r'. kappa r' = r \<and> xkh b (mem3m u [\<pi> ! j] r' m))"
+      unfolding xws_def Z[OF jl] xcut_one[OF j] by blast
+    show "xkh b (xget (xS (?rs ! j)) r m) = xws b w z j (\<lambda>k. xkh b (mem3m (TUnless t c u) (xcut \<pi> k j) r m))"
+      unfolding A B C1 C2[symmetric] C2' C3 rj[OF j] xunlc_S xokD(2)[OF p j] xokD(4)[OF p j]
+        xokD(2)[OF q j] xokD(3)[OF q j]
+      by blast
+  next
+    fix j r m assume j: "j < length \<pi>"
+    have cj: "cs ! j \<longleftrightarrow> eval c (sta (\<pi> ! j)) = Some True" using j cs by simp
+    show "xget (xI (?rs ! j)) r m = mem3m (TUnless t c u) [\<pi> ! j] r m"
+    proof (rule xkh_eqI)
+      fix b
+      show "xkh b (xget (xI (?rs ! j)) r m) = xkh b (mem3m (TUnless t c u) [\<pi> ! j] r m)"
+        unfolding rj[OF j] xunlc_I xone_unless cj xokD(3)[OF p j] xokD(5)[OF p j] xokD(3)[OF q j]
+        by blast
+    qed
+  next
+    fix j b assume j: "j < length \<pi>"
+    have "xws b w z j (\<lambda>k. xkh b (ext3 (TUnless t c u) (xcut \<pi> k j))) = xws b w z j (\<lambda>k. \<not> b \<and> True)"
+      using so j by (intro xws_cong) (simp del: ext3.simps add: xcut_unless_ext)
+    then have R: "xws b w z j (\<lambda>k. xkh b (ext3 (TUnless t c u) (xcut \<pi> k j))) \<longleftrightarrow> \<not> b \<and> xkh b (xlv w z ! j)"
+      unfolding xws_const xws_True[OF lw lz j] .
+    show "xkh b (xX (?rs ! j)) = xws b w z j (\<lambda>k. xkh b (ext3 (TUnless t c u) (xcut \<pi> k j)))"
+      unfolding R rj[OF j] by (auto simp: xunlc_def)
+  next
+    fix j assume j: "j < length \<pi>"
+    show "xY (?rs ! j) = ext3 (TUnless t c u) [\<pi> ! j]"
+      unfolding rj[OF j] by (simp add: xunlc_def is_trace_def)
+  qed
+qed
+
+theorem xtm_ok:
+  fixes \<pi> :: "('n, 'v :: value_order, 't :: linorder, 's, 'a) trace"
+  assumes so: "sorted (map tstamp \<pi>)"
+  shows "length w = length \<pi> \<Longrightarrow> length z = length \<pi> \<Longrightarrow> xok t \<pi> w z (xtm t \<pi> w z)"
+proof (induction t arbitrary: w z)
+  case (TMust s a)
+  show ?case unfolding xtm.simps using so TMust.prems by (rule xok_must)
+next
+  case (TMay s a c)
+  show ?case unfolding xtm.simps Let_def using so TMay.prems refl by (rule xok_may)
+next
+  case (TMustNot s a c)
+  show ?case unfolding xtm.simps Let_def using so TMustNot.prems refl refl by (rule xok_mustnot)
+next
+  case (TOr t u)
+  show ?case unfolding xtm.simps by (intro xok_or TOr.IH TOr.prems)
+next
+  case (TThen t u)
+  have p: "xok t \<pi> w z (xtm t \<pi> w z)" using TThen.prems by (rule TThen.IH(1))
+  have q: "xok u \<pi> (map (\<lambda>(p, w). xdone p w) (zip (xtm t \<pi> w z) w)) z
+            (xtm u \<pi> (map (\<lambda>(p, w). xdone p w) (zip (xtm t \<pi> w z) w)) z)"
+    using xokD(1)[OF p] TThen.prems by (intro TThen.IH(2)) simp_all
+  show ?case unfolding xtm.simps Let_def using TThen.prems(1) p q by (rule xok_then)
+next
+  case (TUnless t c u)
+  let ?cs = "map (\<lambda>e. eval c (sta e) = Some True) \<pi>"
+  let ?ps = "xtm t \<pi> w (map (\<lambda>(z, c). z \<or> c) (zip z ?cs))"
+  have p: "xok t \<pi> w (map (\<lambda>(z, c). z \<or> c) (zip z ?cs)) ?ps"
+    using TUnless.prems by (intro TUnless.IH(1)) simp_all
+  have q: "xok u \<pi> (map (\<lambda>(p, w, c). if c then kor (xX p) (kand w (xY p)) else Some False)
+                           (zip ?ps (zip w ?cs))) z
+            (xtm u \<pi> (map (\<lambda>(p, w, c). if c then kor (xX p) (kand w (xY p)) else Some False)
+                           (zip ?ps (zip w ?cs))) z)"
+    using xokD(1)[OF p] TUnless.prems by (intro TUnless.IH(2)) simp_all
+  show ?case unfolding xtm.simps Let_def using so TUnless.prems refl p q by (rule xok_unless)
+next
+  case (TAnd t u)
+  show ?case unfolding xtm.simps using TAnd.prems by (rule xok_and)
+next
+  case (TIf c t u)
+  let ?cs = "map (\<lambda>e. eval c (sta e) = Some True) \<pi>"
+  have p: "xok t \<pi> (map (\<lambda>(w, c). if c then w else Some False) (zip w ?cs)) z
+            (xtm t \<pi> (map (\<lambda>(w, c). if c then w else Some False) (zip w ?cs)) z)"
+    using TIf.prems by (intro TIf.IH(1)) simp_all
+  have q: "xok u \<pi> (map (\<lambda>(w, c). if c then Some False else w) (zip w ?cs)) z
+            (xtm u \<pi> (map (\<lambda>(w, c). if c then Some False else w) (zip w ?cs)) z)"
+    using TIf.prems by (intro TIf.IH(2)) simp_all
+  show ?case unfolding xtm.simps Let_def using TIf.prems(1) refl p q by (rule xok_if)
+next
+  case TSkip
+  show ?case unfolding xtm.simps by (rule xok_skip)
+qed
+
+text \<open>The line. \<open>xtop u \<pi>\<close> runs the pass with the weight true at entry 0 and false at every
+  other entry and without marks, and joins at every entry the two tables, the second with the
+  weight of the entry: on a trace in time order its table at entry \<open>j\<close> is the membership with
+  a mode of the prefix of the trace up to \<open>j\<close> (\<open>xtop_nth\<close>). \<open>xpst\<close> carries along these
+  tables whether a prefix has reached a prohibition (\<open>held_upto\<close>) and gives at every entry the
+  step of the status (\<open>xpst_pstep\<close>), and \<open>xstat\<close> stops at the first entry whose step is not
+  \<open>Some None\<close>, as \<open>status\<close> does with \<open>find\<close> (\<open>xstat_status\<close>). \<open>xrun\<close> does both in one
+  reading of the list of the tables: \<open>xstp\<close> is one step of \<open>xpst\<close>, with the value that it
+  carries taken apart by cases as in \<open>xlf\<close> (\<open>xstp_eq\<close>), and \<open>xrun\<close> gives the status that
+  \<open>xstat\<close> gives and with it the last table of the list (\<open>xrun_xstat\<close>).
+  \<open>xcomp\<close> is the line, with the status and the last table from \<open>xrun\<close>: the three memberships
+  are read from the last table. \<open>composite_line_xcomp\<close> is the code equation of
+  \<open>composite_line\<close>: \<open>xcomp\<close> on a trace that is not empty and in time order, and the right side
+  of the definition on any other. Every trace in the sense of \<open>is_trace\<close> passes the test
+  (\<open>xcomp_trace\<close>).\<close>
+
+definition xtop where
+  "xtop u \<pi> = (let w = Some True # map (\<lambda>e. Some False) (tl \<pi>) in
+     map (\<lambda>(p, w). xmk (\<lambda>r m. kor (xget (xS p) r m) (kand w (xget (xI p) r m))))
+         (zip (xtm u \<pi> w (map (\<lambda>e. False) \<pi>)) w))"
+
+lemma xtop_ok:
+  fixes \<pi> :: "('n, 'v :: value_order, 't :: linorder, 's, 'a) trace"
+  assumes "sorted (map tstamp \<pi>)" "\<pi> \<noteq> []"
+  shows "xok u \<pi> (Some True # map (\<lambda>e. Some False) (tl \<pi>)) (map (\<lambda>e. False) \<pi>)
+           (xtm u \<pi> (Some True # map (\<lambda>e. Some False) (tl \<pi>)) (map (\<lambda>e. False) \<pi>))"
+  using assms by (intro xtm_ok) simp_all
+
+lemma xtop_length:
+  fixes \<pi> :: "('n, 'v :: value_order, 't :: linorder, 's, 'a) trace"
+  assumes "sorted (map tstamp \<pi>)" "\<pi> \<noteq> []"
+  shows "length (xtop u \<pi>) = length \<pi>"
+  using xokD(1)[OF xtop_ok[OF assms, of u]] assms(2) by (simp add: xtop_def Let_def)
+
+lemma xtop_nth:
+  fixes \<pi> :: "('n, 'v :: value_order, 't :: linorder, 's, 'a) trace"
+  assumes so: "sorted (map tstamp \<pi>)" and j: "j < length \<pi>"
+  shows "xget (xtop u \<pi> ! j) r m = mem3m u (take (Suc j) \<pi>) r m"
+proof (rule xkh_eqI)
+  fix b
+  let ?w = "Some True # map (\<lambda>e. Some False) (tl \<pi>)"
+  let ?z = "map (\<lambda>e. False) \<pi>"
+  let ?ps = "xtm u \<pi> ?w ?z"
+  have ne: "\<pi> \<noteq> []" using j by auto
+  have ok: "xok u \<pi> ?w ?z ?ps" using so ne by (rule xtop_ok)
+  have lw: "length ?w = length \<pi>" using ne by simp
+  have w0: "xkh b (?w ! k) \<longleftrightarrow> k = 0" if "k < length \<pi>" for k
+    using that by (cases k) simp_all
+  have lv: "xlive ?z k j" for k using j by (simp add: xlive_def)
+  have S: "xws b ?w ?z j P \<longleftrightarrow> 0 < j \<and> P 0" for P
+  proof -
+    have "xlive ?z k j \<and> xkh b (?w ! k) \<and> P k \<longleftrightarrow> k = 0 \<and> P 0" if "k < j" for k
+      using that j lv w0[of k] by auto
+    then show ?thesis unfolding xws_def by blast
+  qed
+  have tj: "xtop u \<pi> ! j
+      = xmk (\<lambda>r m. kor (xget (xS (?ps ! j)) r m) (kand (?w ! j) (xget (xI (?ps ! j)) r m)))"
+    using j lw xokD(1)[OF ok] by (simp add: xtop_def Let_def)
+  have "xkh b (xget (xtop u \<pi> ! j) r m)
+      \<longleftrightarrow> (0 < j \<and> xkh b (mem3m u (xcut \<pi> 0 j) r m)) \<or> (j = 0 \<and> xkh b (mem3m u [\<pi> ! j] r m))"
+    unfolding tj by (simp add: xokD(2,3)[OF ok j] w0[OF j] S)
+  also have "\<dots> \<longleftrightarrow> xkh b (mem3m u (xcut \<pi> 0 j) r m)"
+    using j by (cases j) (simp_all add: xcut_one)
+  finally show "xkh b (xget (xtop u \<pi> ! j) r m) = xkh b (mem3m u (take (Suc j) \<pi>) r m)"
+    by (simp add: xcut_zero)
+qed
+
+definition xpst where
+  "xpst ts = xscan (\<lambda>h t. kor h (kor (xget t Done Held) (xget t Interrupted Held)))
+                   (\<lambda>h t. step (xany (xget t Violated)) h (xget t Interrupted Exec) (xget t Done Exec))
+                   (Some False) ts"
+
+lemma xpst_pstep:
+  fixes \<pi> :: "('n, 'v :: value_order, 't :: linorder, 's, 'a) trace"
+  assumes so: "sorted (map tstamp \<pi>)" and ne: "\<pi> \<noteq> []"
+  shows "xpst (xtop u \<pi>) = map (pstep u \<pi>) [0..<length \<pi>]"
+proof (rule nth_equalityI)
+  have lt: "length (xtop u \<pi>) = length \<pi>" using so ne by (rule xtop_length)
+  show "length (xpst (xtop u \<pi>)) = length (map (pstep u \<pi>) [0..<length \<pi>])"
+    by (simp add: xpst_def lt)
+  fix j assume "j < length (xpst (xtop u \<pi>))"
+  then have j: "j < length \<pi>" by (simp add: xpst_def lt)
+  have g: "xget (xtop u \<pi> ! i) r = mem3m u (take (Suc i) \<pi>) r" if "i < length \<pi>" for i r
+    by (rule ext) (rule xtop_nth[OF so that])
+  have h: "fold (\<lambda>t h. kor h (kor (xget t Done Held) (xget t Interrupted Held)))
+             (take (Suc j) (xtop u \<pi>)) (Some False)
+        = held_upto u \<pi> j"
+  proof (rule xkh_eqI)
+    fix b
+    have "(\<exists>t \<in> set (take (Suc j) (xtop u \<pi>)). xkh b (kor (xget t Done Held) (xget t Interrupted Held)))
+        \<longleftrightarrow> (\<exists>i<Suc j. xkh b (kor (xget (xtop u \<pi> ! i) Done Held) (xget (xtop u \<pi> ! i) Interrupted Held)))"
+      using j lt by (intro ex_set_take) simp
+    also have "\<dots> \<longleftrightarrow> (\<exists>i<Suc j. xkh b (hstep u (take (Suc i) \<pi>)))"
+      using j by (intro ex_cong1 conj_cong refl) (simp add: g hstep_def)
+    finally show "xkh b (fold (\<lambda>t h. kor h (kor (xget t Done Held) (xget t Interrupted Held)))
+                           (take (Suc j) (xtop u \<pi>)) (Some False))
+        = xkh b (held_upto u \<pi> j)"
+      unfolding xkh_fold held_upto_def xkh_upt by simp
+  qed
+  show "xpst (xtop u \<pi>) ! j = map (pstep u \<pi>) [0..<length \<pi>] ! j"
+    using j by (simp add: xpst_def xscan_nth lt h pstep_def g xany_mem3m)
+qed
+
+fun xstat :: "nat \<Rightarrow> outcome option option list \<Rightarrow> cstatus" where
+  "xstat k [] = COpen"
+| "xstat k (p # ps) = (case p of None \<Rightarrow> CUnknown | Some None \<Rightarrow> xstat (Suc k) ps
+     | Some (Some r) \<Rightarrow> CAt r k)"
+
+lemma xstat_find:
+  "xstat i (map f [i..<n])
+     = (case find (\<lambda>k. f k \<noteq> Some None) [i..<n] of None \<Rightarrow> COpen
+        | Some k \<Rightarrow> (case f k of Some (Some r) \<Rightarrow> CAt r k | _ \<Rightarrow> CUnknown))"
+proof (induction "n - i" arbitrary: i)
+  case 0
+  then show ?case by simp
+next
+  case (Suc d)
+  then have "i < n" by simp
+  then have u: "[i..<n] = i # [Suc i..<n]" by (rule upt_conv_Cons)
+  have ih: "xstat (Suc i) (map f [Suc i..<n])
+     = (case find (\<lambda>k. f k \<noteq> Some None) [Suc i..<n] of None \<Rightarrow> COpen
+        | Some k \<Rightarrow> (case f k of Some (Some r) \<Rightarrow> CAt r k | _ \<Rightarrow> CUnknown))"
+    using Suc.hyps(2) by (intro Suc.hyps(1)) simp
+  show ?case unfolding u by (simp add: ih split: option.split)
+qed
+
+lemma xstat_status:
+  fixes \<pi> :: "('n, 'v :: value_order, 't :: linorder, 's, 'a) trace"
+  assumes "sorted (map tstamp \<pi>)" "\<pi> \<noteq> []"
+  shows "xstat 0 (xpst (xtop u \<pi>)) = status u \<pi>"
+  unfolding xpst_pstep[OF assms] xstat_find status_def ..
+
+definition xstp where
+  "xstp h t =
+     (case kor h (kor (xget t Done Held) (xget t Interrupted Held)) of
+        None \<Rightarrow> (None, step (xany (xget t Violated)) None (xget t Interrupted Exec) (xget t Done Exec))
+      | Some b \<Rightarrow> (Some b, step (xany (xget t Violated)) (Some b) (xget t Interrupted Exec) (xget t Done Exec)))"
+
+lemma xstp_eq:
+  "xstp h t = (kor h (kor (xget t Done Held) (xget t Interrupted Held)),
+               step (xany (xget t Violated)) (kor h (kor (xget t Done Held) (xget t Interrupted Held)))
+                    (xget t Interrupted Exec) (xget t Done Exec))"
+proof (cases "kor h (kor (xget t Done Held) (xget t Interrupted Held))")
+  case None
+  show ?thesis unfolding xstp_def None by simp
+next
+  case (Some b)
+  show ?thesis unfolding xstp_def Some by simp
+qed
+
+fun xrun where
+  "xrun k h l [] = (COpen, l)"
+| "xrun k h l (t # ts) =
+     (case xstp h t of (h', p) \<Rightarrow>
+        (case p of None \<Rightarrow> (CUnknown, last (t # ts))
+         | Some None \<Rightarrow> xrun (Suc k) h' t ts
+         | Some (Some r) \<Rightarrow> (CAt r k, last (t # ts))))"
+
+lemma xrun_xstat:
+  "xrun k h l ts =
+     (xstat k (xscan (\<lambda>h t. kor h (kor (xget t Done Held) (xget t Interrupted Held)))
+                     (\<lambda>h t. step (xany (xget t Violated)) h (xget t Interrupted Exec) (xget t Done Exec))
+                     h ts),
+      if ts = [] then l else last ts)"
+proof (induction ts arbitrary: k h l)
+  case Nil
+  show ?case by simp
+next
+  case (Cons t ts)
+  show ?case by (simp add: xstp_eq Cons.IH Let_def split: option.split)
+qed
+
+definition xcomp :: "nat \<Rightarrow> (path, atom, name, act) tm option \<Rightarrow> ctrace \<Rightarrow> line" where
+  "xcomp n t \<pi> = (case t of None \<Rightarrow> LComposite n None None None CUnknown
+     | Some u \<Rightarrow> (case xrun 0 (Some False) (xmk (\<lambda>r m. None)) (xtop u \<pi>) of (c, l) \<Rightarrow>
+          LComposite n (xany (xget l Done)) (xany (xget l Interrupted)) (xany (xget l Violated)) c))"
+
+lemma composite_line_xcomp [code]:
+  "composite_line n t \<pi> =
+     (if \<pi> \<noteq> [] \<and> xordered (map tstamp \<pi>) then xcomp n t \<pi>
+      else (case t of None \<Rightarrow> LComposite n None None None CUnknown
+            | Some u \<Rightarrow> LComposite n (mem3 u \<pi> Done) (mem3 u \<pi> Interrupted) (mem3 u \<pi> Violated)
+                                  (status u \<pi>)))"
+proof (cases "\<pi> \<noteq> [] \<and> xordered (map tstamp \<pi>)")
+  case True
+  then have ne: "\<pi> \<noteq> []" and so: "sorted (map tstamp \<pi>)" by (simp_all add: xordered_sorted)
+  show ?thesis
+  proof (cases t)
+    case None
+    then show ?thesis using True by (simp add: composite_line_def xcomp_def)
+  next
+    case (Some u)
+    have lt: "length (xtop u \<pi>) = length \<pi>" using so ne by (rule xtop_length)
+    have tne: "xtop u \<pi> \<noteq> []" using lt ne by auto
+    have la: "xget (last (xtop u \<pi>)) r = mem3m u \<pi> r" for r
+    proof (rule ext)
+      fix m
+      have "last (xtop u \<pi>) = xtop u \<pi> ! (length \<pi> - 1)" using tne lt by (simp add: last_conv_nth)
+      moreover have "xget (xtop u \<pi> ! (length \<pi> - 1)) r m = mem3m u (take (Suc (length \<pi> - 1)) \<pi>) r m"
+        using so ne by (intro xtop_nth) simp_all
+      ultimately show "xget (last (xtop u \<pi>)) r m = mem3m u \<pi> r m" using ne by simp
+    qed
+    have ru: "xrun 0 (Some False) (xmk (\<lambda>r m. None)) (xtop u \<pi>) = (xstat 0 (xpst (xtop u \<pi>)), last (xtop u \<pi>))"
+      using tne by (simp add: xrun_xstat xpst_def)
+    show ?thesis using True Some
+      by (simp add: composite_line_def xcomp_def ru la xany_mem3m xstat_status[OF so ne])
+  qed
+next
+  case False
+  show ?thesis unfolding composite_line_def if_not_P[OF False] ..
+qed
+
+lemma xcomp_trace: "is_trace \<pi> \<Longrightarrow> composite_line n t \<pi> = xcomp n t \<pi>"
+  by (simp add: composite_line_xcomp is_trace_def xordered_sorted)
 
 
 section \<open>Export\<close>
