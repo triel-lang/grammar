@@ -2981,20 +2981,20 @@ section \<open>Code equations for long traces in time order\<close>
 
 text \<open>The two code equations of the section before leave places where the code of the
   exported evaluator reads the entries of a trace by their index, from the head of the list.
-  Every evaluation, or every prohibition, runs through four of them: the test of the order of
+  Every evaluation runs through the first two of them and every prohibition through the other two: the test of the order of
   the times (\<open>time_order\<close>), the test of the types of the data (\<open>ill_typed\<close>), the decisions of
   the monitor (\<open>monitor_decisions\<close>) and the verdict and the report of a prohibition
   (\<open>pr_verdict\<close> and \<open>pr_report\<close> in \<open>term_line\<close>). And the column of a sum, a total or a count
   (\<open>dcol\<close>) carries every contributing entry up to the current one and sums or counts again,
   at every entry, those of them that lie in the window. This section proves five more code
-  equations, each equal to the definition for every argument, and the code of the exported
-  evaluator is theirs: \<open>time_order_xtorder\<close>, \<open>ill_typed_xtyped\<close>, \<open>monitor_decisions_xmon\<close>,
+  equations, each equal to the definition for every argument, and the exported code of these
+  functions is that of the equations: \<open>time_order_xtorder\<close>, \<open>ill_typed_xtyped\<close>, \<open>monitor_decisions_xmon\<close>,
   \<open>term_line_xbreach\<close> and \<open>xrows_xcol\<close>. In the export the first four take the place of the
   definitions of \<open>time_order\<close>, \<open>ill_typed\<close> and \<open>term_line\<close> (\<open>TRIEL_Exec\<close>) and of
   \<open>monitor_decisions\<close> (\<open>TRIEL_Breach\<close>); with \<open>term_line_xbreach\<close> the exported code no longer
   holds \<open>pr_verdict\<close> with its code equation \<open>pr_verdict_code\<close>, \<open>pr_report\<close>, \<open>pr_pen_state\<close> and
-  \<open>first_forbidden\<close>. Of the equations of the section before, \<open>xrows_xcol\<close> takes the place of
-  the definition of \<open>xrows\<close>: a column is that of \<open>xcol\<close>, which for a sum, a total and a count
+  \<open>first_forbidden\<close>. No equation of the section before is replaced; \<open>xrows_xcol\<close> takes the place
+  of the definition of \<open>xrows\<close>, which had none: a column is that of \<open>xcol\<close>, which for a sum, a total and a count
   on a trace in time order does not run the equations of \<open>dcol\<close> with \<open>xpush\<close> and \<open>xsum\<close>; these
   stay in the export for the traces that are not in time order. \<open>btrace_xscan\<close> and
   \<open>run_xe_xtrace\<close> stay the equations of \<open>btrace\<close> and of \<open>run_xe\<close>, and the obligations, the
