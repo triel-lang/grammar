@@ -51,7 +51,7 @@ The workflow also runs every scenario of `examples/core/scenarios/` with `python
 
 ```bash
 pip install lark==1.3.1 pytest==9.2.0
-python3 parser/triel_parser.py --check-ambiguity examples/*.triel examples/eudi/*.triel examples/semantics/*.triel examples/core/*.triel
+python3 parser/triel_parser.py --check-ambiguity examples/*.triel examples/eudi/*.triel examples/semantics/*.triel examples/core/*.triel examples/core/derived/*.triel
 python3 parser/test_ambiguity.py
 python3 parser/test_documents.py
 python3 tools/check_hidden_characters.py

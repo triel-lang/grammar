@@ -176,7 +176,8 @@ tests() {
 # one derivation, and the ambiguity regression tests pass.
 parse_examples() {
   python3 parser/triel_parser.py --check-ambiguity \
-    examples/*.triel examples/eudi/*.triel examples/semantics/*.triel examples/core/*.triel
+    examples/*.triel examples/eudi/*.triel examples/semantics/*.triel examples/core/*.triel \
+    examples/core/derived/*.triel
 }
 
 ambiguity_tests() {

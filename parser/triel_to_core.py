@@ -1288,7 +1288,7 @@ class Translation:
         ev, k = self.derived_event(parts[0]), self.duration(parts[1])
         if "RESET" in tokens(e):
             r = self.derived_event(parts[2])
-            if ev is not None and r is not None and r == ev:
+            if ev is not None and r is not None and event_key(r) == event_key(ev):
                 r = self.reject("reset equal to the event")
             return None if ev is None or k is None or r is None else ["since", y, ev, r, k]
         return None if ev is None or k is None else [kw.lower(), y, ev, k]
@@ -1384,6 +1384,19 @@ class Translation:
 RULES.update({"derived_block": "core", "derived_decl": "core", "derived_expr": "core",
               "derived_event": "core", "derived_window": "core"})
 # The type of a derived name, by the keyword of its kind (CORE.md 12.3, decision 8).
+def event_key(e):
+    """An event as the evaluator matches it (evaluator/Main.hs, act and value): an
+    action without arguments is the action with none, and an Integer or Decimal
+    argument is its rational value, so pay, pay(), and pay(1), pay(1.0), pay(1.00)
+    are the same event."""
+    if e[0] != "act":
+        return tuple(e)
+    a = e[2] if isinstance(e[2], list) else ["action", e[2]]
+    args = tuple(("num", Fraction(x[1], 10 ** (x[2] if x[0] == "dec" else 0)))
+                 if x[0] in ("int", "dec") else tuple(x) for x in a[2:])
+    return ("act", e[1], a[1], args)
+
+
 DERIVED_TYPES = {"SUM": ["prim", "decimal"], "TOTAL": ["prim", "decimal"], "COUNT": ["prim", "int"],
                  "RECENT": ["prim", "bool"], "RUNNING": ["prim", "bool"], "OVER": ["prim", "bool"],
                  "PAST": ["prim", "bool"]}

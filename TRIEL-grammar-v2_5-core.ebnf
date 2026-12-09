@@ -1,6 +1,8 @@
 (* =========================================================================
    TRIEL v2.5 EBNF Grammar — Normative Specification (PUBLIC / OPEN-SOURCE)
    Core Language Edition
+   On the main branch this file also holds section 5a of version 2.6, in
+   development, which is not part of version 2.5.1.
    Author: Dmitri Chistyakov
    © 2026 Dmitri Chistyakov.
    License: see LICENSE.md

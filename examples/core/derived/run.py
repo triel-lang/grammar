@@ -19,8 +19,10 @@ DERIVED, and NAME.scn, its scenario with the trace of NAME.in. Such a case passe
 if parser/triel_eval.py NAME.scn prints a SPEC line and then exactly the lines of
 NAME.expected, apart from METADATA lines and the INVARIANT line of an invariant
 that NAME.expected does not name (the placeholder that the grammar requires), and
-if the list (derived ...) and the trace of parser/triel_eval.py NAME.scn --input
-are those of NAME.in, token by token (no list is the empty list). NAME_last is
+if the list (derived ...), the terms and the trace of parser/triel_eval.py
+NAME.scn --input are those of NAME.in, token by token (no list is the empty
+list). The factors are not compared: an input may declare the derived name as a
+hidden factor, or no factor, where the specification declares a placeholder. NAME_last is
 checked with parser/triel.py check SPEC NAME.scn --last. A specification of
 REJECTED (below) must be rejected by the translator with that reason.
 
@@ -161,6 +163,8 @@ def run_spec(evaluator, name):
         return "the list (derived ...) is not that of %s.in" % name
     if part(inp, "trace") != part(src, "trace"):
         return "the trace is not that of %s.in" % name
+    if part(inp, "terms") != part(src, "terms"):
+        return "the terms are not those of %s.in" % name
     return None
 
 

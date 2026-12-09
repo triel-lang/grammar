@@ -1398,6 +1398,13 @@ ZKF = DF + ", z : ZK<Integer> PROVES(self >= 0) METADATA"
     ("d := COUNT ON a pay PER 1 HOUR OFFSET 60 MINUTES", DF, ["calendar offset not below the period"]),
     ("d := RUNNING ON a pay WITHIN 1 DAY RESET ON a pay", DF, ["reset equal to the event"]),
     ("d := RUNNING ON ARRIVAL alarm WITHIN 1 DAY RESET ON ARRIVAL alarm", DF, ["reset equal to the event"]),
+    # the same event in another spelling: the evaluator matches pay as pay() and a number by its value
+    ("d := RUNNING ON a pay WITHIN 1 DAY RESET ON a pay()", DF, ["reset equal to the event"]),
+    ("d := RUNNING ON a pay(1.0) WITHIN 1 DAY RESET ON a pay(1.00)", DF, ["reset equal to the event"]),
+    ("d := RUNNING ON a pay(1) WITHIN 1 DAY RESET ON a pay(1.0)", DF, ["reset equal to the event"]),
+    # a derived name as an action argument, in an event of the block
+    ("d := COUNT ON a pay WITHIN 1 DAY, e := COUNT ON a pay(d) WITHIN 1 DAY", DF,
+     ["action argument (undeclared name)"]),
 ])
 def test_derived_declaration_rejections(derived, factors, why):
     decl = 'PROOF_SYSTEM: GROTH16 CURVE: "BN254"' if "ZK" in factors else ""
@@ -1409,9 +1416,23 @@ def test_derived_declaration_rejections(derived, factors, why):
     ("d := COUNT ON a pay PER 1 HOUR OFFSET 59 MINUTES", '(cnt (path "d") (calendar 3600 3540) (act "a" "pay"))'),
     ("d := RUNNING ON a pay(1) WITHIN 1 DAY RESET ON a pay(2)",
      '(since (path "d") (act "a" (action "pay" (int 1))) (act "a" (action "pay" (int 2))) 86400)'),
+    ("d := RUNNING ON a pay(1) WITHIN 1 DAY RESET ON a pay(\"1\")",
+     '(since (path "d") (act "a" (action "pay" (int 1))) (act "a" (action "pay" (str "1"))) 86400)'),
+    ("d := RUNNING ON a pay WITHIN 1 DAY RESET ON b2 pay",
+     '(since (path "d") (act "a" "pay") (act "b2" "pay") 86400)'),
 ])
 def test_derived_offset_and_reset_accepted(derived, element):
     assert element in core(dspec(derived, terms="a MUST b", factors=DF))
+
+
+def test_a_derived_name_as_an_action_argument_of_a_norm_is_rejected():
+    assert rejected(dspec("d := COUNT ON a pay WITHIN 1 DAY", terms="a MUST_NOT pay(d)")) == \
+        ["action argument (undeclared name)"]
+
+
+def test_a_derived_name_as_the_fallback_of_default_is_read():
+    out = core(dspec("d := COUNT ON a pay WITHIN 1 DAY", terms="a MUST_NOT pay WHEN DEFAULT(n, d) > 1"))
+    assert '(default (path "n") (name (path "d")))' in out
 
 
 @pytest.mark.parametrize("terms, invariants, why", [
@@ -1420,7 +1441,7 @@ def test_derived_offset_and_reset_accepted(derived, element):
     ("a MUST b", "i : ALWAYS(NOT PRESENT(d))", ["PRESENT of a derived name"]),
     ("a MUST b", "i : ALWAYS(DEFAULT(d, 0) == n)", ["DEFAULT of a derived name"]),
     ("a MUST b; a ON_BREACH PENALTY DEFAULT(d, 0)", "i : ALWAYS(alarm)", ["DEFAULT of a derived name"]),
-    # a derived name is a number or a truth value, never a time: the rules of today reject it
+    # a derived name is a number or a truth value, never a time: the rules of a deadline and of FROM reject it
     # as a deadline, as FROM and as the deadline of EVENTUALLY
     ("a MUST b BY d", "i : ALWAYS(alarm)", ["deadline of a non-DateTime factor"]),
     ("a MUST b BY d + 1 DAY", "i : ALWAYS(alarm)", ["deadline of a non-DateTime factor"]),

@@ -127,7 +127,7 @@ The `LAST` line is printed only when the evaluator is run with `--last` (`triel 
 
 ## Derived factors
 
-[`derived/`](derived/README.md) holds cases of the evaluator with derived factors, planned for version 2.6 (`formal/core/CORE.md`, section 12): no specification can declare one yet, so each case is an input of the evaluator, written in its format with a list `(derived …)` (`evaluator/Main.hs`), and the report it must print.
+[`derived/`](derived/README.md) holds cases of the evaluator with derived factors, version 2.6, in development (`formal/core/CORE.md`, section 12): each case is an input of the evaluator, written in its format with a list `(derived …)` (`evaluator/Main.hs`), with the report it must print, and, where the block `DERIVED` can write it, the same case as a specification and a scenario.
 
 ## Conformance suite
 

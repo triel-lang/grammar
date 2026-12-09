@@ -20,7 +20,8 @@ behind the paper. It contains:
   `parser/triel_to_core.py` from TRIEL specifications to terms of the core, and
   the command `parser/triel.py` (`triel check`), which runs the translator and
   the evaluator on a trace and prints the report as text or JSON.
-- `examples/`: 58 TRIEL specifications and 138 scenarios (implementation traces
+- `examples/`: 58 TRIEL specifications, 138 scenarios in `examples/core/scenarios`
+  (implementation traces
   with expected reports written by hand, except four that are the evaluator's
   output, checked against a derivation by hand), and 30 cases of the evaluator
   with derived factors, written in its input format and, 23 of them, also as
@@ -218,8 +219,8 @@ not in the table. Since then the translator rejects a specification with a
 hidden character (642 tests of `parser/test_triel_to_core.py` and 688 of
 `parser/test_triel_check.py`, 1330 translator and driver tests); its runs are
 not in the table. Since then a specification can declare derived factors in a
-block `DERIVED` (58 examples, 748 tests of `parser/test_triel_to_core.py` and
-688 of `parser/test_triel_check.py`, 1436 translator and driver tests); its runs
+block `DERIVED` (58 examples, 756 tests of `parser/test_triel_to_core.py` and
+688 of `parser/test_triel_check.py`, 1444 translator and driver tests); its runs
 are not in the table. The time on a shared runner varies from run to run, and so
 does its CPU.
 
@@ -255,8 +256,8 @@ paper theorems found, without oracles        107 of 107
 named facts of TRIEL_Core without oracles    4594 (excluded: 60 Quickcheck generator facts with Pure.skip_proof)
 scenarios matching .expected                 138 of 138
 examples accepted by the core                53 of 58
-translator and driver tests (pytest)         1436 passed in ...
-examples parsed with one derivation          35 of 35
+translator and driver tests (pytest)         1444 passed in ...
+examples parsed with one derivation          58 of 58
 ambiguity regression checks passed           295
 document excerpts conforming to the grammar  16
 wall-clock time                              ...
@@ -452,8 +453,8 @@ The results rest on the following, which are not proved here:
   specifications to terms of the core, written in Python. Nothing proves that it
   translates a specification into the core term with the intended meaning, or
   that it rejects exactly the constructs outside the core. It is checked only
-  by tests: the 748 tests of `parser/test_triel_to_core.py`, the classification
-  of the 58 examples, and the 138 scenarios. The same holds for
+  by tests: the 756 tests of `parser/test_triel_to_core.py`, the classification
+  of the 58 examples, and the 138 scenarios of `examples/core/scenarios`. The same holds for
   `parser/triel_eval.py`, which converts a scenario into the input of the
   evaluator, for `parser/triel.py`, which reads a trace as a scenario or in
   JSON and converts the report to JSON, checked by the 688 tests of

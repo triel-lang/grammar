@@ -1,6 +1,7 @@
 // ============================================================================
 // TRIEL v2.5 — Lark grammar, the reference parser for
-// TRIEL-grammar-v2_5-core.ebnf (github.com/triel-lang/grammar).
+// TRIEL-grammar-v2_5-core.ebnf (github.com/triel-lang/grammar). On the main
+// branch it also holds section 5a of version 2.6, in development.
 //
 // This file and the normative EBNF are maintained as a pair. Any divergence
 // between them is a defect in this file, not a local variation: the EBNF is

@@ -29,7 +29,7 @@ jobs:
         run: |
           python3 parser/triel_parser.py --check-ambiguity \
             examples/*.triel examples/eudi/*.triel examples/semantics/*.triel \
-            examples/core/*.triel
+            examples/core/*.triel examples/core/derived/*.triel
 
       # The examples corpus cannot detect ambiguity: every example is
       # unambiguous, so --check-ambiguity above, which fails on an
