@@ -1,0 +1,268 @@
+name: Cases of derived factors proved in Isabelle
+
+# The workflow runs when a push changes the core, the cases proved in Isabelle, the derived
+# examples they are written from, their generator or this file: on main, so that the heap of
+# the core is cached for every branch, and on the branches stage* and check*. A branch that
+# changes none of these paths does not run it.
+on:
+  push:
+    branches: [main, 'stage*', 'check*']
+    paths: ['formal/core/**', 'formal/derived_cases/**', 'examples/core/derived/**',
+            'tools/derived_cases_to_isabelle.py', '.github/workflows/derived_cases.yml']
+
+# The result of every run is posted as a comment on the commit: the logs of this
+# workflow cannot be read from a cloud session.
+permissions:
+  contents: write
+
+env:
+  ISABELLE_VERSION: Isabelle2025-2
+  # The sha256 of the archive, from the page of the archives of the release
+  # (https://isabelle.in.tum.de/website-Isabelle2025-2/dist/); it is also part
+  # of the key of the cache, so that only a checked archive is cached.
+  ISABELLE_SHA256: a20a507bc7c1270d8be96a9f3fbec06345387789d2dc2c4d3df6260d47bfb33c
+
+# Every check runs even when an earlier one fails, so that a run shows which of
+# them fail; the job fails if any does.
+jobs:
+  derived-cases:
+    runs-on: ubuntu-24.04
+    steps:
+      # The token of the job goes to actions/checkout, which does not keep it
+      # (persist-credentials: false), and to the step that posts the comment; the steps that
+      # run the generator and build the theories of the branch do not get it.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # (1) The committed theories are what the generator writes from examples/core/derived:
+      # it writes TRIEL_Derived_Cases.thy and No_Oracles_Cases.thy into formal/derived_cases,
+      # and neither a changed file nor a new one may be left there.
+      - name: The generator writes the committed theories
+        id: generator
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/generator.txt"
+          python3 tools/derived_cases_to_isabelle.py 2>&1 | tee "$out"
+          git diff --exit-code -- formal/derived_cases | tee -a "$out"
+          new=$(git status --porcelain --untracked-files=all -- formal/derived_cases)
+          test -z "$new" || { printf '%s\n' "$new" | tee -a "$out"; echo "::error::the generator leaves files in formal/derived_cases that are not committed"; exit 1; }
+
+      - name: Cache the Isabelle distribution
+        id: cache-isabelle
+        if: ${{ !cancelled() }}
+        uses: actions/cache@v6
+        with:
+          path: ~/isabelle/${{ env.ISABELLE_VERSION }}
+          key: ${{ env.ISABELLE_VERSION }}-linux-x86_64-${{ env.ISABELLE_SHA256 }}
+
+      - name: Download Isabelle
+        if: ${{ !cancelled() && steps.cache-isabelle.outputs.cache-hit != 'true' }}
+        run: |
+          archive="${ISABELLE_VERSION}_linux.tar.gz"
+          for base in "https://isabelle.in.tum.de/website-${ISABELLE_VERSION}/dist" https://isabelle.in.tum.de/dist https://www.cl.cam.ac.uk/research/hvg/Isabelle/dist; do
+            rm -f "/tmp/$archive"
+            if curl -fL --connect-timeout 30 --retry 5 --retry-all-errors --retry-delay 10 -o "/tmp/$archive" "$base/$archive" \
+                && echo "$ISABELLE_SHA256  /tmp/$archive" | sha256sum -c -; then
+              break
+            fi
+          done
+          echo "$ISABELLE_SHA256  /tmp/$archive" | sha256sum -c -
+          mkdir -p ~/isabelle
+          tar -xzf "/tmp/$archive" -C ~/isabelle
+          rm "/tmp/$archive"
+
+      # The PDF document of the core needs LaTeX, which is not installed here; it is
+      # switched off in the runner's copy of formal/core/ROOT only.
+      - name: Switch off the PDF document of TRIEL_Core for this build
+        if: ${{ !cancelled() }}
+        run: |
+          sed -i -E 's/options \[document = pdf, document_output = "output"\]/options [document = false]/' formal/core/ROOT
+          grep -q 'options \[document = false\]' formal/core/ROOT
+
+      # The heap of TRIEL_Core, under a key of its own (not one of the heaps of the AFP of
+      # mfotl.yml), restored only for the same sources of the core: a heap built from other
+      # sources would be built again anyway, since Isabelle builds a session again when the
+      # digests of its sources differ. The key is computed after the switch above, as in every
+      # run. The heap is saved right after it is built, before the cases.
+      - name: Restore the heap of TRIEL_Core
+        id: heaps
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.isabelle/${{ env.ISABELLE_VERSION }}/heaps
+          key: heaps-${{ env.ISABELLE_VERSION }}-core-${{ hashFiles('formal/core/*.thy', 'formal/core/ROOT') }}
+
+      - name: Build TRIEL_Core
+        id: core
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Below the limit of a job (6 h), so that a run that does not finish still posts its comment.
+          timeout 120m ~/isabelle/${ISABELLE_VERSION}/bin/isabelle build -b -v -d formal/core \
+            -o document=false -o timeout_scale=3 TRIEL_Core 2>&1 | tee "$RUNNER_TEMP/core-build.log"
+
+      # Only on main: a cache of main is seen by every branch, and it is built from the sources
+      # of main by this workflow as it is on main.
+      - name: Save the heap of TRIEL_Core
+        if: ${{ !cancelled() && steps.core.outcome == 'success' && steps.heaps.outputs.cache-hit != 'true' && github.ref_name == 'main' }}
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.isabelle/${{ env.ISABELLE_VERSION }}/heaps
+          key: ${{ steps.heaps.outputs.cache-primary-key }}
+
+      # (2) The session TRIEL_Derived_Cases: Literal_Equal, the 20 lemmas, each by code_simp,
+      # and No_Oracles_Cases, which fails the build if a lemma depends on an oracle and exports
+      # output/no_oracles_cases.txt (-e).
+      - name: Build TRIEL_Derived_Cases
+        id: cases
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 120m ~/isabelle/${ISABELLE_VERSION}/bin/isabelle build -e -v -d formal/core -D formal/derived_cases \
+            -o document=false -o timeout_scale=3 2>&1 | tee "$RUNNER_TEMP/cases-build.log"
+          grep -q '^Finished TRIEL_Derived_Cases ' "$RUNNER_TEMP/cases-build.log"
+
+      # (3) The list that the check of oracles exported is the committed one: the 20 lemmas,
+      # one line each, and their number.
+      - name: The list of the check of oracles is the expected one
+        id: list
+        if: ${{ !cancelled() }}
+        run: |
+          diff -u formal/derived_cases/no_oracles_cases.expected formal/derived_cases/output/no_oracles_cases.txt
+
+      # (4) The probe: the check of oracles still fails a build. In a scratch copy of
+      # formal/derived_cases under $RUNNER_TEMP, the line "by code_simp" that ends the lemma
+      # case_empty_table, and no other line, becomes "by eval", which proves the lemma by the
+      # code generator, an oracle. The build of the copy must fail, and its log must have a
+      # line with "depends on an oracle". The copy holds the session TRIEL_Derived_Cases too,
+      # so it is built with -D of the copy and without -d formal/derived_cases; the heap of
+      # TRIEL_Core is the one of the steps above, and no cache is saved after this step.
+      - name: The probe, a lemma by eval, fails the check of oracles
+        id: probe
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          # The shell of the runner has -e; this step checks the exit code of each command
+          # itself, since diff and the build of the copy are expected to fail.
+          set +e
+          set -uo pipefail
+          report="$RUNNER_TEMP/probe.txt"
+          log="$RUNNER_TEMP/probe-build.log"
+          : > "$report"
+          copy="$RUNNER_TEMP/probe/derived_cases"
+          rm -rf "$RUNNER_TEMP/probe" && mkdir -p "$RUNNER_TEMP/probe" && cp -R formal/derived_cases "$copy" \
+            && rm -rf "$copy/output" || { echo "::error::the probe cannot make its copy"; exit 1; }
+          thy="$copy/TRIEL_Derived_Cases.thy"
+          # The first line "by code_simp" after the line "lemma case_empty_table", before the
+          # next lemma: the statement of the lemma may span several lines.
+          n=$(awk '/^lemma case_empty_table[: ]/ { inside = 1; next }
+                   inside && /^lemma / { exit }
+                   inside && /^[[:space:]]*by code_simp[[:space:]]*$/ { print NR; exit }' "$thy")
+          if [ -z "$n" ]; then
+            echo "no line by code_simp ends the lemma case_empty_table" | tee -a "$report"
+            echo "::error::the probe finds no line by code_simp of the lemma case_empty_table"; exit 1
+          fi
+          old=$(sed -n "${n}p" "$thy")
+          sed -i "${n}s/by code_simp/by eval/" "$thy" || { echo "::error::sed failed"; exit 1; }
+          new=$(sed -n "${n}p" "$thy")
+          echo "line $n of TRIEL_Derived_Cases.thy, replaced: $old" >> "$report"
+          echo "line $n of TRIEL_Derived_Cases.thy, by: $new" >> "$report"
+          # The copy differs from formal/derived_cases in that one line and nowhere else: diff
+          # exits with 1 on the theory, and with 0 on the rest of the folder.
+          d=$(diff formal/derived_cases/TRIEL_Derived_Cases.thy "$thy"); drc=$?
+          want=$(printf '%sc%s\n< %s\n---\n> %s' "$n" "$n" "$old" "$new")
+          others=$(diff -rq -x output -x TRIEL_Derived_Cases.thy formal/derived_cases "$copy" 2>&1); orc=$?
+          if [ "$drc" -ne 1 ] || [ "$d" != "$want" ] || [ "$orc" -ne 0 ]; then
+            printf '%s\n%s\n' "$d" "$others" | tee -a "$report"
+            echo "::error::the copy of the probe differs in more than the one line"; exit 1
+          fi
+          rc=0
+          timeout 60m ~/isabelle/${ISABELLE_VERSION}/bin/isabelle build -v -d formal/core -D "$copy" \
+            -o document=false -o timeout_scale=3 > "$log" 2>&1 || rc=$?
+          echo "exit code of the build of the copy: $rc" >> "$report"
+          oracle=$(grep -m 1 'depends on an oracle' "$log" | sed "s|$RUNNER_TEMP/||g") || true
+          echo "line of its log: ${oracle:-none with depends on an oracle}" >> "$report"
+          cat "$report"
+          bad=0
+          if [ "$rc" -eq 0 ]; then
+            echo "::error::the copy with by eval builds: the check of oracles did not fail"; bad=1
+          fi
+          if [ -z "$oracle" ]; then
+            echo "::error::the log of the copy has no line with depends on an oracle"; bad=1
+          fi
+          exit $bad
+
+      - name: Post the result of the run as a commit comment
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          comment="$RUNNER_TEMP/comment.md"
+          # Text of the logs goes into the comment as data: a run of three backquotes would end
+          # the code block and an @ would mention a user, so both are broken up.
+          quote() { sed -e 's/```/`` `/g' -e 's/@/@ /g'; }
+          {
+            echo "Cases of derived factors proved in Isabelle (run ${{ github.run_id }}):"
+            echo
+            echo "- (1) the generator writes the committed theories: ${{ steps.generator.outcome }}"
+            echo "- build of TRIEL_Core: ${{ steps.core.outcome }} (heap restored: ${{ steps.heaps.outputs.cache-matched-key || 'none' }})"
+            echo "- (2) build of TRIEL_Derived_Cases: ${{ steps.cases.outcome }}"
+            echo "- (3) no_oracles_cases.txt is no_oracles_cases.expected: ${{ steps.list.outcome }}"
+            echo "- (4) the probe, case_empty_table by eval, fails the check of oracles: ${{ steps.probe.outcome }}"
+            echo
+            echo '```'
+            { grep -hE '^(Finished|Building|Running) TRIEL_|^TRIEL_[A-Za-z_]* (FAILED|CANCELLED)|^Unfinished session' \
+                "$RUNNER_TEMP/core-build.log" "$RUNNER_TEMP/cases-build.log" 2>/dev/null || true; } | quote
+            echo '```'
+            echo
+            echo "formal/derived_cases/output/no_oracles_cases.txt:"
+            echo
+            echo '```'
+            { head -c 4000 formal/derived_cases/output/no_oracles_cases.txt 2>/dev/null || echo "(not written)"; } | quote
+            echo '```'
+            echo
+            echo "The probe:"
+            echo
+            echo '```'
+            { head -c 4000 "$RUNNER_TEMP/probe.txt" 2>/dev/null || echo "(not run)"; } | quote
+            echo '```'
+            if test -s "$RUNNER_TEMP/generator.txt"; then
+              echo
+              echo "Output of the generator, its diff and the files it leaves:"
+              echo
+              echo '```'
+              { head -c 8000 "$RUNNER_TEMP/generator.txt" || true; } | quote
+              echo '```'
+            fi
+            for log in core-build.log cases-build.log; do
+              test -s "$RUNNER_TEMP/$log" || continue
+              grep -q '^\*\*\*' "$RUNNER_TEMP/$log" || continue
+              echo
+              echo "Error lines of $log:"
+              echo
+              echo '```'
+              { grep -n -A12 '^\*\*\*' "$RUNNER_TEMP/$log" | head -c 25000 || true; } | quote
+              echo '```'
+            done
+          } > "$comment"
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
+            -F body=@"$comment" > /dev/null
+
+      - name: Keep the build logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: derived-cases-build-logs
+          path: |
+            ${{ runner.temp }}/generator.txt
+            ${{ runner.temp }}/core-build.log
+            ${{ runner.temp }}/cases-build.log
+            ${{ runner.temp }}/probe.txt
+            ${{ runner.temp }}/probe-build.log
+          if-no-files-found: ignore
