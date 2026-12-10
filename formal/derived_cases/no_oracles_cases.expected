@@ -1,0 +1,21 @@
+case_count_one_trade: without oracles
+case_decided_before_window: without oracles
+case_empty_table: without oracles
+case_executed_after_window_inside: without oracles
+case_executed_after_window_outside: without oracles
+case_grace_after_end: without oracles
+case_grace_reset: without oracles
+case_invariants_calendar: without oracles
+case_limit_day_total: without oracles
+case_limit_midnight_calendar: without oracles
+case_limit_midnight_sliding: without oracles
+case_limit_sent_total: without oracles
+case_limit_stale_amount: without oracles
+case_limit_unknown_amount: without oracles
+case_overlap_60s: without oracles
+case_phases: without oracles
+case_sent_undeclared: without oracles
+case_sequential_60s: without oracles
+case_sum_window: without oracles
+case_transfers: without oracles
+Lemmas without oracles: 20
