@@ -372,6 +372,8 @@ minimum and maximum of all 50 runs, and the peak memory:
 | core_sequence | 10^4 | evaluate | timeout (120 s) in all ten | | |
 | core_sequence | 10^5, 10^6 | both | skipped | | |
 
+These measurements were taken before the code equations of stages 2.6c, 2.6f and 2.6j; the times of the current evaluator on traces of up to 128,000 entries are in `formal/core/CORE.md`, section 12.4.
+
 What these measurements show, and nothing beyond them:
 
 - **On these traces, the time of the evaluator grows faster than linearly
