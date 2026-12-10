@@ -7,10 +7,11 @@ The session `TRIEL_Derived_Cases` proves, in Isabelle/HOL, the reports of 20 cas
     run_xe TABLE SPEC OBS = LINES
 
 where `run_xe` is the function of `formal/core/TRIEL_Derived_Exec.thy` that the evaluator
-runs, `TABLE`, `SPEC` and `OBS` are the terms that `evaluator/Main.hs` builds from
-`NAME.in` (the table of derived factors, the specification and the trace), and `LINES` are
-the lines of the expected report `NAME.expected`, each written as the term of type `line`
-that `Main.hs` prints as that line. Each lemma is proved `by code_simp`, and none depends
+runs, `TABLE`, `SPEC` and `OBS` are the terms that `tools/derived_cases_to_isabelle.py`
+writes from `NAME.in` (the table of derived factors, the specification and the trace), and
+`LINES` are the lines of the expected report `NAME.expected`, each written as a term of type
+`line`. The generator writes the terms that `evaluator/Main.hs` builds from `NAME.in` and
+prints as those lines; that it does so is not proved (see the last section). Each lemma is proved `by code_simp`, and none depends
 on an oracle. The session builds on `TRIEL_Core` and does not change it.
 
 ## Files
@@ -21,7 +22,7 @@ on an oracle. The session builds on `TRIEL_Core` and does not change it.
 | `No_Oracles_Cases.thy` | by `tools/derived_cases_to_isabelle.py` | the check of oracles, which exports `output/no_oracles_cases.txt` |
 | `Literal_Equal.thy` | by hand | four code equations of the equality of string literals |
 | `ROOT` | by hand | the one session `TRIEL_Derived_Cases` |
-| `no_oracles_cases.expected` | exported by the build | the list that the check of oracles writes: one line per lemma and their number |
+| `no_oracles_cases.expected` | copied from `output/` after a build | the list that the check of oracles must write: one line per lemma and their number |
 
 Do not edit the two generated theories: change the generator or the examples, and run the
 generator again. The folder `output/` is written by the build and is not committed.
@@ -64,11 +65,13 @@ evaluator is exported. They differ in what the result rests on.
   Isabelle.
 - `by code_simp` rewrites the statement with the code equations, which are theorems, by
   the simplifier of Isabelle, inside the logic: every step is an inference of the kernel,
-  and the result is an ordinary theorem without an oracle. It trusts the kernel only. It is
-  slower than `eval` (the times are below).
+  and the result is an ordinary theorem without an oracle. It trusts the kernel of
+  Isabelle, with the axioms and definitions of HOL and of `TRIEL_Core` that every theorem
+  of the core rests on.
 
 A lemma proved `by eval` would state the same, but rest on more than the kernel of
-Isabelle; the check of oracles fails the build if one is (see the probe below).
+Isabelle; the check of oracles fails the build if one of the 20 lemmas is proved so (see
+the probe below).
 
 ## Literal_Equal.thy
 
@@ -77,13 +80,14 @@ The code equations of `String.literal` are on its constructors: the empty litera
 (`HOL/String.thy`) gives a code equation of `HOL.equal` on literals only for two non-empty
 literals (`String.equal_literal`). The code generator does not need more: in the target
 languages, the equality of literals is the language's own, and normalization by evaluation
-has the equation `x = x <-> True`. `code_simp` rewrites with the code equations alone, so
+rewrites `x = x` to `True`. `code_simp` rewrites with the code equations alone, so
 it reduces `STR ''ab'' = STR ''ab''` only to `STR '''' = STR ''''`, and
 `STR ''a'' = STR ''ab''` only to `STR '''' = STR ''b''`. Inside a condition the comparison
 of two equal names, or of a name with a longer one that begins with it, is never decided,
 and the evaluator compares names from its first step (the check of the types looks each
-declared name up in the data of the first entry). Without `Literal_Equal.thy`, `code_simp` stops on `empty_table` and on `phases`
-with a goal that holds `STR '''' = STR ''''`.
+declared name up in the data of the first entry). In check 2.6i, on the core of stage 2.6c, `code_simp`
+stopped without `Literal_Equal.thy` on `empty_table` and on `phases`, with a goal that
+contains `STR '''' = STR ''''`.
 
 `Literal_Equal.thy` adds the four code equations of `HOL.equal` on literals, one for each
 pair of constructors:
@@ -93,8 +97,9 @@ pair of constructors:
     HOL.equal (STR '''') (String.Literal b0 ... b6 s) <-> False
     HOL.equal (String.Literal b0 ... b6 s) (STR '''') <-> False
 
-Each is a lemma proved in the theory (`by (simp add: equal_eq)`) and declared `[code]`, so
-it changes no value. Code equations declared in a theory replace those that it inherits for
+Each is a lemma proved in the theory from the definition of the equality
+(`by (simp add: equal_eq)`) and declared `[code]`: the equality means what it meant, and
+the declaration only lets the code equations use them. Code equations declared in a theory replace those that it inherits for
 the same constant, so the first, `String.equal_literal` of `HOL/String.thy`, is stated
 again and the four are in force together. The theory is not part of `TRIEL_Core`: the
 export of the evaluator does not see it, and `evaluator/generated/TRIEL.hs` does not change.
@@ -145,7 +150,8 @@ and the result of the probe are posted as a comment on the commit.
 
 ## Times
 
-Each lemma timed alone (check 2.6i: a session of its own on top of `TRIEL_Core` with one
+Each lemma timed alone in check 2.6i, on the core of stage 2.6c, and not measured again in
+stage 2.6i (check 2.6i: a session of its own on top of `TRIEL_Core` with one
 thread, holding `Literal_Equal.thy` and the one lemma; the time is that of the line
 `Finished` of its build, the start of the session included), on a machine with 4 cores:
 

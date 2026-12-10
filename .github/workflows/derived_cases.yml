@@ -46,9 +46,13 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/generator.txt"
           python3 tools/derived_cases_to_isabelle.py 2>&1 | tee "$out"
-          git diff --exit-code -- formal/derived_cases | tee -a "$out"
+          rc=0
+          git diff --exit-code -- formal/derived_cases | tee -a "$out" || rc=1
           new=$(git status --porcelain --untracked-files=all -- formal/derived_cases)
-          test -z "$new" || { printf '%s\n' "$new" | tee -a "$out"; echo "::error::the generator leaves files in formal/derived_cases that are not committed"; exit 1; }
+          test -z "$new" || { printf '%s\n' "$new" | tee -a "$out"; echo "::error::the generator leaves files in formal/derived_cases that are not committed"; rc=1; }
+          # the later steps build the committed theories, not what the generator wrote
+          git checkout -- formal/derived_cases && git clean -fdq -- formal/derived_cases
+          exit $rc
 
       - name: Cache the Isabelle distribution
         id: cache-isabelle
@@ -123,6 +127,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          test -z "$(git ls-files formal/derived_cases/output)" || { echo "::error::formal/derived_cases/output is committed"; exit 1; }
+          rm -rf formal/derived_cases/output
           timeout 120m ~/isabelle/${ISABELLE_VERSION}/bin/isabelle build -e -v -d formal/core -D formal/derived_cases \
             -o document=false -o timeout_scale=3 2>&1 | tee "$RUNNER_TEMP/cases-build.log"
           grep -q '^Finished TRIEL_Derived_Cases ' "$RUNNER_TEMP/cases-build.log"
@@ -185,7 +191,7 @@ jobs:
           timeout 60m ~/isabelle/${ISABELLE_VERSION}/bin/isabelle build -v -d formal/core -D "$copy" \
             -o document=false -o timeout_scale=3 > "$log" 2>&1 || rc=$?
           echo "exit code of the build of the copy: $rc" >> "$report"
-          oracle=$(grep -m 1 'depends on an oracle' "$log" | sed "s|$RUNNER_TEMP/||g") || true
+          oracle=$(grep -m 1 'Lemma case_empty_table depends on an oracle: Code_Generator.holds_by_evaluation' "$log" | sed "s|$RUNNER_TEMP/||g") || true
           echo "line of its log: ${oracle:-none with depends on an oracle}" >> "$report"
           cat "$report"
           bad=0

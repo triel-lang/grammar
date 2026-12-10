@@ -5,8 +5,8 @@
    No_Oracles_Cases.thy, written by the generator too, the check that fails if a lemma
    depends on an oracle and exports output/no_oracles_cases.txt. The check is a theory of
    this session, not a session of its own on top of it: Isabelle2025-2 refuses two sessions
-   in one directory ("Duplicate use of directory"), and this folder holds the four files
-   only (research/check26i/REPORT.md, "Readings and choices").
+   in one directory ("Duplicate use of directory"), so this folder holds no other session
+   (formal/derived_cases/README.md).
 
    The timeout is the larger of 7200 s and twice the sum of the times of the 20 cases, each
    timed alone with one thread (209 s on a machine with 4 cores), divided by the number of
