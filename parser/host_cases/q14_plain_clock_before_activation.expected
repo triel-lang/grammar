@@ -1,0 +1,6 @@
+# The host clock of the decision is earlier than the activation: out of the contract of decide, for
+# every specification. Held, with a reason that names both times. (Its trace would have the
+# activation at 09:00:00 and the decision at 09:00:01, in order, and the evaluator would accept it.)
+# at the second part of stage 2.6e (the library before this part, recorded after the case was written
+# and first run): ALLOW / MONITOR 1 : ENTRY 2 ALLOW / LAST ENTRY 2 : MONITOR 1 ALLOW.
+the host clock 2026-12-01T09:00:00.3Z is earlier than the activation, 2026-12-01T09:00:00.7Z

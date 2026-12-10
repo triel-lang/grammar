@@ -1,0 +1,52 @@
+{
+ "comment": "Payments of 6.00 under a limit of 10.00 in 60 s, by a host that calls decide_next, admit and settle: at 09:00:10, at 09:01:10.5 (executed 09:01:10.6) and at 09:03:20.",
+ "activation": {
+  "clock": "2026-12-01T09:00:00Z",
+  "answers": {
+   "amount": null,
+   "daily_limit": "10.00"
+  }
+ },
+ "steps": [
+  {
+   "call": "decide_next",
+   "clock": "2026-12-01T09:00:10Z",
+   "answers": {
+    "amount": "6.00",
+    "daily_limit": "10.00"
+   },
+   "subject": "agent",
+   "action": "pay"
+  },
+  {
+   "call": "settle",
+   "ticket": 1,
+   "executed": "2026-12-01T09:00:10Z"
+  },
+  {
+   "call": "decide_next",
+   "clock": "2026-12-01T09:01:10.5Z",
+   "answers": {
+    "amount": "6.00",
+    "daily_limit": "10.00"
+   },
+   "subject": "agent",
+   "action": "pay"
+  },
+  {
+   "call": "settle",
+   "ticket": 2,
+   "executed": "2026-12-01T09:01:10.6Z"
+  },
+  {
+   "call": "decide_next",
+   "clock": "2026-12-01T09:03:20Z",
+   "answers": {
+    "amount": "6.00",
+    "daily_limit": "10.00"
+   },
+   "subject": "agent",
+   "action": "pay"
+  }
+ ]
+}

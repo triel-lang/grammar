@@ -1,0 +1,6 @@
+{"comment": "The host sends a value under the derived name day_total, next to the factors.",
+ "activation": {"clock": "2026-12-01T09:00:00Z",
+                "answers": {"amount": null, "daily_limit": "10.00"}},
+ "history": [],
+ "answers": {"amount": "5.00", "daily_limit": "10.00", "day_total": "5.00"},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:00:30Z"}

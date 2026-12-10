@@ -1,0 +1,31 @@
+{
+ "comment": "Two pings, executed at 10.2 and at 40.5; a payment decided at 70.5.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00Z",
+   "data": {}
+  }
+ },
+ "history": [
+  {
+   "subject": "agent",
+   "action": "ping",
+   "decided": "2026-12-01T09:00:10Z",
+   "executed": "2026-12-01T09:00:10.2Z",
+   "data": {}
+  },
+  {
+   "subject": "agent",
+   "action": "ping",
+   "decided": "2026-12-01T09:00:40Z",
+   "executed": "2026-12-01T09:00:40.5Z",
+   "data": {}
+  }
+ ],
+ "answers": {
+  "amount": "1.00"
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T09:01:10.5Z"
+}

@@ -1,0 +1,5 @@
+{"comment": "The alarm (a factor without MAX_AGE) was false at the activation; its source reported true at 09:00:25, and the host answers true at the decision at 09:00:30.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"alarm": {"bool": false}}}},
+ "history": [],
+ "answers": {"alarm": true},
+ "subject": "arm", "action": "move", "clock": "2026-12-01T09:00:30Z"}

@@ -1,0 +1,9 @@
+{"comment": "An earlier payment decided at 10.2 and executed at 14.6; a reading of rate stamped 12.3 falls between its tick and its act.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {}}},
+ "store": {"rate": {"accepted": [["2026-12-01T09:00:05Z", {"dec": "1.0"}],
+                                 ["2026-12-01T09:00:12.3Z", {"dec": "1.1"}]], "conflict": null}},
+ "history": [{"subject": "agent", "action": "pay", "decided": "2026-12-01T09:00:10.2Z",
+              "executed": "2026-12-01T09:00:14.6Z",
+              "data": {"amount": {"dec": "4.00"}, "rate": {"dec": "1.0"}}}],
+ "answers": {"amount": "5.00", "rate": {"$no_new_reading": true}},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:00:30.5Z"}

@@ -1,0 +1,27 @@
+# CALL 1, at 10: trace 0 activate; 1 tick 10; 2 act pay 10. window_total = 0 + 6.00; 10.00 < 6.00 is
+# false: ALLOW.
+# The ticket has "placed" 09:00:10, the time of its tick; settle writes it into the record (executed 10).
+# CALL 2, at 70.5: by the exact times the payment at 10 is 60.5 s old, out of the window: 6.00.
+# At T = 71 its act, at 10, is 61 s old: 6.00 too: written at 71. Trace 0; 1 tick 10; 2 act pay 10;
+# 3 tick 71; 4 act pay 71: ALLOW at 2 and at 4. "placed" is 09:01:11; executed at 70.6.
+# CALL 3, at 200: the record of CALL 2 has its tick at its "placed", 71, and its act right after it, at
+# the same time: 0; 1 tick 10; 2 act pay 10; 3 tick 71; 4 act pay 71; 5 tick 200; 6 act pay 200. At 4
+# the payment at 10 is 61 s old, as in the trace written for that decision: 6.00, ALLOW. At 6 both
+# payments are out of the window, by the exact times too: 6.00, ALLOW.
+# (With the tick of that record at its decision rounded down, 70, the payment at 10 would be 60 s old
+# there, within the window: 12.00 and a BLOCK at entry 4, whose action was allowed.)
+# at the second part of stage 2.6e (the library before this part, recorded after the case was written
+# and first run): CALL 1 and CALL 2 the same lines; CALL 3: ALLOW / MONITOR 1 : ENTRY 2 ALLOW ENTRY 4
+# BLOCK ENTRY 6 ALLOW / LAST ENTRY 6 : MONITOR 1 ALLOW (the tick of the second record at 70).
+CALL 1
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW
+LAST ENTRY 2 : MONITOR 1 ALLOW
+CALL 2
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 ALLOW
+CALL 3
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW ENTRY 6 ALLOW
+LAST ENTRY 6 : MONITOR 1 ALLOW

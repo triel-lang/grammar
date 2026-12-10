@@ -1,0 +1,23 @@
+# The readings of a (the event) and of b (the reset) have one exact time, 10.5 s after the activation:
+# their order is not known. In the order a, b the reset is the last of the two: no event after the
+# last reset, in_session = false. In the order b, a the event comes after the reset and the phase
+# runs for 60 s from 10.5: in_session = true until 70.5.
+# CALL 1, at 30: false or true by the exact times; no trace has both values. The trace has a before b
+# (the order of the names), both at 10: false. Held.
+# CALL 2, at 70.5: in the order b, a the event is 60 s before the decision, still within 60 s: true;
+# in the order a, b false. Held; the trace tried first, at T = 71, has false.
+# CALL 3, at 70.6: 60.1 s after the event, the phase is over in the order b, a too: false in every
+# order, and false in the trace at T = 71 (0 activate; 1 arrive a 10; 2 arrive b 10; 3 tick 71;
+# 4 act trade 71): written, and the monitor allows the trade.
+# at the second part of stage 2.6e (the library before this part, recorded after the case was written
+# and first run): CALL 1: ALLOW / MONITOR 1 : ENTRY 4 ALLOW / LAST ENTRY 4 : MONITOR 1 ALLOW (its exact
+# model had the arrivals in the order of the names, as its trace: one value, false); CALL 2 and CALL 3
+# then waited for the outcome of that trade.
+CALL 1
+derived factor in_session: false or true by the exact times, false in the trace: decide again later
+CALL 2
+derived factor in_session: false or true by the exact times, false in the trace: decide again later
+CALL 3
+ALLOW
+MONITOR 1 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 ALLOW

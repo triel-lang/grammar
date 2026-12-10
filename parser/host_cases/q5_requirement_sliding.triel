@@ -1,0 +1,24 @@
+-- Q5, whole seconds and a condition that blocks on a small count (README.md of this folder, "The questions").
+
+SPECIFICATION q5_requirement_sliding VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN confirms < 1;
+  agent MUST_NOT confirm WHEN false
+}
+
+FACTORS {
+  amount : Decimal METADATA
+}
+
+DERIVED {
+  confirms := COUNT ON agent confirm WITHIN 60 SECONDS
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

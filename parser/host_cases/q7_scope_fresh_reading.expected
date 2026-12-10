@@ -1,0 +1,18 @@
+# Two confirmations executed at 10.2 and 10.9 (decided at 10.1 and 10.3); an alarm stamped 65.9
+# by its source, under MAX_AGE 5 SECONDS ON_STALE BLOCK; a decision at 70.5. The monitors: 1 for
+# pay reads confirms; 3 for note reads nothing; 4 for ping reads alarm (in DEFAULT).
+# By the exact times at 70.5: confirms = 1 (10.2 is 60.3 s before, outside; 10.9 is 59.6 s before,
+# inside); the alarm is 4.6 s old, fresh. In a trace the confirms are both at 10 and the arrival of
+# alarm at 65: at T = 71, confirms = 0 (61 s) and the alarm is 6 s old, stale; at 70, confirms = 2
+# (60 s) and the alarm is 5 s old, fresh.
+# ping: no relevant derived factor; alarm is read, fresh by the exact times, and stale at T = 71:
+# that placement fails by freshness only, so the decision is not tried at h rounded down (only a
+# value moves it there) and is held by freshness.
+# at the first part of stage 2.6e (the library before the second part, recorded after the case was written and first
+# run): held: factor alarm: a fresh reading that the trace cannot express / derived factor
+# confirms: an event agent confirm is more than 60 s before the host clock and within 60 s before
+# the decision in the trace: decide again later (confirms, which monitor 4 does not read, held it
+# too)
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+factor alarm: a fresh reading that the trace cannot express

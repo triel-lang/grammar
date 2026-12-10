@@ -1,0 +1,20 @@
+{
+ "comment": "No block DERIVED. The activation at 09:00:00 has no reading of f; at the decision of a payment at 09:00:10 the source gives a reading stamped 08:59:30.",
+ "activation": {
+  "clock": "2026-12-01T09:00:00Z",
+  "answers": {
+   "f": {
+    "$no_new_reading": true
+   }
+  }
+ },
+ "answers": {
+  "f": {
+   "$reading": true,
+   "$time": "2026-12-01T08:59:30Z"
+  }
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T09:00:10Z"
+}

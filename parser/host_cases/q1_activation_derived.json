@@ -1,0 +1,6 @@
+{"comment": "The host gives a value of day_total in the answers of the activation.",
+ "activation": {"clock": "2026-12-01T09:00:00Z",
+                "answers": {"amount": null, "daily_limit": "10.00", "day_total": "0.00"}},
+ "history": [],
+ "answers": {"amount": "5.00", "daily_limit": "10.00"},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:00:30Z"}

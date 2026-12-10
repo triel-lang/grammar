@@ -1,0 +1,17 @@
+# The hold of q6_two_orders ends with no new event. With the history first: the reset follows the
+# opening: in_session = false. With the arrival first: the session runs from 10.5, 60.1 s before
+# 70.6: more than 60 s, over: in_session = false. One value, false.
+# Trace at T = ceil(70.6) = 71, the entries in the order with the history first: 0 activate
+# 09:00:00 {}; 1 tick 09:00:10 {}; 2 act open 09:00:10 (floor(10.5), right after its tick: no
+# second tick); 3 arrive alarm 09:00:10 {alarm true}; 4 tick 09:01:11 {amount 1.00, alarm true}
+# (the alarm is 60.1 s old by the exact times, within 1 HOUR); 5 act trade 09:01:11. At 5: the reset
+# at 3 follows the opening at 2: in_session = false, the value: written at 71. trade reads
+# in_session, not alarm: no freshness hold. --actions gives monitor 1 for trade: false: ALLOW.
+# at the first part of stage 2.6e (the library before the second part, recorded after the case was written and first
+# run): held: derived factor in_session: an event agent open is more than 60 s before the host
+# clock and within 60 s before the decision in the trace: decide again later
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+ALLOW
+MONITOR 1 : ENTRY 5 ALLOW
+LAST ENTRY 5 : MONITOR 1 ALLOW

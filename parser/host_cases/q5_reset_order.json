@@ -1,0 +1,7 @@
+{"comment": "A session opened (decided 10.0, executed 10.2) and closed by an alarm stamped 10.5 by its source; a trade decided at 30.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {}}},
+ "store": {"alarm": {"accepted": [["2026-12-01T09:00:10.5Z", {"bool": true}]], "conflict": null}},
+ "history": [{"subject": "agent", "action": "open", "decided": "2026-12-01T09:00:10Z",
+              "executed": "2026-12-01T09:00:10.2Z", "data": {}}],
+ "answers": {"amount": "1.00", "alarm": {"$no_new_reading": true}},
+ "subject": "agent", "action": "trade", "clock": "2026-12-01T09:00:30Z"}

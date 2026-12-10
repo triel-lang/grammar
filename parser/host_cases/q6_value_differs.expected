@@ -1,0 +1,14 @@
+# By the exact times: the payment of 3.00 left at 10.2, 60.3 s before the decision at 70.5: outside
+# the window of 60 s; the payment of 4.00 left at 10.9, 59.6 s before: inside. window_total =
+# 4.00 + 5.00 (the candidate) = 9.00, one value (no arrival: one order).
+# The trace has the ticks at floor(10.1) = floor(10.3) = 10 and both acts at floor(10.2) =
+# floor(10.9) = 10. At T = ceil(70.5) = 71 both acts are 61 s before: window_total = 0 + 5.00 =
+# 5.00. At floor(70.5) = 70 both are 60 s before, inside: 3.00 + 4.00 + 5.00 = 12.00. Neither is
+# 9.00: neither placement that the library tries has the value: held, with the value of the first
+# placement tried, at h rounded up.
+# at the first part of stage 2.6e (the library before the second part, recorded after the case was written and first
+# run): held: derived factor window_total: an event agent pay is more than 60 s before the host
+# clock and within 60 s before the decision in the trace: decide again later
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+derived factor window_total: 9.00 by the exact times, 5.00 in the trace: decide again later

@@ -1,0 +1,8 @@
+# The tick of a decision at 10.4 is written at 10 or at 11, the host clock rounded down or up: a record
+# that says 12 was not written by settle from a ticket of decide_next. Its tick would stand where no
+# trace had it: held, with a reason that names the record.
+# at the second part of stage 2.6e (the library before this part, recorded after the case was written
+# and first run): triel check exit 3: BLOCK: monitor TERM 1 blocks the action / MONITOR 1 : ENTRY 3 ALLOW
+# ENTRY 5 BLOCK / LAST ENTRY 5 : MONITOR 1 BLOCK (it did not read "placed", and its run.py did not pass
+# it: the record at 10 and 11, 12.00 at the decision).
+record 0 (agent pay): placed 2026-12-01T09:00:12Z is neither its decision, 2026-12-01T09:00:10.4Z, rounded down nor rounded up

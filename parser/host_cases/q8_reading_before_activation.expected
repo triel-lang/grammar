@@ -1,0 +1,19 @@
+# By the exact times the alarm arrived at 08:59:30, 50 s before the decision at 09:00:20: within
+# 60 s: alarm_recent = true. The trace begins at the activation, 09:00:00: it has no arrive entry
+# for the reading, so in every trace alarm_recent = false (at T = 20, h being whole, h rounded up
+# and down are one time). Held.
+# at the first part of stage 2.6e (the library before the second part, recorded after the case was written and first
+# run): ALLOW / MONITOR 1 : ENTRY 2 ALLOW / LAST ENTRY 2 : MONITOR 1 ALLOW (the reading before the
+# activation lost)
+# stage 2.6e, third part: for a specification with a block DERIVED the trace has an arrive entry for
+# the latest reading earlier than the activation, right after entry 0 and at its time: 0 activate
+# 09:00:00; 1 arrive alarm 09:00:00; 2 tick 09:00:20; 3 act move. The arrival is 20 s before the
+# decision in the trace and 50 s by the exact times, both within 60 s: alarm_recent = true both ways,
+# so the decision is written, and the monitor blocks the move. (A decision later than 09:00:30 and
+# not later than 09:01:00 is held: false by the exact times, true in the trace; after 09:01:00 it is
+# false both ways.)
+# The comment lines above name the library before the second part by words, not by the hash of a
+# commit.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 3 BLOCK
+LAST ENTRY 3 : MONITOR 1 BLOCK

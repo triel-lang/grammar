@@ -1,0 +1,8 @@
+{"comment": "A ticket decided at 10 is admitted only after another payment, decided at 11, was settled.",
+ "activation": {"clock": "2026-12-01T09:00:00Z", "answers": {"amount": null, "daily_limit": "10.00"}},
+ "steps": [
+  {"call": "decide_next", "clock": "2026-12-01T09:00:10Z", "answers": {"amount": "8.00", "daily_limit": "10.00"}, "subject": "agent", "action": "pay", "admit": false},
+  {"call": "decide_next", "clock": "2026-12-01T09:00:11Z", "answers": {"amount": "8.00", "daily_limit": "10.00"}, "subject": "agent", "action": "pay"},
+  {"call": "settle", "ticket": 2, "executed": "2026-12-01T09:00:12Z"},
+  {"call": "admit", "ticket": 1},
+  {"call": "decide_next", "clock": "2026-12-01T09:00:13Z", "answers": {"amount": "8.00", "daily_limit": "10.00"}, "subject": "agent", "action": "pay"}]}

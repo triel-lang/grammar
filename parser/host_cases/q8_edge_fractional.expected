@@ -1,0 +1,13 @@
+# By the exact times the confirmation is exactly 60 s before the decision: inside (a window of 60 s
+# includes its bound): confirms = 1. The trace has the tick at floor(9.5) = 9 and the act at
+# floor(10.4) = 10, with a second tick at 10 right before it. At T = ceil(70.4) = 71 the act is
+# 61 s before: confirms = 0, not the value; at floor(70.4) = 70 it is 60 s before: 1, the value:
+# written at 70. Trace: 0 activate 09:00:00 {}; 1 tick 09:00:09 {}; 2 tick 09:00:10 {}; 3 act confirm
+# 09:00:10; 4 tick 09:01:10 {amount 1.00}; 5 act pay 09:01:10. At 5: 1 < 1 false: ALLOW.
+# at the first part of stage 2.6e (the library before the second part, recorded after the case was written and first
+# run): the same lines
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+ALLOW
+MONITOR 1 : ENTRY 5 ALLOW
+LAST ENTRY 5 : MONITOR 1 ALLOW

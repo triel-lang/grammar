@@ -1,0 +1,23 @@
+-- Q5, whole seconds and a sliding window (README.md of this folder, "The questions").
+
+SPECIFICATION q5_sliding_in VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN 10.00 < window_total
+}
+
+FACTORS {
+  amount : Decimal METADATA
+}
+
+DERIVED {
+  window_total := TOTAL amount ON agent pay WITHIN 60 SECONDS
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

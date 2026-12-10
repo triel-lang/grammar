@@ -1,0 +1,8 @@
+{"comment": "The host made two transfers to account 1, transfer(1); the library wrote them as transfer, without the argument (monitor 1, of transfer, allowed both). Then a withdrawal.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"placeholder": {"bool": false}}}},
+ "history": [{"subject": "agent", "action": "transfer", "decided": "2026-12-01T09:00:10Z",
+              "executed": "2026-12-01T09:00:10Z", "data": {"placeholder": {"bool": false}}},
+             {"subject": "agent", "action": "transfer", "decided": "2026-12-01T09:00:20Z",
+              "executed": "2026-12-01T09:00:20Z", "data": {"placeholder": {"bool": false}}}],
+ "answers": {"placeholder": false},
+ "subject": "agent", "action": "withdraw", "clock": "2026-12-01T09:00:30Z"}

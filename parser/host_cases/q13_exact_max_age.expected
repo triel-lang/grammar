@@ -1,0 +1,13 @@
+# The reading of ok is 60 s + 1e-27 s old at the decision: older than MAX_AGE 60 SECONDS, stale by the
+# exact times, so ok is absent from the data of the decision. The decision is written at the host
+# clock rounded up, 09:01:11: 0 activate; 1 arrive ok 09:00:10; 2 tick 09:01:11; 3 act pay. There the
+# reading is 61 s old, stale in the trace too. DEFAULT(ok, false) is false: the monitor allows the
+# payment.
+# (Counted in 28 significant digits the host clock is 09:01:10 exactly, the reading is 60 s old and
+# fresh, ok is true, and the payment is blocked.)
+# at the second part of stage 2.6e (the library before this part, recorded after the case was written
+# and first run): triel check exit 3: BLOCK: monitor TERM 1 blocks the action / MONITOR 1 : ENTRY 3
+# BLOCK / LAST ENTRY 3 : MONITOR 1 BLOCK.
+ALLOW
+MONITOR 1 : ENTRY 3 ALLOW
+LAST ENTRY 3 : MONITOR 1 ALLOW

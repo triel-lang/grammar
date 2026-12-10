@@ -1,0 +1,6 @@
+# activation reads the answers with the same rule as decide: the reasons of the activation are the
+# decision of the case (run.py stops there).
+# at stage 2.6d: day_total: not a factor of the specification
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+day_total: a derived name of the specification, computed from the trace: the host gives no value for it

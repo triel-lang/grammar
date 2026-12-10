@@ -1,0 +1,35 @@
+{
+ "comment": "A reading of hb stamped 08:59:59.8, 0.2 s before the activation at 09:00:00; a payment decided one hour later, at 10:00:00.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00Z",
+   "data": {
+    "hb": {
+     "bool": true
+    }
+   }
+  }
+ },
+ "store": {
+  "hb": {
+   "accepted": [
+    [
+     "2026-12-01T08:59:59.8Z",
+     {
+      "bool": true
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [],
+ "answers": {
+  "hb": {
+   "$no_new_reading": true
+  }
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T10:00:00Z"
+}

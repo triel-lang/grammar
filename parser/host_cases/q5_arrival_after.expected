@@ -1,0 +1,7 @@
+# By the exact times the alarm arrived 72.6 - 10.5 = 62.1 s before the decision: not recent, ALLOW.
+# In the trace: arrive at 10, T = ceil(72.6) = 73, 63 s > 60: not recent either.
+# Trace 0 activate {}; 1 arrive alarm 09:00:10 {alarm true}; 2 tick 09:01:13 {alarm true}; 3 act move.
+# At 3: alarm_recent at 2 is false: ALLOW. The two agree; the hold of q5_arrival_recent has ended.
+ALLOW
+MONITOR 1 : ENTRY 3 ALLOW
+LAST ENTRY 3 : MONITOR 1 ALLOW

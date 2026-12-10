@@ -1,0 +1,15 @@
+# By the exact times: the ping of 10.2 is 60.3 s before the decision at 70.5, outside; the ping of
+# 40.5 is 30 s before, inside: pinged = true (RECENT: an event within 60 s).
+# Trace (every entry at its exact time rounded down): 0 activate 09:00:00 {}; 1 tick 09:00:10 {};
+# 2 act ping 09:00:10; 3 tick 09:00:40 {}; 4 act ping 09:00:40; 5 tick 09:01:11 {amount 1.00};
+# 6 act pay 09:01:11. At T = ceil(70.5) = 71 the ping at 40 is 31 s before: pinged = true, the value
+# by the exact times: written at 71. --actions gives monitor 1 for pay. At 6: true == true: BLOCK.
+# at the first part of stage 2.6e (the library before the second part, recorded after the case was written and first
+# run): held: derived factor pinged: an event agent ping is more than 60 s before the host clock
+# and within 60 s before the decision in the trace: decide again later (a hold by the side of an
+# event, with the same value)
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 6 BLOCK
+LAST ENTRY 6 : MONITOR 1 BLOCK

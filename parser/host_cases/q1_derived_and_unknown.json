@@ -1,0 +1,6 @@
+{"comment": "A value under the derived name day_total, and the factor daily_limit misspelt daily_limt.",
+ "activation": {"clock": "2026-12-01T09:00:00Z",
+                "answers": {"amount": null, "daily_limit": "10.00"}},
+ "history": [],
+ "answers": {"amount": "5.00", "day_total": "5.00", "daily_limt": "10.00"},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:00:30Z"}

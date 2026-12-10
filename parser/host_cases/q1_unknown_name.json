@@ -1,0 +1,6 @@
+{"comment": "A factor misspelt in the answers of the decision: daily_limt for daily_limit.",
+ "activation": {"clock": "2026-12-01T09:00:00Z",
+                "answers": {"amount": null, "daily_limit": "10.00"}},
+ "history": [],
+ "answers": {"amount": "4.00", "daily_limt": "10.00"},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:00:30Z"}

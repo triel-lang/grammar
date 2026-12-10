@@ -1,0 +1,16 @@
+{
+ "comment": "The activation at 09:00:00.7; a payment decided at the host clock 09:00:00.3, earlier, in the same second.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00.7Z",
+   "data": {}
+  }
+ },
+ "history": [],
+ "answers": {
+  "amount": "1.00"
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T09:00:00.3Z"
+}

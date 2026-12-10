@@ -1,0 +1,15 @@
+# a defect of stage 2.6d, fixed in stage 2.6e: the rounding made the ping look younger than 30 s, and the library allowed the payment.
+# By the exact times the ping is 30.3 s before the decision: more than 30 s, quiet true: BLOCK.
+# at stage 2.6d: the act at 11, T = 41, 30 s: not more than 30 s, quiet false: ALLOW.
+# stage 2.6e: the ping is more than 30 s before the host clock and within 30 s before the
+# decision in the trace: the library holds the decision (rounding). It ends within a second.
+# stage 2.6e, second part: the library holds by the value, and the act is at its exact time
+# rounded down: floor(10.2) = 10. At T = ceil(40.5) = 41 the ping is 31 s before: more than 30 s,
+# quiet true, the value by the exact times: no hold. Trace: 0 activate 09:00:00 {}; 1 tick 09:00:10 {};
+# 2 act ping 09:00:10; 3 tick 09:00:41 {amount 1.00}; 4 act pay 09:00:41. At 4: BLOCK, as by the
+# exact times.
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 4 BLOCK
+LAST ENTRY 4 : MONITOR 1 BLOCK

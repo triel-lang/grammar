@@ -1,0 +1,24 @@
+{
+ "comment": "A confirmation in the history decided at 08:59:55, before the activation at 09:00:00, and executed at 09:00:03; a payment decided at 09:00:20.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00Z",
+   "data": {}
+  }
+ },
+ "history": [
+  {
+   "subject": "agent",
+   "action": "confirm",
+   "decided": "2026-12-01T08:59:55Z",
+   "executed": "2026-12-01T09:00:03Z",
+   "data": {}
+  }
+ ],
+ "answers": {
+  "amount": "1.00"
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T09:00:20Z"
+}

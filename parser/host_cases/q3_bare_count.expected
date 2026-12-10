@@ -1,0 +1,6 @@
+# Trace: 0 activate; 1 tick 10; 2 act transfer 10; 3 tick 20; 4 act transfer 20; 5 tick 30; 6 act withdraw 30.
+# --actions gives monitor 2 for withdraw. At 6 the monitor reads entry 5: transfers counts the
+# entries transfer of agent up to 5 within 3600 s of 30: entries 2 and 4, 2; 2 <= 2 is true: BLOCK.
+triel check exit 3: BLOCK: monitor TERM 2 blocks the action
+MONITOR 2 : ENTRY 6 BLOCK
+LAST ENTRY 6 : MONITOR 2 BLOCK

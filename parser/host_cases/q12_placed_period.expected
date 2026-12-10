@@ -1,0 +1,27 @@
+# CALL 1, at 08:59:59.5: the host clock rounded up, 09:00:00, lies in the next period of the window, so
+# the decision is tried at 08:59:59 first: day_total = 0 + 6.00 there and by the exact times: written at
+# 08:59:59. Trace 0 activate 08:00:00; 1 tick 08:59:59; 2 act pay: ALLOW. "placed" is 08:59:59.
+# The payment is executed at 09:00:00.2, in the next period.
+# CALL 2, at 09:00:10: by the exact times the payment was executed in the period of this decision:
+# day_total = 6.00 + 6.00 = 12.00. In the trace the act of its record stands right after its tick, at its
+# "placed", 08:59:59, in the period before: day_total = 0 + 6.00 = 6.00. Held. This is the limit that
+# "placed" leaves: a decision written in the last second of a period whose action is executed in the
+# next one has its act in the old period of the trace, and every decision of the new period that
+# reads the window is held until the period ends.
+# CALL 3, a day later, at 09:00:10: the period of this decision has no payment either way:
+# day_total = 6.00: 0; 1 tick 08:59:59; 2 act pay; 3 tick; 4 act pay: ALLOW at 2 and at 4.
+# at the second part of stage 2.6e (the library before this part, recorded after the case was written
+# and first run): CALL 1 the same lines (written at 09:00:00, which the lines do not show); CALL 2: triel
+# check exit 3: BLOCK: monitor TERM 1 blocks the action / MONITOR 1 : ENTRY 3 ALLOW ENTRY 5 BLOCK / LAST
+# ENTRY 5 : MONITOR 1 BLOCK (the act of the record at 09:00:00, after a second tick: 12.00 both ways);
+# CALL 3: ALLOW / MONITOR 1 : ENTRY 3 ALLOW ENTRY 5 ALLOW / LAST ENTRY 5 : MONITOR 1 ALLOW.
+CALL 1
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW
+LAST ENTRY 2 : MONITOR 1 ALLOW
+CALL 2
+derived factor day_total: 12.00 by the exact times, 6.00 in the trace: decide again later
+CALL 3
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 ALLOW

@@ -1,0 +1,13 @@
+# stage 2.6e: the tick of the decision is in the day before, the act in the day of 09:00:00; the second
+# tick right before the act is in the day of the act, so host_ticks holds and calendar_spend_le applies.
+# Trace: 0 activate 08:00:00 {}; 1 tick 08:59:59 {6.00}; 2 tick 09:00:05 {6.00}; 3 act pay 09:00:05 {6.00};
+# 4 tick 09:10:00 {5.00}; 5 act pay 09:10:00.
+# at stage 2.6d: no entry 2; the monitor at the act read the tick at 08:59:59, whose window is the day before.
+# At 3: the day of 09:00:05 has no pay before it: 0 + 6.00, ALLOW.
+# At 5: the pay at 09:00:05 is in the day of 09:10:00: 6.00 + 5.00 = 11.00 > 10.00: BLOCK.
+# By the exact times the same: the execution at 09:00:05 is in the day of the decision.
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 3 ALLOW ENTRY 5 BLOCK
+LAST ENTRY 5 : MONITOR 1 BLOCK

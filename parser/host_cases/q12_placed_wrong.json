@@ -1,0 +1,34 @@
+{
+ "comment": "A record decided at 09:00:10.4 whose \"placed\" is 09:00:12, a time that the tick of its decision cannot have had; a payment decided at 09:00:20.",
+ "activation": {
+  "clock": "2026-12-01T09:00:00Z",
+  "answers": {
+   "amount": null,
+   "daily_limit": "10.00"
+  }
+ },
+ "history": [
+  {
+   "subject": "agent",
+   "action": "pay",
+   "decided": "2026-12-01T09:00:10.4Z",
+   "executed": "2026-12-01T09:00:11Z",
+   "placed": "2026-12-01T09:00:12Z",
+   "data": {
+    "amount": {
+     "dec": "6.00"
+    },
+    "daily_limit": {
+     "dec": "10.00"
+    }
+   }
+  }
+ ],
+ "answers": {
+  "amount": "6.00",
+  "daily_limit": "10.00"
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T09:00:20Z"
+}

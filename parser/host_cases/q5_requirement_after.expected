@@ -1,0 +1,13 @@
+# stage 2.6e: the case q5_requirement_sliding one second later: the hold of rounding has ended.
+# By the exact times the confirmation at 10.2 is 61.4 s before 71.6: outside 60 s, confirms = 0.
+# In the trace: act confirm at 11 (a second tick at 11 before it, the decision at 10.0 having its
+# tick at 10), T = 72, 72 - 11 = 61 > 60: outside too, no hold.
+# Trace: 0 activate {}; 1 tick 10 {}; 2 tick 11 {}; 3 act confirm 11 {}; 4 tick 72 {}; 5 act pay 72.
+# --actions gives monitor 1 for pay. At 5: confirms = 0; 0 < 1 true: BLOCK.
+# stage 2.6e, second part: the act is at its exact time rounded down, floor(10.2) = 10, right
+# after its tick at 10: no second tick. T = 72, 72 - 10 = 62 > 60: outside, confirms = 0, as by the
+# exact times. Trace: 0 activate {}; 1 tick 10 {}; 2 act confirm 10; 3 tick 72 {}; 4 act pay 72.
+# At 4: 0 < 1 true: BLOCK.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 4 BLOCK
+LAST ENTRY 4 : MONITOR 1 BLOCK

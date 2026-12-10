@@ -1,0 +1,6 @@
+{"comment": "A payment needs a confirmation in the same day, the days starting at 09:00. The confirmation was decided at 08:59:58.5 and executed at 08:59:59.4, the day before; the payment is decided at 09:10:00.",
+ "activation": {"record": {"time": "2026-12-01T08:00:00Z", "data": {}}},
+ "history": [{"subject": "agent", "action": "confirm", "decided": "2026-12-01T08:59:58.5Z",
+              "executed": "2026-12-01T08:59:59.4Z", "data": {}}],
+ "answers": {"amount": "1.00"},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:10:00Z"}

@@ -1,0 +1,24 @@
+{
+ "comment": "The case q8_edge_fractional with the payment decided at 70.41, 60.01 s after the confirmation.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00Z",
+   "data": {}
+  }
+ },
+ "history": [
+  {
+   "subject": "agent",
+   "action": "confirm",
+   "decided": "2026-12-01T09:00:09.5Z",
+   "executed": "2026-12-01T09:00:10.4Z",
+   "data": {}
+  }
+ ],
+ "answers": {
+  "amount": "1.00"
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T09:01:10.41Z"
+}

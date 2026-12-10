@@ -1,0 +1,23 @@
+-- Q3, RECENT ON ARRIVAL of a factor without MAX_AGE (README.md of this folder, "The questions").
+
+SPECIFICATION q3_arrival_unwritten VERSION 1.0.0
+
+SUBJECTS {
+  arm : PARTY
+}
+
+TERMS {
+  arm MUST_NOT move WHEN alarm_recent == true
+}
+
+FACTORS {
+  alarm : Boolean METADATA
+}
+
+DERIVED {
+  alarm_recent := RECENT ON ARRIVAL alarm WITHIN 60 SECONDS
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

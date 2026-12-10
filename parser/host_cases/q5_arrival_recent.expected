@@ -1,0 +1,19 @@
+# a defect of stage 2.6d, fixed in stage 2.6e: at stage 2.6d the rounding of the arrival down and of the decision up allows a move that the exact times block.
+# By the exact times the alarm arrived 70.4 - 10.5 = 59.9 s before the decision: alarm_recent is
+# true: BLOCK.
+# at stage 2.6d: the arrive entry is at floor(10.5) = 10, T = ceil(70.4) = 71: 61 s > 60.
+# Trace 0 activate {}; 1 arrive alarm 09:00:10 {alarm true}; 2 tick 09:01:11 {alarm true};
+# 3 act move 09:01:11. alarm is fresh (61 <= 3600); alarm_recent at 2 is false: ALLOW.
+# at stage 2.6d: ALLOW / MONITOR 1 : ENTRY 3 ALLOW / LAST ENTRY 3 : MONITOR 1 ALLOW
+# The library holds the decision until the arrival is more than 60 s old by the exact times too.
+# stage 2.6e, second part: the library holds by the value. By the exact times alarm_recent is true.
+# At T = ceil(70.4) = 71 the arrive entry at floor(10.5) = 10 is 61 s old: false, not the value; at
+# floor(70.4) = 70 it is 60 s old: true, the value: the decision is written at 70. move reads no
+# factor (RECENT ON ARRIVAL alarm reads the arrival of alarm, not its value): no freshness hold.
+# Trace: 0 activate 09:00:00 {}; 1 arrive alarm 09:00:10 {alarm true}; 2 tick 09:01:10 {alarm true};
+# 3 act move 09:01:10. At 3: alarm_recent true: BLOCK, as by the exact times.
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 3 BLOCK
+LAST ENTRY 3 : MONITOR 1 BLOCK

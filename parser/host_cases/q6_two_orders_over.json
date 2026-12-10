@@ -1,0 +1,40 @@
+{
+ "comment": "The case q6_two_orders with the trade decided at 70.6, when the session that one order opens at 10.5 is over; no new event.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00Z",
+   "data": {}
+  }
+ },
+ "store": {
+  "alarm": {
+   "accepted": [
+    [
+     "2026-12-01T09:00:10.5Z",
+     {
+      "bool": true
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [
+  {
+   "subject": "agent",
+   "action": "open",
+   "decided": "2026-12-01T09:00:10Z",
+   "executed": "2026-12-01T09:00:10.5Z",
+   "data": {}
+  }
+ ],
+ "answers": {
+  "amount": "1.00",
+  "alarm": {
+   "$no_new_reading": true
+  }
+ },
+ "subject": "agent",
+ "action": "trade",
+ "clock": "2026-12-01T09:01:10.6Z"
+}

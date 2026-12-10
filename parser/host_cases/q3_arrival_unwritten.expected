@@ -1,0 +1,11 @@
+# a defect of stage 2.6d, fixed in stage 2.6e: at stage 2.6d the library allows a move that alarm_recent should block.
+# By the events: the alarm arrived at 09:00:25, 5 s before the decision: alarm_recent true: BLOCK.
+# at stage 2.6d: the library writes arrive entries only for factors under MAX_AGE ... ON_STALE BLOCK.
+# Trace 0 activate {alarm false}; 1 tick 30 {alarm true}; 2 act move 30. No arrive entry, so
+# alarm_recent is false at 1: ALLOW / MONITOR 1 : ENTRY 2 ALLOW / LAST ENTRY 2 : MONITOR 1 ALLOW.
+# stage 2.6e: the reason names a factor without MAX_AGE: the library now writes the arrivals of
+# factors under ON_STALE USE_LAST too, when a derived factor reads them; a factor without MAX_AGE has no time of
+# its source, so the refusal stays for it.
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+derived factor alarm_recent: the event ARRIVAL alarm is the arrival of a factor without MAX_AGE, which has no time of its source, and this library writes no arrive entry for it: the trace never has the event

@@ -1,0 +1,28 @@
+# CALL 1, decide_next at 10: nothing waits; a ticket (turn 0), not admitted yet.
+# CALL 2, decide_next at 11: nothing waits (the ticket of CALL 1 was not admitted). Trace 0; 1 tick 11;
+# 2 act pay 11: 0 + 8.00, ALLOW; admit: it waits. settle: executed at 12, turn 1.
+# CALL 3, admit the ticket of CALL 1: its trace (0; 1 tick 10; 2 act pay 10) has 0 + 8.00, ALLOW,
+# but it was decided in turn 0, before the payment executed at 12: held.
+# CALL 4, decide_next at 13: trace 0; 1 tick 11; 2 act pay 12; 3 tick 13; 4 act pay 13.
+# At 2: 0 + 8.00 ALLOW. At 4: 8.00 + 8.00 = 16.00 > 10.00: BLOCK.
+# stage 2.6e: the payment decided at 11 and executed at 12 gets a second tick right before its act.
+# CALL 4: 0; 1 tick 11; 2 tick 12; 3 act pay 12; 4 tick 13; 5 act pay 13: ALLOW at 3, BLOCK at 5.
+# stage 2.6e, third part: settle writes "placed" into the record, the time of the tick of its decision
+# in the trace written for it (11), and a later trace has that tick there and the act of the record
+# right after it, at the same time, with no second tick. CALL 4: 0; 1 tick 11; 2 act pay 11; 3 tick 13;
+# 4 act pay 13. At 2: 0 + 8.00 ALLOW. At 4: the pay at 11 is within 60 s of 13, as its execution at 12
+# is by the exact times: 16.00 > 10.00 BLOCK. The lines of CALL 1 to CALL 3 do not change.
+CALL 1
+TICKET
+CALL 2
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW
+LAST ENTRY 2 : MONITOR 1 ALLOW
+CALL 3
+the ticket was decided before the outcome of an earlier action was settled: decide again
+MONITOR 1 : ENTRY 2 ALLOW
+LAST ENTRY 2 : MONITOR 1 ALLOW
+CALL 4
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 BLOCK
+LAST ENTRY 4 : MONITOR 1 BLOCK

@@ -1,0 +1,16 @@
+# s adds the amount in the data of every arrive entry of al within 5 s; the data of an arrive entry
+# are those of the entry before it, with the new reading. The reading of al has the exact time of the
+# decisions of the two notes at 10. A reading at the exact time of a decision is in the data of its
+# tick (the data of a decision are the readings not later than its clock), so the arrival comes before
+# the tick of the first note decided at 10, in every order: after the act of the note of 4.00 at 5.
+# It reads 4.00: s = 4.00, one value. (An arrival between the two notes at 10 would read 3.00; it is
+# not an order of the model.)
+# Trace: 0 activate; 1 tick 5; 2 act note 5 {4.00}; 3 arrive al 10 {4.00}; 4 tick 10; 5 act note 10
+# {3.00}; 6 tick 10; 7 act note 10 {4.00}; 8 tick 12; 9 act pay 12. At 8 the arrival is 2 s old:
+# s = 4.00, the same as by the exact times; 4.00 < 3.50 is false: the monitor allows the payment.
+# at the second part of stage 2.6e (the library before this part, recorded after the case was written
+# and first run): the same lines (it had the arrival before the records of its time by its fixed
+# order, not by the rule of the data of a decision).
+ALLOW
+MONITOR 1 : ENTRY 9 ALLOW
+LAST ENTRY 9 : MONITOR 1 ALLOW

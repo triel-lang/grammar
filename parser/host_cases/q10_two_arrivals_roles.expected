@@ -1,0 +1,8 @@
+# The readings of a (the reset) and of b (the event) have one exact time, 10.5 s after the activation.
+# In the order b, a the reset is the last: in_session = false. In the order a, b the event comes after
+# the reset, 19.5 s before the decision at 30: in_session = true. Two values by the exact times: held.
+# The trace has a before b (the order of the names): the reset, then the event: true in the trace.
+# at the second part of stage 2.6e (the library before this part, recorded after the case was written
+# and first run): triel check exit 3: BLOCK: monitor TERM 1 blocks the action / MONITOR 1 : ENTRY 4
+# BLOCK / LAST ENTRY 4 : MONITOR 1 BLOCK (one value, true, by the order of the names).
+derived factor in_session: false or true by the exact times, true in the trace: decide again later

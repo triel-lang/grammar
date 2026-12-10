@@ -1,0 +1,28 @@
+{
+ "comment": "No block DERIVED. A record decided at 08:59:55, before the activation at 09:00:00, and executed at 09:00:03; a payment decided at 09:00:20.",
+ "activation": {
+  "clock": "2026-12-01T09:00:00Z",
+  "answers": {
+   "limit": 20
+  }
+ },
+ "history": [
+  {
+   "subject": "agent",
+   "action": "pay",
+   "decided": "2026-12-01T08:59:55Z",
+   "executed": "2026-12-01T09:00:03Z",
+   "data": {
+    "limit": {
+     "int": 20
+    }
+   }
+  }
+ ],
+ "answers": {
+  "limit": 20
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T09:00:20Z"
+}

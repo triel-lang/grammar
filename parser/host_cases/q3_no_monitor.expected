@@ -1,0 +1,16 @@
+# a defect of stage 2.6d, fixed in stage 2.6e: the specification is refused: at stage 2.6d logins is 0 whatever the host did.
+# at stage 2.6d: CALL 1 to 3, login: trace 0 activate; 1 tick; 2 act login. No monitor decides login:
+# LAST ENTRY 2 : NO DECISION, exit 5, held, so a login never enters the history. A host that lets
+# logins go without the library (an allowed tool of the gate) does not record them either.
+# at stage 2.6d: CALL 4, pay at 40: trace 0; 1 tick 40; 2 act pay 40; logins = 0, 3 <= 0 false:
+# ALLOW / MONITOR 1 : ENTRY 2 ALLOW / LAST ENTRY 2 : MONITOR 1 ALLOW. With the three logins, 3 <= 3: BLOCK.
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+CALL 1
+derived factor logins: no monitor decides the action agent login as this library writes it, so the library never allows it: the trace never has the event
+CALL 2
+derived factor logins: no monitor decides the action agent login as this library writes it, so the library never allows it: the trace never has the event
+CALL 3
+derived factor logins: no monitor decides the action agent login as this library writes it, so the library never allows it: the trace never has the event
+CALL 4
+derived factor logins: no monitor decides the action agent login as this library writes it, so the library never allows it: the trace never has the event

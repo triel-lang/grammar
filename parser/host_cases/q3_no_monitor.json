@@ -1,0 +1,8 @@
+{"comment": "Three logins and a payment, each asked of the library with decide_next and admit. No monitor decides login.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"placeholder": {"bool": false}}}},
+ "steps": [
+  {"call": "decide_next", "clock": "2026-12-01T09:00:10Z", "answers": {"placeholder": false}, "subject": "agent", "action": "login"},
+  {"call": "decide_next", "clock": "2026-12-01T09:00:20Z", "answers": {"placeholder": false}, "subject": "agent", "action": "login"},
+  {"call": "decide_next", "clock": "2026-12-01T09:00:30Z", "answers": {"placeholder": false}, "subject": "agent", "action": "login"},
+  {"call": "decide_next", "clock": "2026-12-01T09:00:40Z", "answers": {"placeholder": false},
+   "subject": "agent", "action": "pay"}]}

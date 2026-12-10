@@ -1,0 +1,19 @@
+# At its decision (10.2, T = 11) the payment of 8.00 saw the limit 10.00 (reading at 5): 0 + 8.00,
+# 10.00 < 8.00 false: allowed. T now = ceil(80.5) = 81.
+# Trace: 0 activate 09:00:00 {}; 1 arrive daily_limit 09:00:05 {daily_limit 10.00};
+# 2 tick 09:00:11 {amount 8.00, daily_limit 10.00}; 3 arrive daily_limit 09:00:12 {amount 8.00, daily_limit 5.00};
+# 4 act pay 09:00:15 {amount 8.00, daily_limit 10.00}; 5 tick 09:01:21 {amount 1.00, daily_limit 5.00}; 6 act pay 09:01:21.
+# At 4 the monitor reads entry 3: daily_limit 5.00 (arrived at 12, fresh), window_total 0 + 8.00:
+# 5.00 < 8.00 is true: BLOCK at the act of an action that the library allowed.
+# At 6: daily_limit 5.00 (arrived 69 s before), the pay at 15 is 66 s before 81, out of the window:
+# 0 + 1.00; 5.00 < 1.00 false: ALLOW. With --last only the LAST line counts: the decision is ALLOW,
+# but the monitor blocks an action of this trace, so the theorems on a limit say nothing of it.
+# stage 2.6e: the library writes a second tick of the payment right before its act, at 15, with the
+# data of its decision. Trace: 0 activate; 1 arrive 5; 2 tick 11; 3 arrive 12 {daily_limit 5.00};
+# 4 tick 15 {amount 8.00, daily_limit 10.00}; 5 act pay 15; 6 tick 81; 7 act pay 81.
+# At 5 the monitor reads entry 4: daily_limit 10.00, 0 + 8.00; 10.00 < 8.00 false: ALLOW. The route of
+# a lower limit through an arrive entry between the tick and the act is closed (host_ticks holds).
+# At 7: as before, 5.00 < 1.00 false: ALLOW.
+ALLOW
+MONITOR 1 : ENTRY 5 ALLOW ENTRY 7 ALLOW
+LAST ENTRY 7 : MONITOR 1 ALLOW

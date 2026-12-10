@@ -1,0 +1,8 @@
+# The execution at 20.5 is later than the host clock 20.2: out of the contract of decide (an act that
+# has not happened yet). Held by decide itself, with the reason that decide_next gives.
+# at the first part of stage 2.6e (the library before the second part, recorded after the case was written and first
+# run): ALLOW / MONITOR 1 : ENTRY 5 ALLOW / LAST ENTRY 5 : MONITOR 1 ALLOW (the confirmation
+# counted before it happened)
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+the host clock is earlier than the execution of record 0 (agent confirm): decide again later

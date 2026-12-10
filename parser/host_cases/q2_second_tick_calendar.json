@@ -1,0 +1,6 @@
+{"comment": "A payment of 6.00 decided at 08:59:58.2, the day before by OFFSET 9 HOURS, and executed at 09:00:05; the next payment of 5.00 decided at 09:10:00.",
+ "activation": {"record": {"time": "2026-12-01T08:00:00Z", "data": {}}},
+ "history": [{"subject": "agent", "action": "pay", "decided": "2026-12-01T08:59:58.2Z",
+              "executed": "2026-12-01T09:00:05Z", "data": {"amount": {"dec": "6.00"}}}],
+ "answers": {"amount": "5.00"},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:10:00Z"}

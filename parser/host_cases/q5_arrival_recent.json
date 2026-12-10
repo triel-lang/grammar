@@ -1,0 +1,6 @@
+{"comment": "An alarm stamped 09:00:10.5 by its source; the decision on move at the host clock 09:01:10.4, 59.9 s later.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {}}},
+ "store": {"alarm": {"accepted": [["2026-12-01T09:00:10.5Z", {"bool": true}]], "conflict": null}},
+ "history": [],
+ "answers": {"alarm": {"$no_new_reading": true}},
+ "subject": "arm", "action": "move", "clock": "2026-12-01T09:01:10.4Z"}

@@ -1,0 +1,6 @@
+{"comment": "The alarm, under ON_STALE USE_LAST, was stamped 2026-12-01T09:00:25Z by its source; the decision on move at 2026-12-01T09:00:30Z.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {}}},
+ "store": {"alarm": {"accepted": [["2026-12-01T09:00:25Z", {"bool": true}]], "conflict": null}},
+ "history": [],
+ "answers": {"alarm": {"$no_new_reading": true}},
+ "subject": "arm", "action": "move", "clock": "2026-12-01T09:00:30Z"}

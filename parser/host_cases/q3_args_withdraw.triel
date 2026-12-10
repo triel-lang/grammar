@@ -1,0 +1,24 @@
+-- Q3, a limit on a count over an action with arguments that guards another action (README.md of this folder, "The questions").
+
+SPECIFICATION q3_args_withdraw VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT transfer WHEN placeholder == true;
+  agent MUST_NOT withdraw WHEN 2 <= to_1
+}
+
+FACTORS {
+  placeholder : Boolean METADATA
+}
+
+DERIVED {
+  to_1 := COUNT ON agent transfer(1) WITHIN 1 HOUR
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

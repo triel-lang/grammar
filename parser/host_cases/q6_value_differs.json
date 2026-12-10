@@ -1,0 +1,39 @@
+{
+ "comment": "Two payments, of 3.00 executed at 10.2 and of 4.00 executed at 10.9; the next payment of 5.00 decided at 70.5.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00Z",
+   "data": {}
+  }
+ },
+ "history": [
+  {
+   "subject": "agent",
+   "action": "pay",
+   "decided": "2026-12-01T09:00:10.1Z",
+   "executed": "2026-12-01T09:00:10.2Z",
+   "data": {
+    "amount": {
+     "dec": "3.00"
+    }
+   }
+  },
+  {
+   "subject": "agent",
+   "action": "pay",
+   "decided": "2026-12-01T09:00:10.3Z",
+   "executed": "2026-12-01T09:00:10.9Z",
+   "data": {
+    "amount": {
+     "dec": "4.00"
+    }
+   }
+  }
+ ],
+ "answers": {
+  "amount": "5.00"
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T09:01:10.5Z"
+}

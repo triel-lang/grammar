@@ -1,0 +1,31 @@
+{
+ "comment": "A reading of hb stamped 09:00:09.9999999999999999996, with 19 decimal places; a payment decided at 09:01:10.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00Z",
+   "data": {}
+  }
+ },
+ "store": {
+  "hb": {
+   "accepted": [
+    [
+     "2026-12-01T09:00:09.9999999999999999996Z",
+     {
+      "bool": true
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [],
+ "answers": {
+  "hb": {
+   "$no_new_reading": true
+  }
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T09:01:10Z"
+}

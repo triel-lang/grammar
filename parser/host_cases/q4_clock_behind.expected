@@ -1,0 +1,30 @@
+# CALL 1, decide_next at 10: 0 + 8.00, ALLOW; settled as executed at 20.5.
+# CALL 2, decide_next at 19: the execution 20.5 is later than the host clock 19: held (its act would
+# stand at 21, after the decision at 19).
+# CALL 3, decide_next at 21: trace 0; 1 tick 10; 2 act pay 21 (ceil 20.5); 3 tick 21; 4 act pay 21.
+# At 2: 0 + 8.00 ALLOW. At 4: 8.00 + 8.00 = 16.00 > 10.00: BLOCK.
+# stage 2.6e: the payment executed at 20.5, later than the second of its decision, gets a second
+# tick right before its act. CALL 3: 0; 1 tick 10; 2 tick 21; 3 act pay 21; 4 tick 21; 5 act pay 21.
+# At 3: 0 + 8.00 ALLOW. At 5: 16.00 > 10.00: BLOCK.
+# stage 2.6e, second part: every entry is at its exact time rounded down. CALL 3: 0; 1 tick 10;
+# 2 tick 20; 3 act pay 20 (floor 20.5); 4 tick 21; 5 act pay 21. At 3: 0 + 8.00 ALLOW. At 5: the pay
+# at 20 is within 60 s: 16.00 > 10.00 BLOCK, as by the exact times (20.5, 0.5 s before 21). CALL 2:
+# decide holds the input out of its contract too (an execution later than the host clock), with the
+# same reason as decide_next, which gives its own first: the line is there twice (decide_next stays as
+# it is). The lines of CALL 1 and CALL 3 do not change.
+# stage 2.6e, third part: settle writes "placed" into the record, the time of the tick of its decision
+# in the trace written for it (10), and a later trace has that tick there and the act of the record
+# right after it, at the same time, with no second tick. CALL 3: 0; 1 tick 10; 2 act pay 10; 3 tick 21;
+# 4 act pay 21. At 2: 0 + 8.00 ALLOW. At 4: the pay at 10 is within 60 s of 21, as its execution at
+# 20.5 is by the exact times: 16.00 > 10.00 BLOCK. The lines of CALL 1 and CALL 2 do not change.
+CALL 1
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW
+LAST ENTRY 2 : MONITOR 1 ALLOW
+CALL 2
+the host clock is earlier than the execution of record 0 (agent pay): decide again later
+the host clock is earlier than the execution of record 0 (agent pay): decide again later
+CALL 3
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 BLOCK
+LAST ENTRY 4 : MONITOR 1 BLOCK

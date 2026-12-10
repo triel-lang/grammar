@@ -1,0 +1,8 @@
+{"comment": "Payment A decided at 10 and executed at 20; payment B decided at 20 (once A was executed) and executed at 20. The host keeps its history with B before A, as a list sorted by the time of execution may.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {}}},
+ "history": [{"subject": "agent", "action": "pay", "decided": "2026-12-01T09:00:20Z",
+              "executed": "2026-12-01T09:00:20Z", "data": {"amount": {"dec": "3.00"}}},
+             {"subject": "agent", "action": "pay", "decided": "2026-12-01T09:00:10Z",
+              "executed": "2026-12-01T09:00:20Z", "data": {"amount": {"dec": "6.00"}}}],
+ "answers": {"amount": "1.00", "rate": {"$no_new_reading": true}},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:00:30.5Z"}

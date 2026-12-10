@@ -1,0 +1,7 @@
+{"comment": "An earlier payment executed in the second of its decision (10.2 and 10.7 round up to 11).",
+ "activation": {"clock": "2026-12-01T09:00:00Z",
+                "answers": {"amount": null, "rate": {"$no_new_reading": true}}},
+ "history": [{"subject": "agent", "action": "pay", "decided": "2026-12-01T09:00:10.2Z",
+              "executed": "2026-12-01T09:00:10.7Z", "data": {"amount": {"dec": "4.00"}}}],
+ "answers": {"amount": "5.00", "rate": {"$no_new_reading": true}},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:00:30.5Z"}

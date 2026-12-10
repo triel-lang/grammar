@@ -1,0 +1,7 @@
+{"comment": "The outcome of the first payment gives a time of execution, 20.5, later than the host clock of the next decision, 19.",
+ "activation": {"clock": "2026-12-01T09:00:00Z", "answers": {"amount": null, "daily_limit": "10.00"}},
+ "steps": [
+  {"call": "decide_next", "clock": "2026-12-01T09:00:10Z", "answers": {"amount": "8.00", "daily_limit": "10.00"}, "subject": "agent", "action": "pay"},
+  {"call": "settle", "ticket": 1, "executed": "2026-12-01T09:00:20.5Z"},
+  {"call": "decide_next", "clock": "2026-12-01T09:00:19Z", "answers": {"amount": "8.00", "daily_limit": "10.00"}, "subject": "agent", "action": "pay"},
+  {"call": "decide_next", "clock": "2026-12-01T09:00:21Z", "answers": {"amount": "8.00", "daily_limit": "10.00"}, "subject": "agent", "action": "pay"}]}

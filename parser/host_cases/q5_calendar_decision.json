@@ -1,0 +1,6 @@
+{"comment": "A payment at 08:30:00 in the period that ends at 09:00:00; the next decision at the host clock 08:59:59.5, in the same period.",
+ "activation": {"clock": "2026-12-01T08:00:00Z", "answers": {"amount": null}},
+ "history": [{"subject": "agent", "action": "pay", "decided": "2026-12-01T08:30:00Z",
+              "executed": "2026-12-01T08:30:00Z", "data": {"amount": {"dec": "6.00"}}}],
+ "answers": {"amount": "6.00"},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T08:59:59.5Z"}

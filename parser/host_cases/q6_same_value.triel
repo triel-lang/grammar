@@ -1,0 +1,24 @@
+-- Q6, the hold by value (README.md of this folder, "The questions").
+
+SPECIFICATION q6_same_value VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN pinged == true;
+  agent MUST_NOT ping WHEN false
+}
+
+FACTORS {
+  amount : Decimal METADATA
+}
+
+DERIVED {
+  pinged := RECENT ON agent ping WITHIN 60 SECONDS
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

@@ -1,0 +1,8 @@
+{"comment": "The payments of overlap_60s by a host that calls decide_next, admit and settle under one lock.",
+ "activation": {"clock": "2026-12-01T09:00:00Z", "answers": {"amount": null, "daily_limit": "10.00"}},
+ "steps": [
+  {"call": "decide_next", "clock": "2026-12-01T09:00:10Z", "answers": {"amount": "8.00", "daily_limit": "10.00"}, "subject": "agent", "action": "pay"},
+  {"call": "decide_next", "clock": "2026-12-01T09:00:15Z", "answers": {"amount": "8.00", "daily_limit": "10.00"}, "subject": "agent", "action": "pay"},
+  {"call": "settle", "ticket": 1, "executed": "2026-12-01T09:00:16Z"},
+  {"call": "decide_next", "clock": "2026-12-01T09:00:17Z", "answers": {"amount": "8.00", "daily_limit": "10.00"}, "subject": "agent", "action": "pay"},
+  {"call": "decide_next", "clock": "2026-12-01T09:01:17Z", "answers": {"amount": "8.00", "daily_limit": "10.00"}, "subject": "agent", "action": "pay"}]}

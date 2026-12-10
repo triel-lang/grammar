@@ -1,0 +1,9 @@
+{"comment": "A payment of 8.00 allowed at 10.2 under the limit 10.00; a reading of the limit 5.00 stamped 12.3 comes before its execution at 14.6.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {}}},
+ "store": {"daily_limit": {"accepted": [["2026-12-01T09:00:05Z", {"dec": "10.00"}],
+                                        ["2026-12-01T09:00:12.3Z", {"dec": "5.00"}]], "conflict": null}},
+ "history": [{"subject": "agent", "action": "pay", "decided": "2026-12-01T09:00:10.2Z",
+              "executed": "2026-12-01T09:00:14.6Z",
+              "data": {"amount": {"dec": "8.00"}, "daily_limit": {"dec": "10.00"}}}],
+ "answers": {"amount": "1.00", "daily_limit": {"$no_new_reading": true}},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:01:20.5Z"}

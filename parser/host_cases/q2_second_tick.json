@@ -1,0 +1,6 @@
+{"comment": "A payment of 4.00 decided at 10.2 and executed at 14.6, no reading between; the next payment of 5.00 decided at 30.5.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {}}},
+ "history": [{"subject": "agent", "action": "pay", "decided": "2026-12-01T09:00:10.2Z",
+              "executed": "2026-12-01T09:00:14.6Z", "data": {"amount": {"dec": "4.00"}}}],
+ "answers": {"amount": "5.00"},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:00:30.5Z"}

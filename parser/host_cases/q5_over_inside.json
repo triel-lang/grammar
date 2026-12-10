@@ -1,0 +1,6 @@
+{"comment": "No payment once the last ping is more than 30 s old. The ping was decided at 10.0 and executed at 10.2; the payment is decided at 40.5, 30.3 s after it.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {}}},
+ "history": [{"subject": "agent", "action": "ping", "decided": "2026-12-01T09:00:10Z",
+              "executed": "2026-12-01T09:00:10.2Z", "data": {}}],
+ "answers": {"amount": "1.00"},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:00:40.5Z"}

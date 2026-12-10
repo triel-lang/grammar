@@ -8,33 +8,284 @@ The trace is the JSON trace of evaluator/README.md ("The trace in JSON"):
 
   entry 0     the activation: the time and the data the host recorded when it
               gave the mandate;
-  then        the actions the host recognised as executed, each with its tick
-              entry, and an arrive entry for every accepted reading, not
-              earlier than the activation, of a factor under MAX_AGE ...
-              ON_STALE BLOCK, all in time order;
-  last        a tick entry and the action, both at the time T of the decision
+  then        for a specification with a block DERIVED, the reading before
+              the activation: for every factor whose arrivals the library
+              writes (next) and whose latest accepted reading not later than
+              the activation is earlier than the activation, one arrive entry
+              with that reading, at the time of entry 0; several such entries
+              in the order of the exact times of their readings, then of the
+              names of their factors. An older reading has no entry, and
+              without a block DERIVED no reading before the activation has
+              one;
+  then        the actions the host recognised as executed, and an arrive entry
+              for every accepted reading, not earlier than the activation and
+              not later than the host clock, of a factor under MAX_AGE ...
+              ON_STALE BLOCK, or under ON_STALE USE_LAST when a derived factor
+              reads its arrival. An action whose record carries "placed"
+              (below) has its tick entry at that time and its act right after
+              its tick, at the same time. An action without it has its tick
+              entry at the time of its decision, a second tick right before
+              its act when the entry before the act would otherwise not be
+              that tick (the act in a later second, or an arrive entry
+              between them), and its act. The ticks, the acts without
+              "placed" and the arrivals come in the order of their exact
+              times; at one exact time the entries of the history keep the
+              order of the decisions, and the arrivals stand, in the order of
+              the names of their factors, after the acts that come before the
+              first tick of that time and before that tick; at the exact time
+              of the activation they stand after entry 0 and the entries of
+              the reading before the activation, and before the other entries
+              of that time. So the entry before every act is a tick with its
+              time and its data, which is host_ticks of formal/core/CORE.md,
+              section 12.4;
+  last        a tick entry and the action, both at the time of the decision
               and with the same data.
 
 The functions are pure: the host clock, the records and the data are their
 arguments, and nothing here reads a clock, a file or the environment, apart
-from the grammar that the translator reads. A time is the exact number of
-seconds since 1970-01-01T00:00:00Z (a Decimal); the trace counts whole
-seconds, so the time T of the decision is the host clock rounded up, and the
-time of an arrive entry is the time of its source rounded down: at the
-decision the trace never shows a reading fresher than it is. Where the tick
-entry of the decision would say something other than the readings, the action
-is held: the reasons are returned (answers that are not a dict raise
-HostError), and the host holds the action whenever there is one. A factor
-under ON_STALE BLOCK whose reading is stale by the exact times is absent from
-the tick entry and the action of the decision, as it is for the monitor. The
-entries of earlier actions carry the data of their own decisions; the lines
-of the report about them are not read for the decision.
+from the grammar that the translator reads in spec_factors (decide reads what
+it needs of the specification from the dict of spec_factors). A time is the
+exact number of seconds since 1970-01-01T00:00:00Z (a Decimal). Nothing is
+rounded: seconds and every sum and difference of times and of amounts in
+decide and place are made in the context EXACT, of 1000 significant digits;
+seconds refuses an ISO-8601 time whose seconds need more digits (ValueError),
+and decide holds the action when a sum or a difference would need more. The
+trace counts whole seconds. An entry is written at its exact time rounded
+down, the activation included, with two exceptions: the tick and the act of a
+record with "placed" stand at that time, and the reading before the
+activation stands at the time of entry 0. And every entry stands at the
+greater of that time and the time of the entry before it, so the times of the
+recorded entries never decrease; a tick that would then not stand at its
+"placed" holds the action. The decision is written at the host clock h
+rounded up, T = decision_time(h), or at h rounded down (the hold by value,
+below), never earlier than a recorded entry for the inputs of the contract of
+decide (below). So the trace of a decision can be one second earlier than
+decision_time(h), the time T that hosts/claude-code/gate.py writes in its
+journal, and the act of an executed action without "placed" is up to one
+second earlier than execution_time, the time E of the journal and of the
+facts the gate gives.
 
-The lines of the report about obligations are exact to two seconds at a
-deadline and to one second at FROM, since the activation is rounded down and
-the time of execution up; and an obligation whose action is named with
+The hold by value. decide judges a trace by the exact model of the decision:
+the activation, the history (a tick at each decision, an act at each
+execution, not earlier than its decision), an arrival for every accepted
+reading not later than h of a factor the library writes, also every reading
+earlier than the activation, and the decision at h, all at their exact times.
+The order of the entries at one exact time is known only in part. The entries
+of the history keep their order: the activation first, then for each record
+its tick before its act, the records in the order of the decisions. The
+arrivals of one factor keep the order of the store. An arrival at the exact
+time of the activation or of the decision of a record is in the data of that
+entry (the data of a decision are the readings not later than its clock), so
+it comes before every tick and the activation of that time. Otherwise the
+arrivals of different factors may stand in any order among themselves and
+anywhere among the acts that come before the first tick or activation of that
+time. The tick of the decision at h comes after every recorded entry, also an
+arrival exactly at h. The value of a derived factor by the exact times is the
+set of its values over every order of this kind. For every derived factor
+whose name occurs in the conditions of the monitors of the decided action
+(spec_factors keeps them under the key "monitors"), derived_value computes
+its value at the decision by the definitions of formal/core/CORE.md 12.1, in
+the exact model and in the trace, with one function. Of the orders the
+library lists those that can change the factor, and one order where none can
+(_orders, which says for each kind of derived factor why no other order
+changes it; parser/test_host.py compares its values with those over every
+order on random inputs). The decision is written only when in the trace each
+such factor has its value by the exact times, one value (orders that give
+more than one value hold it: no trace has them all), and every factor that
+those conditions read (named in them, or the factor of a PAST or the summand
+of a SUM or TOTAL that they read) under ON_STALE BLOCK and fresh by the exact
+times is fresh at the tick of the decision. Otherwise it is held, with the
+reason "derived factor NAME: A by the exact times, B in the trace: decide
+again later" (A is every value by the exact times, joined by " or ", B the
+value in the trace that is tried first) or "factor F: a fresh reading that
+the trace cannot express". The decision is tried at h rounded up, then at h
+rounded down; at h rounded down first when h rounded up lies in another
+period than h of a calendar window (PER ... OFFSET ...) of a derived factor
+of the block DERIVED, since the act of its record, which a later trace has at
+the time of this tick ("placed"), would stand in the next period; not at h
+rounded down when a recorded entry is later than it; and at the second of the
+two only when the first gives a derived factor another value than its one
+value by the exact times. So the decision is held when neither trace that is
+tried gives the values; no other trace is tried. When the library would list
+more than 5000 orders for one derived factor, the decision is held with a
+reason that begins "too many orders at one exact time"; such a hold does not
+end while those entries are in the history and the store and can change the
+factor (they are the last reset of a RUNNING ... RESET ON, or lie in the
+window of a SUM or TOTAL). Orders that cannot change a factor are not
+counted: with readings of two factors together at 13 exact times, 8192 orders
+of the model, the values are computed from the two orders at the last reset;
+eight readings of each of two factors at one exact time, a store that accept
+does not make, are held (parser/test_host.py). A factor or a derived factor
+that no monitor of the action reads holds it neither way. A factor under
+ON_STALE BLOCK whose reading is stale by the exact times is absent from the
+tick entry and the action of the decision, as it is for the monitor. Where
+the host's data cannot give a trace, the action is held: the reasons are
+returned (answers that are not a dict raise HostError), and the host holds
+the action whenever there is one. The entries of earlier actions carry the
+data of their own decisions; the lines of the report about them are not read
+for the decision.
+
+The reading before the activation. By the exact times a reading earlier than
+the activation arrived at its own time. In the trace of a specification with
+a block DERIVED the latest such reading of a factor whose arrivals the
+library writes is an arrive entry after entry 0, at the time of entry 0
+whatever its own time is, unless the factor has a reading stamped at the
+activation itself; an older one has no entry. A derived factor that reads the
+arrival can so have another value in the trace than by the exact times, and
+the decision is then held with the reason "decide again later": the
+difference ends by the clock, after the duration, the window or the period of
+the factor (for OVER ON ARRIVAL hb AFTER 30 SECONDS, an activation at a whole
+second and a reading 0.2 s before it, the decisions later than 29.8 s and not
+later than 30 s after the activation are held, and every later one is
+written; with the activation 0.6 s after a whole second none of these is
+held). Without a block DERIVED the trace has no such entry, as in the library
+before the third part of stage 2.6e: a decision whose monitors read a factor
+under ON_STALE BLOCK is held while the latest reading of that factor is
+earlier than the activation and fresh by the exact times ("a fresh reading
+that the trace cannot express"), which hosts/claude-code/test_gate.py checks
+for the gate.
+
+A reading at the activation. By the exact times the arrival of a reading
+stamped exactly at the activation comes before the activation (the data of
+entry 0 are the readings not later than its clock; the hold by value, above),
+where the summand of a sum has no value yet (it is a factor without MAX_AGE:
+the translator refuses MAX_AGE on a summand). In the trace its arrive entry
+stands after entry 0 and has the data of entry 0. So a SUM or TOTAL ... ON
+ARRIVAL of the factor of that reading has no value by the exact times while
+that arrival is in the window or the period of the decision: with WITHIN 60
+SECONDS at the decisions not later than 60 s after the activation, with PER 1
+DAY at those before the end of the day of the activation. Such a decision
+whose monitors read the sum is held ("no value by the exact times, ... in the
+trace: decide again later") unless a trace that is tried gives the sum no
+value either. In the trace it has none when the summand has none at an arrive
+entry of the factor in the window or the period (at the entry of the reading
+at the activation when the data of the activation have no summand; at a later
+one when the data of the entry of the history before it have none), and a
+TOTAL also when the data of the decision have none. The model is not changed
+for it.
+
+The place of a record. The tick of a decision stands at h rounded up or at h
+rounded down, whichever the hold by value took. decide_next gives the ticket
+of a decision that time under "placed" (the time of the last entry of its
+trace, ISO-8601 in whole seconds), admit keeps it for the action that waits,
+and settle writes it into the record of the history. In a later trace a
+record with "placed" has its tick at that time and its act right after its
+tick, at the same time: no second tick is written for it, and an entry whose
+exact time lies between its decision and its execution comes after its act.
+A later trace then begins with the trace that was written for the record,
+entry for entry, unless a reading was accepted later with a time not later
+than its decision (below); parser/test_host.py checks this on random sessions
+in turn whose readings are stamped after the clock of the call before, and it
+is not proved. decide holds a history with a record whose "placed" is not a
+time in whole seconds, is neither its decision rounded down nor rounded up,
+or is earlier than the entry before its tick in the trace. What stays:
+  - A host that keeps no "placed", as hosts/claude-code/gate.py, which calls
+    decide with its own records: the tick of a record is then at its decision
+    rounded down, also when its decision was written at h rounded up, and a
+    later trace can show a BLOCK or a BREACHED at an earlier entry whose
+    action was allowed (a total over a window that has there a payment that
+    the trace of that decision did not have); the theorems on a limit that
+    CORE.md 12.4 names are about a trace on which the monitor blocks no
+    action, and then do not apply to that trace. The decision of the last
+    entry is held by its own values all the same.
+  - What is left with "placed": a reading accepted later with a time not
+    later than the decision of a record (the store takes it when it has no
+    later reading) stands before the tick of that record in a later trace and
+    can show a BLOCK there. For RECENT ON ARRIVAL alarm WITHIN 60 SECONDS: a
+    move allowed at 20 with no reading, then at 30 a reading timed 15 is
+    accepted; the next trace has the arrival at 15 before the tick of the
+    move at 20, and a BLOCK at its act. A reading accepted later with a time
+    before the activation changes the entry after entry 0, where the trace
+    has one (above), in the same way.
+  - The act of a record with "placed" stands at the time of its tick, not of
+    its execution, and a window counts an action by the time of its entry.
+    While a derived factor that a decision reads has another value with the
+    act at its tick than with the act at its execution, the decision is held
+    ("decide again later"): for a total over 60 seconds and a payment decided
+    at 10 and executed at 40, the decisions not earlier than 71 and not later
+    than 100, which are written for a record without "placed".
+  - A decision written in the last second of a period of a calendar window
+    whose action is executed in the next period has its act in the old
+    period of the trace, and the decisions of the new period whose monitors
+    read that window are held until the period ends. (The other way is
+    avoided: a decision whose h rounded up lies in the next period is tried
+    at h rounded down first.)
+
+Out of the contract. The contract of decide: the host clock h is not earlier
+than the activation, and no record of the history is decided before the
+activation, or decided or executed later than h. decide holds, for every
+specification, a host clock earlier than the activation, also within its
+second, and a record decided before the activation; and, for a specification
+with a block DERIVED, a record decided or executed later than h
+(out_of_contract). Without the block decide does not hold a history with such
+a record: its trace is written, and where the decision is then in an earlier
+second than a recorded entry the evaluator rejects it (TIME ORDER), which
+hosts/claude-code/test_gate.py checks for the gate.
+
+A time that a trace cannot print. A trace prints the seconds of the years 1
+to 9999: iso writes the year with four digits, and the reader of a trace
+reads no other time. decide, decide_next and activation hold, with a reason
+that gives the time as the host gave it (unprintable; an int of more digits
+than Python prints by the number of its bits), a host clock (h, and until of
+activation) that is not a finite number of seconds from
+0001-01-01T00:00:00Z to 9999-12-31T23:59:59Z, or that is neither a Decimal
+nor an int (a float, which is not exact, a bool, None, a string; an int is
+read as the Decimal of that number), and a time of the activation, of the
+decision or the execution of a record of the history or of a reading of the
+store that is not such a number of seconds. The answers of the host are then
+not read and the store is returned as it was given; the other reasons that
+are given are those that need no time: of the form of the factors, of an
+event that the library never writes (activation), of an action that waits
+(decide_next). A reading that the host gives with such a time is not accepted
+(accept), and the action is held. settle does not check the time of an
+execution: decide and decide_next hold the history that has the record it
+writes with such a time. A host clock or one of these recorded times with
+more than 1000 decimal places is held in the same way, with the reason of a
+time with more digits than the library computes exactly, and a reading given
+with such a time is not accepted: the library keeps every digit of a time,
+and a time of 10**9 decimal places does not fit in memory.
+
+The lines of the report about obligations are not read for the decision.
+Every time of the trace is within a second of its exact time, but for the act
+of a record with "placed" and the entry of a reading before the activation,
+so these lines are exact to two seconds at best: an execution rounded down
+can show before a deadline it missed by less than a second, a decision
+written at h rounded up can show a deadline as passed that has not passed
+yet, and the act of a record with "placed" shows at the time of its decision,
+however long its execution took. An obligation whose action is named with
 arguments is never fulfilled in this trace, which writes actions without
 arguments.
+
+Derived factors (a block DERIVED; the list (derived ...) of the evaluator) are
+computed by the evaluator from the trace, so the trace must have every event
+they read. This library writes two kinds of event: the actions of the history,
+without arguments, which judge allowed and so a monitor decides, and the
+arrivals of the factors under MAX_AGE (ON_STALE BLOCK, or ON_STALE USE_LAST when
+a derived factor reads the arrival). A specification with a derived
+factor over any other event (an action with arguments, an action that no
+monitor decides as it is written, the arrival of a factor without MAX_AGE)
+holds every action, at the activation and at every decision (unwritten): its value would be
+that of an event that never happened, a count or a sum of 0 or a phase not yet
+begun, which allows what a limit on it should block.
+
+The form of the factors. spec_factors writes with every factor the conditions
+of the monitors, under the key "monitors", as {"actions": [...], "form":
+"triel-host-monitors/1"}, and, for a specification with a block DERIVED, its
+derived factors under the key "derived". decide and activation hold every
+action, with a reason that says to read the specification again with
+spec_factors, for a dict that does not keep the two keys in this form
+(form_reasons), whatever the two keys hold and never with an exception: a key
+that only some factors have or whose values differ, a value of another form,
+an action of "derived" without a monitor with a condition; and decide holds
+an action whose monitors read a name that is neither a factor nor a derived
+factor of the dict, as the dict of a specification with a block DERIVED does
+once "derived" is taken out of it. "Whatever the two keys hold" is said of the
+values that JSON gives (dicts, lists, strings, numbers, true, false, null) and
+of a list that contains itself; an object with methods of its own for
+comparing or for its length is not such a value. The limit: a dict in this
+form whose conditions or table were changed by hand, or that was read from
+another specification, is not detected, since nothing in the dict says which
+specification it is of.
 
 What the host gives for each declared factor (answers):
   - a factor without MAX_AGE: its value, or None for "no value";
@@ -44,7 +295,10 @@ A name that is not a declared factor, a field that its record type does not
 declare, a declared factor without an answer and a value of another type are
 errors, never coerced: triel check does not reject an unknown name in the
 data, and under DEFAULT(f, d) or PRESENT(f) AND ... a factor that is missing
-or misspelt would allow the action.
+or misspelt would allow the action. A derived name of the block DERIVED has no
+answer: its value is computed by the evaluator from the trace, which removes
+whatever is sent under it (run_xe_sent_ignored); an answer under it is refused
+with a reason that says so, since the host that sends it believes it is read.
 
 The readings of the factors with MAX_AGE are kept in a store (a dict that the
 host keeps between decisions): for each factor the accepted readings, their
@@ -71,17 +325,21 @@ check (that of judge) and the ticket of decide_next, holds a ticket decided
 before the outcome of an earlier action was settled, and otherwise records the
 action as waiting for its outcome, a seq the host saves before the action
 goes; settle takes the outcome of that action, with its ticket, once the host
-knows it: the time of its execution, which enters the history, or None for an
-action not executed, which never does.
+knows it: the time of its execution, which enters the history with the
+"placed" of the ticket, or None for an action not executed, which never does.
 """
+import json
+import math
 import re
 import sys
 from datetime import datetime, timedelta, timezone
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation
+from decimal import (ROUND_CEILING, ROUND_FLOOR, Context, Decimal, DivisionByZero, Inexact,
+                     InvalidOperation, Overflow)
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from triel_to_core import Translation, ident, parser, subtrees, tokens  # noqa: E402
+from triel_to_core import (Translation, ident, monitored_actions, parser, show_action,  # noqa: E402
+                           subtrees, tokens)
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 ISO = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]+)?Z")
@@ -115,9 +373,20 @@ NO_NEW_READING = _NoNewReading()
 
 # --- Times ------------------------------------------------------------------
 
+# The arithmetic of times and of sums: every sum and difference is computed in this
+# context, with 1000 significant digits, and one that needs more raises
+# decimal.Inexact, so that nothing is rounded: seconds then refuses the time
+# (ValueError) and decide holds the action. Comparisons of Decimals are exact in
+# every context.
+EXACT = Context(prec=1000, traps=[InvalidOperation, DivisionByZero, Overflow, Inexact])
+INEXACT = ("a time or a number with more digits than this library computes exactly "
+           f"({EXACT.prec} significant digits)")
+
+
 def seconds(t) -> Decimal:
-    """The exact seconds since the epoch of a time; ValueError otherwise. A
-    float or a bool is not a time: a float is not exact."""
+    """The exact seconds since the epoch of a time; ValueError otherwise, also
+    for a time whose seconds need more digits than EXACT has. A float or a bool
+    is not a time: a float is not exact."""
     if isinstance(t, bool) or isinstance(t, float):
         raise ValueError(f"not a time: {t!r}")
     if isinstance(t, int):
@@ -131,7 +400,9 @@ def seconds(t) -> Decimal:
             raise ValueError(f"a time without a time zone: {t!r}")
         d = t - EPOCH
         whole = Decimal(d.days * 86400 + d.seconds)
-        return whole + Decimal(d.microseconds) / 1000000 if d.microseconds else whole
+        if not d.microseconds:
+            return whole
+        return EXACT.add(whole, EXACT.divide(Decimal(d.microseconds), Decimal(1000000)))
     if isinstance(t, str):
         m = ISO.fullmatch(t)
         if m:
@@ -139,7 +410,12 @@ def seconds(t) -> Decimal:
                 base = datetime(*map(int, m.groups()[:6]), tzinfo=timezone.utc)
             except ValueError:
                 raise ValueError(f"not a time: {t!r}") from None
-            return seconds(base) + (Decimal("0" + m.group(7)) if m.group(7) else 0)
+            if not m.group(7):
+                return seconds(base)
+            try:  # the fraction as it is written, however many digits: not in 28 digits
+                return EXACT.add(seconds(base), Decimal("0" + m.group(7)))
+            except Inexact:
+                raise ValueError(f"not a time that this library computes exactly: {t!r}") from None
         try:
             return seconds(Decimal(t))
         except InvalidOperation:
@@ -156,8 +432,12 @@ def floor_s(x: Decimal) -> int:
 
 
 def iso(n: int) -> str:
-    """A whole number of seconds as the ISO-8601 UTC time of a trace."""
-    return (EPOCH + timedelta(seconds=n)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    """A whole number of seconds as the ISO-8601 UTC time of a trace, the year
+    with four digits (strftime leaves the zeros of a year before 1000 to the
+    platform). OverflowError for a second outside the years 1 to 9999: printable
+    says beforehand whether a trace can print a time."""
+    t = EPOCH + timedelta(seconds=n)
+    return f"{t.year:04d}-{t.month:02d}-{t.day:02d}T{t.hour:02d}:{t.minute:02d}:{t.second:02d}Z"
 
 
 def exact(x: Decimal) -> str:
@@ -165,12 +445,135 @@ def exact(x: Decimal) -> str:
     return format(x, "f")
 
 
+def iso_time(x: Decimal) -> str:
+    """An exact time as ISO-8601 in UTC, with its fraction of a second where it
+    has one, for the reasons of a hold."""
+    n = floor_s(x)
+    f = EXACT.subtract(x, n)
+    return iso(n) if f == 0 else iso(n)[:-1] + format(f, "f")[1:].rstrip("0") + "Z"
+
+
+# The times that a trace can print: the seconds of the years 1 to 9999, which iso
+# writes and the reader of a trace reads back.
+FIRST_SECOND = (datetime(1, 1, 1, tzinfo=timezone.utc) - EPOCH) // timedelta(seconds=1)
+LAST_SECOND = (datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone.utc) - EPOCH) // timedelta(seconds=1)
+NO_TIME = "is not a time that a trace can print (0001-01-01T00:00:00Z to 9999-12-31T23:59:59Z)"
+NO_CLOCK = "is not a Decimal or an int of seconds"
+
+
+def printable(x) -> bool:
+    """Whether x is a time that a trace can print: a number of seconds (a
+    Decimal or an int; not a bool, and not a float, which is not exact) that is
+    finite and neither earlier than 0001-01-01T00:00:00Z nor later than
+    9999-12-31T23:59:59Z, so that its second, rounded down or rounded up, is of
+    the years 1 to 9999."""
+    if isinstance(x, bool) or not isinstance(x, (int, Decimal)):
+        return False
+    if isinstance(x, Decimal) and not x.is_finite():
+        return False
+    return FIRST_SECOND <= x <= LAST_SECOND
+
+
+def _decimal(v):
+    """The Decimal of a time as a record keeps it (exact), or None for a value
+    that is no number."""
+    try:
+        return Decimal(v)
+    except (ArithmeticError, TypeError, ValueError):
+        return None
+
+
+def _too_fine(x) -> bool:
+    """Whether a number of seconds has more decimal places than EXACT has digits.
+    The library keeps a time with every digit (exact), and a time of 10**9
+    decimal places does not fit in memory: decide, decide_next and activation
+    hold such a clock or recorded time, with the reason INEXACT, and accept does
+    not take a reading with such a time, with the same reason."""
+    return isinstance(x, Decimal) and x.is_finite() and x.as_tuple().exponent < -EXACT.prec
+
+
+def _shown(x) -> str:
+    """x for a reason: a number as str gives it, any other value as repr does;
+    an int of more digits than Python prints by the number of its bits."""
+    try:
+        return repr(x) if isinstance(x, bool) or not isinstance(x, (int, float, Decimal)) else str(x)
+    except ValueError:
+        return f"(an int of {x.bit_length()} bits)"
+
+
+def _clock(h):
+    """A host clock that is an int of seconds as the Decimal of that number."""
+    return Decimal(h) if isinstance(h, int) and not isinstance(h, bool) else h
+
+
+def unprintable(h, activation_record: dict = None, history: list = (), store: dict = None,
+                until=None) -> list:
+    """The reasons to hold every action for a time that a trace cannot print
+    (printable), each with the time as _shown gives it: the host clock h; until,
+    the clock that activation takes besides h; the time of the activation; the
+    decision or the execution of a record of the history, for the first such
+    record of the list; and, for each factor of the store, the first time of an
+    accepted reading, or else of its two readings with one time, that is such a
+    time. A clock that is neither a Decimal nor an int (a float, a bool, None, a
+    string) has the reason "is not a Decimal or an int of seconds". When one of
+    these times has more than 1000 decimal places (_too_fine), the reason
+    INEXACT comes last, once. When there is such a reason, decide, decide_next
+    and activation compute nothing else with a time and do not read the answers:
+    to compare, to round or to print such a time can raise."""
+    reasons, fine = [], []
+
+    def clock(what, x, end):
+        if isinstance(x, bool) or not isinstance(x, (int, Decimal)):
+            reasons.append(f"{what} {_shown(x)}{end} {NO_CLOCK}")
+        elif not printable(x):
+            reasons.append(f"{what} {_shown(x)}{end} {NO_TIME}")
+        else:
+            fine.append(_too_fine(x))
+
+    def recorded(v) -> bool:
+        d = _decimal(v)
+        if d is None or not printable(d):
+            return False
+        fine.append(_too_fine(d))
+        return True
+    clock("the host clock", h, "")
+    if until is not None:
+        clock("the host clock after the answers,", until, ",")
+    if activation_record is not None and not recorded(activation_record["time"]):
+        reasons.append(f"the activation: its time {_shown(activation_record['time'])} {NO_TIME}")
+    for k, x in enumerate(history):
+        bad = [f"its {what} {_shown(x[key])}" for key, what in (("decided", "decision"),
+                                                                 ("executed", "execution"))
+               if not recorded(x[key])]
+        if bad:
+            reasons.append(f"record {k} ({x['subject']} {x['action']}): {bad[0]} {NO_TIME}")
+            break
+    for name, s in (store or {}).items():
+        times = [r[0] for r in s["accepted"]] + ([] if s["conflict"] is None else [s["conflict"]])
+        for t in times:
+            if not recorded(t):
+                reasons.append(f"factor {name}: the time {_shown(t)} of a reading of the store {NO_TIME}")
+                break
+    return reasons + ([INEXACT] if any(fine) else [])
+
+
 # --- The factors of the specification ---------------------------------------
+
+FORM = "triel-host-monitors/1"  # the form of the key "monitors" that spec_factors writes
+
 
 def spec_factors(source: str) -> dict:
     """The declared factors, read with the translator: name -> {"type": the
     type of the core, "stale": "block" (MAX_AGE ... ON_STALE BLOCK), "use_last"
-    (MAX_AGE ... ON_STALE USE_LAST) or "none", "max_age": seconds or None}.
+    (MAX_AGE ... ON_STALE USE_LAST) or "none", "max_age": seconds or None,
+    "monitors": {"actions": the conditions of the monitors of each action, a
+    list of [subject, action, conditions], "form": FORM} (monitor_conditions
+    below)}, and, when the specification has a block DERIVED, "derived": its
+    derived factors (derived below); "monitors" and "derived" are the same in
+    every entry, so that a host that keeps the dict as JSON, as
+    hosts/claude-code/gate.py keeps it, keeps them too, and decide reads nothing
+    else of the specification. decide holds a dict whose "monitors" or "derived"
+    are not in this form (form_reasons).
     HostError if the translator rejects the specification. source is the text
     of the file decoded as UTF-8, with its line ends as they are and its byte
     order mark not dropped: not the text that read_specification of
@@ -201,7 +604,257 @@ def spec_factors(source: str) -> dict:
             out[str(name)] = {"type": ty, "stale": "use_last", "max_age": None}
         else:
             out[str(name)] = {"type": ty, "stale": "none", "max_age": None}
+    table = next((x[1:] for x in tr.core[1:] if x[0] == "derived"), None)
+    pairs = monitored_actions(tr.core)
+    if table is not None:
+        acts = sorted([p["subject"], p["action"]] for p in pairs
+                      if p["monitors"] and not p["composite_prohibitions"]
+                      and all(a == p["action"] for a in p["monitor_actions"].values()))
+        info = json.loads(json.dumps({"table": table, "actions": acts}))
+        for f in out.values():
+            f["derived"] = info
+    terms = next(x[1:] for x in tr.core[1:] if x[0] == "terms")
+    mon = json.loads(json.dumps({"actions": sorted(
+        [p["subject"], p["action"], [terms[i - 1][3] for i in p["monitors"]]] for p in pairs
+        if p["monitors"]), "form": FORM}))
+    for f in out.values():
+        f["monitors"] = mon
     return out
+
+
+def _int(x) -> bool:
+    """An integer of JSON: an int that is not a bool."""
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def _kept(factors, key: str):
+    """How the dict of factors keeps a key that spec_factors writes with every
+    factor: ("none", None) when no factor has it, ("all", value) when every
+    factor has it with equal values, ("some", None) when only some factors have
+    it or the dict has no factor, ("differ", None) when its values differ or
+    cannot be compared."""
+    if not isinstance(factors, dict) or not factors or \
+            not all(isinstance(f, dict) for f in factors.values()):
+        return "some", None
+    have = [f[key] for f in factors.values() if key in f]
+    if not have:
+        return "none", None
+    if len(have) < len(factors):
+        return "some", None
+    try:
+        if any(v is not have[0] and v != have[0] for v in have[1:]):
+            return "differ", None
+    except Exception:  # values that cannot be compared (too deep, or a NaN that signals)
+        return "differ", None
+    return "all", have[0]
+
+
+def _monitors_ok(m) -> bool:
+    """The form of "monitors": {"actions": a list of [str, str, list], "form": FORM}."""
+    return (isinstance(m, dict) and set(m) == {"actions", "form"}
+            and isinstance(m["form"], str) and m["form"] == FORM and isinstance(m["actions"], list)
+            and all(isinstance(x, list) and len(x) == 3 and isinstance(x[0], str)
+                    and isinstance(x[1], str) and isinstance(x[2], list) for x in m["actions"]))
+
+
+def _path_ok(x) -> bool:
+    return isinstance(x, list) and len(x) >= 2 and x[0] == "path" and all(isinstance(n, str) for n in x[1:])
+
+
+PLACES = 4300  # the decimal places of an argument of an action that _event_ok lets show_action print
+
+
+def _event_ok(ev) -> bool:
+    """An event of an element of (derived ...): ["arrive", factor], or ["act",
+    subject, action] with the action a name, or an action with arguments as the
+    translator writes it: a list whose arguments are lists and that show_action
+    prints, whatever it raises otherwise. A decimal argument ["dec", m, k] is
+    looked at before show_action, which computes ten to the power k: m and k are
+    whole numbers and k is from 0 to PLACES. The translator writes no more decimal
+    places while Python limits the digits of an integer that it reads to 4300
+    (sys.get_int_max_str_digits): it reads a literal of at most 4300 digits, so it
+    writes at most 4299 places, and show_action prints such an argument. With that
+    limit show_action does not print a number whose denominator in lowest terms is
+    ten to the power 4300, so ["dec", 1, 4300] is not in the form and ["dec", 0,
+    4300] is."""
+    if not isinstance(ev, list) or not ev:
+        return False
+    if ev[0] == "arrive":
+        return len(ev) == 2 and isinstance(ev[1], str)
+    if ev[0] != "act" or len(ev) != 3 or not isinstance(ev[1], str):
+        return False
+    if isinstance(ev[2], str):
+        return True
+    try:
+        if not isinstance(ev[2], list) or not all(isinstance(x, list) and x for x in ev[2][2:]):
+            return False
+        if any(x[0] == "dec" and not (len(x) == 3 and _int(x[1]) and _int(x[2]) and 0 <= x[2] <= PLACES)
+               for x in ev[2][2:]):
+            return False
+        return isinstance(show_action(ev[2]), str)
+    except Exception:  # a value that the translator does not write
+        return False
+
+
+def _window_ok(w) -> bool:
+    return isinstance(w, list) and ((len(w) == 2 and w[0] == "sliding" and _int(w[1])) or
+                                    (len(w) == 3 and w[0] == "calendar" and _int(w[1]) and _int(w[2])))
+
+
+def _element_ok(e) -> bool:
+    """An element of (derived ...) as the translator writes it: the kind, the
+    path of the derived name, and for a kind that this library computes its
+    parts as derived_value reads them. An element of another kind passes: place
+    holds a decision whose monitors read it (derived_value)."""
+    if not (isinstance(e, list) and len(e) >= 2 and isinstance(e[0], str) and _path_ok(e[1])
+            and len(e[1]) == 2):
+        return False
+    k = e[0]
+    if k in ("sum", "tot"):
+        return len(e) == 5 and _path_ok(e[2]) and _window_ok(e[3]) and _event_ok(e[4])
+    if k == "cnt":
+        return len(e) == 4 and _window_ok(e[2]) and _event_ok(e[3])
+    if k in ("recent", "running", "over"):
+        return len(e) == 4 and _event_ok(e[2]) and _int(e[3])
+    if k == "since":
+        return len(e) == 5 and _event_ok(e[2]) and _event_ok(e[3]) and _int(e[4])
+    if k == "past":
+        return len(e) == 4 and _path_ok(e[2]) and _int(e[3])
+    return True
+
+
+def _derived_ok(d) -> bool:
+    """The form of "derived": {"table": a list of elements of (derived ...),
+    "actions": a list of [str, str]}."""
+    return (isinstance(d, dict) and set(d) == {"table", "actions"}
+            and isinstance(d["table"], list) and isinstance(d["actions"], list)
+            and all(isinstance(x, list) and len(x) == 2 and isinstance(x[0], str)
+                    and isinstance(x[1], str) for x in d["actions"])
+            and all(_element_ok(e) for e in d["table"]))
+
+
+def derived(factors: dict):
+    """The derived factors of the specification as spec_factors gives them with
+    every factor, {"table": the elements of the list (derived ...) that the
+    translator writes, in its order, "actions": the actions [subject, action]
+    that this library can write, those that judge can allow: a monitor decides
+    the action as it is written, without arguments, every monitor of it names
+    it without arguments, and no composite term names it}, or None without a
+    block DERIVED, and for a dict that does not keep it in this form with every
+    factor (form_reasons then holds the action)."""
+    state, d = _kept(factors, "derived")
+    return d if state == "all" and _derived_ok(d) else None
+
+
+OLDER = ("the factors were read by an older library, which does not keep the monitors of the "
+         "specification: read the specification again with spec_factors")
+
+
+def form_reasons(factors, subject: str = None, action: str = None) -> list:
+    """The reason to hold every action when the dict of factors does not keep
+    the monitors and the derived factors in the form that spec_factors writes
+    (one reason, or none): the specification is read again with spec_factors.
+    The form: every factor has the key "monitors", with equal values,
+    {"actions": a list of [subject, action, conditions], "form": FORM}; the key
+    "derived" is with every factor or with none, with equal values, {"table",
+    "actions"} as derived gives them; every action of derived["actions"] has an
+    element of the monitors with a condition; and, for the action that is
+    decided, every name that the conditions of its monitors read is a declared
+    factor or a derived name of the table. A dict in this form whose conditions
+    or table were changed by hand, or that was read from another specification,
+    is not detected: nothing in the dict says which specification it is of."""
+    def again(why):
+        return [f"the factors are not in the form that spec_factors writes ({why}): read the "
+                "specification again with spec_factors"]
+    if not isinstance(factors, dict) or not factors or \
+            not all(isinstance(f, dict) for f in factors.values()):
+        return again("not a dict of factors")
+    state, m = _kept(factors, "monitors")
+    if state == "none" or (state == "all" and m is None):
+        return [OLDER]
+    if state != "all":
+        return again("the key monitors is not with every factor" if state == "some" else
+                     "the values of the key monitors differ")
+    if not _monitors_ok(m):
+        return again(f"the key monitors is not {{actions, form}} with the form {FORM} and a list "
+                     "of actions [subject, action, conditions]")
+    state, d = _kept(factors, "derived")
+    if state in ("some", "differ"):
+        return again("the key derived is not with every factor" if state == "some" else
+                     "the values of the key derived differ")
+    if state == "all" and not _derived_ok(d):
+        return again("the key derived is not {table, actions} with the derived factors as the "
+                     "translator writes them")
+    names = set(factors)
+    if state == "all":
+        names |= {e[1][1] for e in d["table"]}
+        for s, a in d["actions"]:
+            cs = [c for s2, a2, c in m["actions"] if (s2, a2) == (s, a)]
+            if not cs or not all(cs):
+                return again(f"the action {s} {a} of the key derived has no monitor with a "
+                             "condition in the key monitors")
+    if subject is not None:
+        for s, a, c in m["actions"]:
+            if (s, a) == (subject, action):
+                unknown = sorted(names_read(c) - names)
+                if unknown:
+                    return again(f"the monitors of {subject} {action} read {unknown[0]}, which is "
+                                 "neither a declared factor nor a derived factor of the dict")
+    return []
+
+
+def derived_names(factors: dict) -> list:
+    """The derived names of the specification, in the order of the block."""
+    d = derived(factors)
+    return [] if d is None else [str(e[1][1]) for e in d["table"]]
+
+
+def events(element) -> list:
+    """The events that an element of (derived ...) reads: the event of SUM,
+    TOTAL, COUNT, RECENT, RUNNING and OVER, the event and the reset of RUNNING
+    ... RESET ON; none for PAST."""
+    k = element[0]
+    if k in ("sum", "tot"):
+        return [element[4]]
+    if k == "cnt":
+        return [element[3]]
+    if k in ("recent", "running", "over"):
+        return [element[2]]
+    if k == "since":
+        return [element[2], element[3]]
+    return []
+
+
+def unwritten(factors: dict) -> list:
+    """The reasons to hold every action of a specification with an event of a
+    derived factor that this library never writes, so that the derived value
+    would be that of an event that never happened (a count or a sum of 0, a
+    phase not yet begun), whatever the host did:
+      - an action with arguments: the library writes an action without them;
+      - an action that judge never allows: it never enters the history;
+      - the arrival of a factor without MAX_AGE: it has no time of its
+        source, and the library writes no arrive entry for it."""
+    d = derived(factors)
+    if d is None:
+        return []
+    actions = {(s, a) for s, a in d["actions"]}
+    reasons = []
+    for e in d["table"]:
+        name = e[1][1]
+        for ev in events(e):
+            if ev[0] == "act" and not isinstance(ev[2], str):
+                reasons.append(f"derived factor {name}: the event {ev[1]} {show_action(ev[2])} has "
+                               "arguments, and this library writes an action without its arguments: "
+                               "the trace never has the event")
+            elif ev[0] == "act" and (ev[1], ev[2]) not in actions:
+                reasons.append(f"derived factor {name}: no monitor decides the action {ev[1]} {ev[2]} "
+                               "as this library writes it, so the library never allows it: the trace "
+                               "never has the event")
+            elif ev[0] == "arrive" and factors.get(ev[1], {}).get("stale") not in ("block", "use_last"):
+                reasons.append(f"derived factor {name}: the event ARRIVAL {ev[1]} is the arrival of a "
+                               "factor without MAX_AGE, which has no time of its source, and this "
+                               "library writes no arrive entry for it: the trace never has the event")
+    return reasons
 
 
 def with_max_age(f: dict) -> bool:
@@ -274,11 +927,16 @@ def _type_text(ty) -> str:
 
 
 def check_names(factors: dict, answers: dict, reasons: list):
-    """Every declared factor has an answer, and every answer is of a declared factor."""
+    """Every declared factor has an answer, and every answer is of a declared
+    factor; an answer under a derived name is refused with its own reason."""
     if not isinstance(answers, dict):
         raise HostError(f"the answers of the host are not a dict: {answers!r}")
+    names = set(derived_names(factors))
     for name in answers:
-        if name not in factors:
+        if name in names:
+            reasons.append(f"{name}: a derived name of the specification, computed from the "
+                           "trace: the host gives no value for it")
+        elif name not in factors:
             reasons.append(f"{name}: not a factor of the specification")
     for name in factors:
         if name not in answers:
@@ -296,7 +954,12 @@ def accept(factors: dict, store: dict, answers: dict, h: Decimal):
         changes nothing; with the same time and another value the action is
         held until a later reading: "factor F: two readings with one time";
       - a reading later than h is kept, and the action is held while any kept
-        reading is later than h: "factor F: a reading from the future"."""
+        reading is later than h: "factor F: a reading from the future";
+      - a reading whose time is not a time that a trace can print (printable)
+        is not accepted and changes nothing: "factor F: the time T of the
+        reading is not a time that a trace can print (...)"; nor is a reading
+        whose time has more than 1000 decimal places (_too_fine), with the
+        reason INEXACT."""
     store = {f: {"accepted": [list(r) for r in s["accepted"]], "conflict": s["conflict"]}
              for f, s in store.items()}
     reasons = []
@@ -320,6 +983,13 @@ def accept(factors: dict, store: dict, answers: dict, h: Decimal):
                 continue
             except HostError as e:
                 reasons.append(str(e))
+                continue
+            if not printable(t):
+                reasons.append(f"factor {name}: the time {t} of the reading {NO_TIME}")
+                continue
+            if _too_fine(t):
+                if INEXACT not in reasons:
+                    reasons.append(INEXACT)
                 continue
             last = Decimal(s["accepted"][-1][0]) if s["accepted"] else None
             if last is None or t > last:
@@ -373,6 +1043,705 @@ def state_data(factors: dict, store: dict, answers: dict, h: Decimal, reasons: l
     return data
 
 
+# --- Derived factors: what the monitors of an action read -----------------------
+
+def arrivals_read(factors: dict) -> set:
+    """The factors whose arrival a derived factor reads (ARRIVAL f)."""
+    d = derived(factors)
+    return set() if d is None else {ev[1] for e in d["table"] for ev in events(e) if ev[0] == "arrive"}
+
+
+def written(factors: dict) -> list:
+    """The factors whose accepted readings are arrive entries: those under
+    ON_STALE BLOCK, and those under ON_STALE USE_LAST whose arrival a derived
+    factor reads; in the order of the block FACTORS."""
+    read = arrivals_read(factors)
+    return [n for n, f in factors.items()
+            if f["stale"] == "block" or (f["stale"] == "use_last" and n in read)]
+
+
+def monitor_conditions(factors: dict, subject: str, action: str):
+    """The conditions of the monitors of the action of subject, the prohibitions
+    s MUST_NOT a WHEN c that triel_to_core.monitored_actions gives for it, in the
+    form of the core ([] for an action that no monitor decides); None for factors
+    that do not keep the monitors with every factor in the form that spec_factors
+    writes (form_reasons)."""
+    state, m = _kept(factors, "monitors")
+    if state != "all" or not _monitors_ok(m):
+        return None
+    return [c for s, a, cs in m["actions"] if s == subject and a == action for c in cs]
+
+
+def names_read(conditions: list) -> set:
+    """The names that conditions of the core read: the first name of every path
+    ["path", name, field, ...] in them (a factor, a field of a factor of a record
+    type, or a derived name)."""
+    names, todo, seen = set(), list(conditions), set()
+    while todo:
+        x = todo.pop()
+        if isinstance(x, list) and id(x) not in seen:
+            seen.add(id(x))  # each list once: a list that contains itself ends too
+            if len(x) >= 2 and x[0] == "path" and isinstance(x[1], str):
+                names.add(x[1])
+            else:
+                todo.extend(x)
+    return names
+
+
+def scope(factors: dict, conditions: list):
+    """What the monitors of an action read, for the hold of its decision: the
+    relevant derived factors, the elements of (derived ...) whose names occur in
+    the conditions of its monitors, in the order of the block DERIVED; and the
+    factors read, the declared factors named in those conditions and the factor
+    of a relevant PAST or the summand of a relevant SUM or TOTAL, in the order of
+    the block FACTORS."""
+    names = names_read(conditions)
+    d = derived(factors)
+    rel = [e for e in (d["table"] if d else []) if e[1][1] in names]
+    for e in rel:
+        if e[0] in ("sum", "tot", "past"):
+            names.add(e[2][1])
+    return rel, [n for n in factors if n in names]
+
+
+# --- The values of derived factors (formal/core/CORE.md, section 12.1) --------------
+#
+# A list of entries is a list of (time, event, data): the time a number of seconds
+# (an int in a trace, a Decimal in the exact model), the event ("activate",),
+# ("tick",), ("act", subject, action) or ("arrive", factor), and the data of the
+# entry in the JSON form of the trace. derived_value computes the value of a
+# derived factor at an entry of such a list, by the definitions of the core; the
+# library computes with it both the values by the exact times and the values in
+# the trace it writes, and compares them (decide).
+
+
+def _matches(event: tuple, spec) -> bool:
+    """Whether the event of an entry is the event spec of an element of (derived ...),
+    ["act", subject, action] or ["arrive", factor] (EvAct, EvArrive)."""
+    if spec[0] == "act":
+        return event[0] == "act" and event[1] == spec[1] and event[2] == spec[2]
+    return event[0] == "arrive" and event[1] == spec[1]
+
+
+def fresh_at(entries: list, j: int, name: str, max_age) -> bool:
+    """fresh: an arrival of the factor at an entry i <= j at most max_age seconds
+    before entry j (an age equal to max_age is still fresh)."""
+    tj = entries[j][0]
+    return any(ev == ("arrive", name) and EXACT.subtract(tj, t) <= max_age
+               for t, ev, _ in entries[:j + 1])
+
+
+def _read(entries: list, i: int, path, ages: dict):
+    """The value of the path ["path", factor, field, ...] at entry i in the state
+    with the stale factors removed (blocked): a factor under ON_STALE BLOCK (ages,
+    its MAX_AGE) is absent where it is not fresh; None for no value."""
+    name = path[1]
+    v = entries[i][2].get(name)
+    if v is not None and name in ages and not fresh_at(entries, i, name, ages[name]):
+        return None
+    for field in path[2:]:
+        v = v.get("record", {}).get(field) if isinstance(v, dict) else None
+    return v
+
+
+def _number(v):
+    """The number of a value of the trace ({"dec": ...} or {"int": ...}), or None."""
+    if isinstance(v, dict) and isinstance(v.get("dec"), str) and DECIMAL.fullmatch(v["dec"]):
+        return Decimal(v["dec"])
+    if isinstance(v, dict) and _int(v.get("int")):
+        return Decimal(v["int"])
+    return None
+
+
+def _time_value(v):
+    """The seconds of a time value of the trace ({"time": ...}), or None."""
+    if isinstance(v, dict) and isinstance(v.get("time"), str):
+        try:
+            return seconds(v["time"])
+        except ValueError:
+            return None
+    return None
+
+
+def _period_of(w, t) -> int:
+    """The period of a calendar window ["calendar", P, phi] that contains the time t:
+    floor((t - phi) / P), which for a whole P >= 1 is floor(floor(t - phi) / P). The
+    evaluator rejects a period below 1 (evaluator/Main.hs); so does this function."""
+    if not (_int(w[1]) and w[1] >= 1 and _int(w[2])):
+        raise ValueError(f"a calendar window this library does not compute: {w}")
+    return floor_s(EXACT.subtract(Decimal(t), w[2])) // w[1]
+
+
+def _in_window(w, ti, tj) -> bool:
+    """sliding W: ti at most W seconds before tj; calendar P phi: in the same period."""
+    if w[0] == "sliding":
+        return EXACT.subtract(tj, ti) <= w[1]
+    return _period_of(w, ti) == _period_of(w, tj)
+
+
+def derived_value(element, entries: list, j: int, ages: dict) -> tuple:
+    """The value of the derived factor of an element of (derived ...) at entry j of a
+    list of entries, by the definitions of formal/core/CORE.md 12.1, each with the
+    stale factors removed (ages: the MAX_AGE of each factor under ON_STALE BLOCK):
+      - sum, tot: the strict sum (wsum) of the summand at the entries of the window
+        whose event is the event of the element, each read in its own entry; tot
+        adds the summand at entry j when its event is not that event (wtot, the
+        candidate);
+      - cnt: the number of those entries (wcnt);
+      - recent: an event at most k seconds before entry j (occurred_within);
+      - running, over: the phase of the first event (phase_at);
+      - since: the phase of the first event after the last reset (seg_start,
+        phase_since); an entry that is both a reset and an event is a reset;
+      - past: the time of entry j more than k seconds after the time the factor has
+        at entry j (DPast).
+    Returns ("num", a Decimal or None) or ("bool", a bool or None); None is "no
+    value". ValueError for a kind it does not know."""
+    kind = element[0]
+    tj = entries[j][0]
+    if kind in ("sum", "tot", "cnt"):
+        w, ev = (element[2], element[3]) if kind == "cnt" else (element[3], element[4])
+        went = [i for i in range(j + 1) if _matches(entries[i][1], ev) and _in_window(w, entries[i][0], tj)]
+        if kind == "cnt":
+            return ("num", Decimal(len(went)))
+        total = Decimal(0)
+        parts = went + ([j] if kind == "tot" and not _matches(entries[j][1], ev) else [])
+        for i in parts:
+            n = _number(_read(entries, i, element[2], ages))
+            if n is None:
+                return ("num", None)
+            total = EXACT.add(total, n)
+        return ("num", total)
+
+    def phase(first, k):
+        if first is None:
+            return "NotYet"
+        return "Running" if EXACT.subtract(tj, entries[first][0]) <= k else "Over"
+    if kind == "recent":
+        ev, k = element[2], element[3]
+        return ("bool", any(_matches(e, ev) and EXACT.subtract(tj, t) <= k for t, e, _ in entries[:j + 1]))
+    if kind in ("running", "over"):
+        ev, k = element[2], element[3]
+        first = next((i for i in range(j + 1) if _matches(entries[i][1], ev)), None)
+        return ("bool", phase(first, k) == ("Running" if kind == "running" else "Over"))
+    if kind == "since":
+        ev, reset, k = element[2], element[3], element[4]
+        seg = 0
+        for i in range(j + 1):
+            if _matches(entries[i][1], reset):
+                seg = i + 1
+        first = next((i for i in range(seg, j + 1) if _matches(entries[i][1], ev)), None)
+        return ("bool", phase(first, k) == "Running")
+    if kind == "past":
+        t = _time_value(_read(entries, j, element[2], ages))
+        return ("bool", None if t is None else EXACT.add(t, element[3]) < tj)
+    raise ValueError(f"a kind of derived factor that this library does not compute: {kind}")
+
+
+def show_value(v: tuple) -> str:
+    """A value of derived_value as a reason writes it: a number as it is (9.00, 0,
+    61), true, false, or "no value"."""
+    kind, x = v
+    if x is None:
+        return "no value"
+    if kind == "bool":
+        return "true" if x else "false"
+    return format(x, "f")
+
+
+# --- The exact model and the trace ------------------------------------------------
+#
+# A row is (exact time, event, payload, k): the activation; for the record at the
+# place k of the history a tick at its decision and its act at max(decided,
+# executed), with the data of the record as payload; an arrival for every accepted
+# reading, not later than h, of a factor that the library writes, also one earlier
+# than the activation, with its value as payload. k is None but for a record.
+
+CAP = 5000  # the orders of the entries at one exact time that are listed for one derived factor
+
+
+def _groups(factors: dict, activation_record: dict, history: list, store: dict, h: Decimal) -> list:
+    """The recorded rows of the exact model by exact time, in increasing order:
+    for each time (t, free, arrivals, rest). The rows of the history at one exact
+    time keep their order (the activation first, then for each record its tick
+    before its act, the records in the order of the decisions): free are the acts
+    before the first tick or activation of that time, rest that tick or activation
+    and what follows it. arrivals are the arrivals at that time, one list for each
+    factor in the order of the names, each in the order of the store. An arrival at
+    the exact time of a tick or of the activation is in the data of that entry (the
+    data of a decision are the readings not later than its clock), so in every
+    order of the model it comes before rest; the arrivals of different factors may
+    stand in any order among themselves and among the acts of free."""
+    at = {}
+    rows = [(Decimal(activation_record["time"]), ("activate",), activation_record["data"], None)]
+    for k in decision_order(history):
+        x = history[k]
+        decided = Decimal(x["decided"])
+        rows.append((decided, ("tick",), x["data"], k))
+        executed = max(decided, Decimal(x["executed"]))
+        rows.append((executed, ("act", x["subject"], x["action"]), x["data"], k))
+    for r in rows:
+        at.setdefault(r[0], ([], {}))[0].append(r)
+    for name in written(factors):
+        for t, v in store.get(name, {"accepted": []})["accepted"]:
+            t = Decimal(t)
+            if t <= h:
+                at.setdefault(t, ([], {}))[1].setdefault(name, []).append((t, ("arrive", name), v, None))
+    groups = []
+    for t in sorted(at):
+        hs, arr = at[t]
+        k = 0
+        while k < len(hs) and hs[k][1][0] == "act":
+            k += 1
+        groups.append((t, hs[:k], [arr[n] for n in sorted(arr)], hs[k:]))
+    return groups
+
+
+def _in_order(group: tuple) -> list:
+    """The rows of a group in one of the orders of the model: the acts of free,
+    the arrivals in the order of the names of their factors, then rest. The
+    trace has them in this order (placed_entries), with two differences: the
+    activation is written first, as entry 0, so the arrivals at its exact time
+    stand after it, where the model has them before it; and the act of a record
+    with "placed" is written right after its tick."""
+    _, free, arrivals, rest = group
+    return free + [r for seq in arrivals for r in seq] + rest
+
+
+def _merges(seqs: list):
+    """Every interleaving of the sequences, each keeping its own order; the first
+    is the sequences one after another. A loop, not a function that calls itself:
+    the rows at one exact time can be more than Python lets calls stand in one
+    another."""
+    seqs = [s for s in seqs if s]
+    total = sum(len(s) for s in seqs)
+    at = [0] * len(seqs)  # the rows of each sequence that are placed
+    path, rows = [], []  # the sequence of each placed row, and the placed rows
+    i = 0  # the sequence that is tried next at this place
+    while True:
+        if len(rows) == total:
+            yield list(rows)
+            i = len(seqs)  # nothing more at this place: go back
+        while i < len(seqs) and at[i] == len(seqs[i]):
+            i += 1
+        if i < len(seqs):
+            rows.append(seqs[i][at[i]])
+            at[i] += 1
+            path.append(i)
+            i = 0
+        elif path:
+            i = path.pop()
+            at[i] -= 1
+            rows.pop()
+            i += 1
+        else:
+            return
+
+
+def _count(seqs: list) -> int:
+    """The number of interleavings of the sequences: the multinomial coefficient
+    of their lengths."""
+    n, total = 1, 0
+    for s in seqs:
+        total += len(s)
+        n *= math.comb(total, len(s))
+    return n
+
+
+def _choices(lists: list):
+    """Every choice of one element of each list, as a list, the last list
+    changing first: one choice, the empty one, when there is no list, and none
+    when one of the lists is empty."""
+    if any(not x for x in lists):
+        return
+    at = [0] * len(lists)
+    while True:
+        yield [x[i] for x, i in zip(lists, at)]
+        k = len(lists) - 1
+        while k >= 0 and at[k] == len(lists[k]) - 1:
+            at[k] = 0
+            k -= 1
+        if k < 0:
+            return
+        at[k] += 1
+
+
+def _with_data(rows: list, before: dict = None) -> list:
+    """Entries (time, event, data) from rows (time, event, payload, ...): an
+    arrive entry has the data of the entry before it (before, for the first) with
+    the new value; any other entry the data of its payload."""
+    out, cur = [], dict(before or {})
+    for r in rows:
+        if r[1][0] == "arrive":
+            cur = dict(cur)
+            cur[r[1][1]] = r[2]
+        else:
+            cur = dict(r[2])
+        out.append((r[0], r[1], cur))
+    return out
+
+
+class _TooMany(Exception):
+    """More than CAP orders of the entries at one exact time can change a derived factor."""
+
+
+def _orders(element, groups: list, tj: Decimal, names: set) -> list:
+    """For each group, the orders of its rows that are listed for the value of the
+    derived factor of the element at a decision at tj: every order of the model that
+    can give the factor another value, or one order where none can. The value over
+    the lists of entries that take one of these orders in every group is then the
+    value over every order of the model (_exact_values). names: the factors whose
+    readings are rows (written). The reasons, by the definitions of derived_value,
+    where the rows of one group have one time and the groups come in the order of
+    their times:
+      - cnt, recent: the value reads the events and the times of the entries, not
+        their order. running, over: it reads the time of the first event, the least
+        time of an event. past: it reads the data of the decision and, for a factor
+        under ON_STALE BLOCK, the times of its arrivals. No order changes them.
+      - since: it reads which events come after the last reset, and the time of the
+        first of them. The last reset is in the last group with a reset; an event of
+        an earlier group is before it and an event of a later group after it, in every
+        order. So only the order of the events and the resets of that group among
+        themselves can change the value: its acts of free when one of them is an
+        event or a reset, and its arrivals of the factor of the event and of the
+        reset, are listed in every order; its other arrivals stand after them.
+      - sum, tot: it reads the entries of the event in the window, which no order
+        changes, and the summand in the data of each. When the event is an action,
+        that is the data of its record. When it is ARRIVAL f, the data of an arrive
+        entry are those of the entry before it, and the summand in them is that of
+        the last row of the history before it (the summand is not a factor whose
+        readings are rows): in a group in the window with an arrival of f and an act
+        of free, the acts of free and the arrivals of f are listed in every order,
+        and of the orders that give the same sum of the summand at those arrivals
+        one is kept. The summand after the group is that of the last row of the
+        history in it, the same in every order, so the groups do not depend on each
+        other.
+      - a summand that is itself a factor whose readings are rows (the translator
+        refuses MAX_AGE on a summand, so spec_factors gives none): every order of
+        every group is listed.
+    For a kind that this library does not compute one order is given: derived_value
+    refuses it. _TooMany when one group alone has more than CAP orders to list."""
+    kind = element[0]
+    out = [[_in_order(g)] for g in groups]
+
+    def every(i, seqs, then):
+        if _count(seqs) > CAP:
+            raise _TooMany()
+        out[i] = [m + then for m in _merges(seqs)]
+
+    if kind in ("cnt", "recent", "running", "over", "past"):
+        return out
+    if kind == "since":
+        ev, reset = element[2], element[3]
+        last = None
+        for i, g in enumerate(groups):
+            if any(_matches(r[1], reset) for r in _in_order(g)):
+                last = i
+        if last is not None:
+            _, free, arrivals, rest = groups[last]
+            def reads(seq):
+                return any(_matches(r[1], ev) or _matches(r[1], reset) for r in seq)
+            first = [s for s in arrivals if reads(s)]
+            others = [r for s in arrivals if not reads(s) for r in s]
+            if reads(free):
+                every(last, [free] + first, others + rest)
+            else:
+                every(last, first, others + rest)
+                out[last] = [free + m for m in out[last]]
+        return out
+    if kind not in ("sum", "tot"):
+        return out
+    if element[2][1] not in names:
+        w, ev = element[3], element[4]
+        if ev[0] != "arrive":
+            return out
+        before = {}
+        for i, g in enumerate(groups):
+            t, free, arrivals, rest = g
+            mine = [s for s in arrivals if s[0][1][1] == ev[1]]
+            if free and mine and _in_window(w, t, tj):
+                others = [r for s in arrivals if s[0][1][1] != ev[1] for r in s]
+                every(i, [free] + mine, others + rest)
+                kept, sums = [], []
+                for m in out[i]:
+                    entries = _with_data(m, before)
+                    total = Decimal(0)
+                    for n, x in enumerate(entries):
+                        if total is not None and _matches(x[1], ev):
+                            v = _number(_read(entries, n, element[2], {}))
+                            total = None if v is None else EXACT.add(total, v)
+                    if not any((total is None) == (u is None) and total == u for u in sums):
+                        sums.append(total)
+                        kept.append(m)
+                out[i] = kept
+            before = _with_data(_in_order(g), before)[-1][2]
+        return out
+    for i, g in enumerate(groups):
+        every(i, [g[1]] + g[2], g[3])
+    return out
+
+
+def _exact_values(element, groups: list, tail: list, ages: dict, names: set) -> list:
+    """The values of the derived factor of the element at the tick of the decision
+    (the first entry of tail) over every order of the entries at one exact time
+    (_orders), each value once, in the order false, true, the numbers upwards, "no
+    value". _TooMany when more than CAP lists of entries would be computed."""
+    orders = _orders(element, groups, tail[0][0], names)
+    n = 1
+    for o in orders:
+        n *= len(o)
+        if n > CAP:
+            raise _TooMany()
+    values = []
+    for combo in _choices(orders):
+        entries = _with_data([r for rows in combo for r in rows]) + tail
+        v = derived_value(element, entries, len(entries) - 2, ages)
+        if not any(_same(v, u) for u in values):
+            values.append(v)
+    return sorted(values, key=lambda v: (v[1] is None, v[1] if v[1] is not None else 0))
+
+
+def exact_entries(factors: dict, activation_record: dict, history: list, store: dict, h: Decimal,
+                  subject: str, action: str, data: dict) -> list:
+    """The exact model of a decision at the host clock h (the header: the hold by
+    value) in one of its orders, that of _in_order: the recorded rows with their
+    exact times, then the tick and the act of the decision at h with the data of
+    the decision. It is not a trace TRIEL could read: it can have entries before
+    the activation."""
+    groups = _groups(factors, activation_record, history, store, h)
+    return _with_data([r for g in groups for r in _in_order(g)]) + [
+        (h, ("tick",), data), (h, ("act", subject, action), data)]
+
+
+def _placed(history: list) -> tuple:
+    """The whole second of the tick of every record that carries "placed", by its
+    place in the history, and the reasons to hold the action: a "placed" that is
+    not a time in whole seconds as a trace writes it, or that is neither the
+    decision of its record rounded down nor rounded up. One reason of each kind,
+    for the first such record in the order of the decisions."""
+    placed, reasons, seen = {}, [], set()
+    for k in decision_order(history):
+        x = history[k]
+        if "placed" not in x:
+            continue
+        p = x["placed"]
+        m = ISO.fullmatch(p) if isinstance(p, str) else None
+        try:
+            at = int(seconds(p)) if m and not m.group(7) else None
+        except ValueError:
+            at = None
+        d = Decimal(x["decided"])
+        if at is None:
+            kind, why = 0, (f"placed {p!r} is not a time in whole seconds as a trace writes it "
+                            f"({iso(floor_s(d))})")
+        elif at not in (floor_s(d), ceil_s(d)):
+            kind, why = 1, (f"placed {p} is neither its decision, {iso_time(d)}, rounded down nor "
+                            "rounded up")
+        else:
+            placed[k] = at
+            continue
+        if kind not in seen:
+            seen.add(kind)
+            reasons.append(f"record {k} ({x['subject']} {x['action']}): {why}")
+    return placed, reasons
+
+
+def placed_entries(groups: list, activation_record: dict, history: list, earlier: bool = True) -> tuple:
+    """The recorded entries of the trace, with whole seconds, and [], or None and
+    the reasons to hold the action (_placed, and a record whose "placed" is earlier
+    than the entry before its tick). The entries:
+      - the activation first, at its time rounded down;
+      - with earlier, which place gives for a specification with a block DERIVED:
+        right after it, at its time, an arrive entry for the latest reading earlier
+        than the activation of every factor of the groups (the factors of written)
+        whose latest reading not later than the activation is earlier than it, in
+        the order of the exact times of those readings, then of the names; older
+        readings have no entry, and without earlier no reading before the
+        activation has one;
+      - then every other row of the exact model, in its order (_in_order): an
+        arrival at its exact time rounded down; a record without "placed" with its
+        tick at its decision rounded down and its act at max(decided, executed)
+        rounded down, and a second tick right before the act when the entry before
+        it is not a tick with its time and its data; a record with "placed" with
+        its tick at that time and its act right after its tick, at the same time,
+        whatever stands between them in the exact model;
+      - every entry at the greater of that time and the time of the entry before
+        it, so that the times never decrease; a tick that would then not stand at
+        its "placed" holds the action.
+    So the entry before every act is a tick with its time and its data
+    (host_ticks)."""
+    placed, reasons = _placed(history)
+    if reasons:
+        return None, reasons
+    act_at = Decimal(activation_record["time"])
+    before, rows = {}, []
+    for g in groups:
+        t, free, arrivals, rest = g
+        if t <= act_at:
+            for seq in arrivals:  # the groups come in the order of their times: the latest stays
+                if t < act_at:
+                    before[seq[0][1][1]] = seq[-1]
+                else:
+                    before.pop(seq[0][1][1], None)
+        if t < act_at:
+            rows += free + rest   # none for the inputs of the contract of decide
+        else:
+            rows += [r for r in _in_order(g) if r[1] != ("activate",)]
+    start = floor_s(act_at)
+    out = [(start, ("activate",), dict(activation_record["data"]))]
+    for r in sorted(before.values(), key=lambda r: (r[0], r[1][1])) if earlier else []:
+        out.append((start, r[1], dict(out[-1][2], **{r[1][1]: r[2]})))
+    acts = {r[3]: r for r in rows if r[1][0] == "act" and r[3] in placed}
+    for r in rows:
+        t, ev, p, k = r
+        if ev[0] == "act" and k in placed:
+            continue  # it stands right after its tick
+        own = placed[k] if ev[0] == "tick" and k in placed else floor_s(t)
+        if own < out[-1][0] and ev[0] == "tick" and k in placed:
+            x = history[k]
+            return None, [f"record {k} ({x['subject']} {x['action']}): placed {iso(own)} is earlier "
+                          f"than the entry before its tick in the trace, at {iso(out[-1][0])}"]
+        at = max(own, out[-1][0])
+        data = dict(out[-1][2], **{ev[1]: p}) if ev[0] == "arrive" else dict(p)
+        if ev[0] == "act" and not (out[-1][1] == ("tick",) and out[-1][0] == at and out[-1][2] == data):
+            out.append((at, ("tick",), data))
+        out.append((at, ev, data))
+        if ev[0] == "tick" and k in placed:
+            out.append((at, acts[k][1], data))
+    return out, []
+
+
+def _json_entry(x: tuple) -> dict:
+    t, ev, d = x
+    if ev[0] == "act":
+        event = _act(ev[1], ev[2])
+    elif ev[0] == "arrive":
+        event = {"kind": "arrive", "factor": ev[1]}
+    else:
+        event = {"kind": ev[0]}
+    return _entry(t, event, d)
+
+
+def out_of_contract(history: list, activation_record: dict, h: Decimal, later: bool = True) -> list:
+    """The reasons to hold a decision whose inputs are out of the contract of
+    decide. For every specification: a host clock earlier than the activation
+    (also in its second); a record of the history decided before the activation.
+    With later, which decide gives for a specification with a block DERIVED: a
+    record decided, or executed, later than the host clock; without a block
+    DERIVED the trace of such a history is written, and the evaluator rejects it
+    (TIME ORDER) where the decision is then in an earlier second than a recorded
+    entry. One reason for each of the three, for the first such record in the
+    order of the decisions."""
+    act_at = Decimal(activation_record["time"])
+    reasons = []
+    if h < act_at:
+        reasons.append(f"the host clock {iso_time(h)} is earlier than the activation, {iso_time(act_at)}")
+    order = [(k, history[k], Decimal(history[k]["decided"])) for k in decision_order(history)]
+    for k, x, d in order:
+        if d < act_at:
+            reasons.append(f"record {k} ({x['subject']} {x['action']}) was decided before the "
+                           f"activation, {iso_time(act_at)}")
+            break
+    for k, x, d in order if later else []:
+        if d > h:
+            reasons.append(f"the host clock is earlier than the decision of record {k} "
+                           f"({x['subject']} {x['action']}): decide again later")
+            break
+        if max(d, Decimal(x["executed"])) > h:
+            reasons.append(f"the host clock is earlier than the execution of record {k} "
+                           f"({x['subject']} {x['action']}): decide again later")
+            break
+    return reasons
+
+
+def _same(a: tuple, b: tuple) -> bool:
+    return a[0] == b[0] and (a[1] is None) == (b[1] is None) and a[1] == b[1]
+
+
+def _placements(factors: dict, h: Decimal) -> list:
+    """The whole seconds at which the decision at the host clock h is tried, in
+    turn: h rounded up, then h rounded down; h rounded down first when h rounded up
+    lies in another period than h of a calendar window (PER ... OFFSET ...) of a
+    derived factor of the block DERIVED, read by the monitors of the action or not:
+    the act of the record, which a later trace writes at the time of this tick
+    ("placed"), would stand in the next period."""
+    up, down = ceil_s(h), floor_s(h)
+    if up == down:
+        return [up]
+    d = derived(factors)
+    for e in d["table"] if d else []:
+        w = e[3] if e[0] in ("sum", "tot") else e[2] if e[0] == "cnt" else None
+        try:
+            if w is not None and w[0] == "calendar" and _period_of(w, up) != _period_of(w, h):
+                return [down, up]
+        except ValueError:
+            pass  # a window that this library does not compute: derived_value refuses it at an
+            #       entry of its event, and place then holds the decision that reads the factor
+    return [up, down]
+
+
+def place(factors: dict, activation_record: dict, history: list, store: dict, h: Decimal,
+          subject: str, action: str, data: dict, conditions: list):
+    """The entries of the trace of the decision, and [], or None and the reasons
+    to hold it. A trace is written only when every relevant derived factor
+    (scope) has in it its value by the exact times, one value, and every factor
+    read under ON_STALE BLOCK that is fresh by the exact times is fresh at its
+    tick. The value by the exact times is computed over every order of the entries
+    at one exact time (_exact_values); when the orders give a factor more than one
+    value, no trace has it. The recorded entries are those of placed_entries; the
+    decision is tried at the whole seconds of _placements, in turn, but not at h
+    rounded down when a recorded entry is later than it, and the second only when
+    the first gives a relevant derived factor another value than its one value by
+    the exact times. The reasons are those of the first placement tried: for the
+    first relevant derived factor in the order of the block whose value differs,
+    "derived factor NAME: A by the exact times, B in the trace: decide again
+    later", A every value by the exact times, joined by " or "; when only freshness
+    fails, "factor F: a fresh reading that the trace cannot express" for each such
+    factor. When more than CAP orders can change a relevant derived factor, the
+    reason begins "too many orders at one exact time"."""
+    rel, read = scope(factors, conditions)
+    ages = {n: Decimal(f["max_age"]) for n, f in factors.items() if f["stale"] == "block"}
+    groups = _groups(factors, activation_record, history, store, h)
+    tail = [(h, ("tick",), data), (h, ("act", subject, action), data)]
+    exact = _with_data([r for g in groups for r in _in_order(g)]) + tail
+    names = set(written(factors))
+    want = []
+    for e in rel:
+        try:
+            want.append((e, _exact_values(e, groups, tail, ages, names)))
+        except ValueError as err:
+            return None, [f"derived factor {e[1][1]}: {err}"]
+        except _TooMany:
+            return None, [f"too many orders at one exact time: more than {CAP} orders of the "
+                          f"entries at one exact time can change the derived factor {e[1][1]}"]
+    fresh = [n for n in read if n in ages and fresh_at(exact, len(exact) - 2, n, ages[n])]
+    recorded, held = placed_entries(groups, activation_record, history, derived(factors) is not None)
+    if held:
+        return None, held
+    first = None
+    for at in _placements(factors, h):
+        if at < recorded[-1][0] and at < ceil_s(h):
+            continue  # a recorded entry is later than h rounded down
+        entries = recorded + [(at, ("tick",), data), (at, ("act", subject, action), data)]
+        k = len(entries) - 2
+        bad, many = None, False
+        for e, values in want:
+            v = derived_value(e, entries, k, ages)
+            if len(values) > 1 or not _same(v, values[0]):
+                many = len(values) > 1
+                bad = (f"derived factor {e[1][1]}: {' or '.join(show_value(u) for u in values)} by "
+                       f"the exact times, {show_value(v)} in the trace: decide again later")
+                break
+        stale = [n for n in fresh if not fresh_at(entries, k, n, ages[n])]
+        if bad is None and not stale:
+            return entries, []
+        if first is None:
+            first = [bad] if bad else [f"factor {n}: a fresh reading that the trace cannot express"
+                                       for n in stale]
+        if bad is None or many:
+            break  # the second placement only for the value of a derived factor
+    return None, first
+
+
 # --- The activation -------------------------------------------------------------
 
 def activation(factors: dict, answers: dict, h: Decimal, store: dict = None,
@@ -384,8 +1753,15 @@ def activation(factors: dict, answers: dict, h: Decimal, store: dict = None,
     read once they answered, bounds the readings: a reading later than until is
     from the future, and a reading later than h and not later than until is
     accepted, is not in the data of entry 0, and, for a factor under ON_STALE BLOCK, has its
-    arrive entry after it."""
-    reasons = []
+    arrive entry after it. When h, until or the time of a reading of the store
+    is not a time that a trace can print, or h or until is neither a Decimal nor
+    an int of seconds (unprintable), there is no record: (None, the store as it
+    was given, {} for None, reasons), and the answers are not read."""
+    reasons = form_reasons(factors) + unwritten(factors)
+    times = unprintable(h, store=store, until=until)
+    if times:
+        return None, store or {}, reasons + times
+    h, until = _clock(h), _clock(until)
     check_names(factors, answers, reasons)
     store, more = accept(factors, store or {}, answers, h if until is None else until)
     reasons += more
@@ -396,12 +1772,17 @@ def activation(factors: dict, answers: dict, h: Decimal, store: dict = None,
 # --- The trace ----------------------------------------------------------------
 
 def decision_time(decided: Decimal) -> int:
-    """T: the host clock of the decision rounded up."""
+    """T: the host clock of the decision rounded up, the time of the decision in
+    the journal of hosts/claude-code/gate.py. decide writes the decision there,
+    or at the host clock rounded down (the header)."""
     return ceil_s(decided)
 
 
 def execution_time(decided: Decimal, executed: Decimal) -> int:
-    """E: the time of execution rounded up, and not earlier than T."""
+    """E: the time of execution rounded up, and not earlier than T, for the
+    journal and the facts of hosts/claude-code/gate.py. decide writes the act of
+    a record without "placed" at max(decided, executed) rounded down, and the
+    act of a record with "placed" at that time, the time of its tick."""
     return max(decision_time(decided), ceil_s(executed))
 
 
@@ -419,78 +1800,89 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
 
     history: the executed actions, each {"subject", "action", "decided": exact
     host clock of its decision, "executed": exact time of its execution,
-    "data": the data of its tick entry}.
+    "data": the data of its tick entry} and, when the host keeps it (settle),
+    "placed": the time of the tick of its decision in the trace written for it.
 
     Returns (trace or None, store, reasons, data): the trace is None whenever
     there is a reason to hold the action; the store is to be kept in either
     case; data is the data of the tick entry of the decision, without a factor
-    under ON_STALE BLOCK whose reading is stale by the exact times. A history
-    out of turn (out_of_turn) holds the action: the host did not decide one
-    action at a time."""
-    reasons = []
+    under ON_STALE BLOCK whose reading is stale by the exact times. The action is
+    held:
+      - for factors that do not keep the monitors and the derived factors in the
+        form that spec_factors writes (form_reasons): the specification is read
+        again;
+      - on inputs out of the contract of decide (out_of_contract): a host clock
+        earlier than the activation, a record decided before the activation,
+        and, for a specification with a block DERIVED, a record decided or
+        executed later than the host clock;
+      - for a record whose "placed" is not the time of a tick that its trace
+        could have (placed_entries);
+      - when no trace that place tries gives the monitors of the action what the
+        exact times give them (place): every relevant derived factor its value
+        by the exact times, and every factor they read under ON_STALE BLOCK that
+        is fresh by the exact times a fresh reading;
+      - on a history out of turn (out_of_turn): the host did not decide one
+        action at a time;
+      - for a time or a number with more digits than EXACT computes exactly;
+      - for a host clock, a time of the activation record, of a record of the
+        history or of a reading of the store that a trace cannot print, and for
+        a host clock that is neither a Decimal nor an int of seconds
+        (unprintable): the answers are then not read, the store is returned as
+        it was given and the data are {};
+    and for the reasons of unwritten, check_names, accept and state_data."""
+    form = form_reasons(factors, subject, action)
+    times = unprintable(h, activation_record, history, store)
+    if times or form and (not isinstance(factors, dict) or not factors or
+                          not all(isinstance(f, dict) for f in factors.values())):
+        # not a dict of factors, or a time that a trace cannot print: nothing more is read
+        return None, store, form + times, {}
+    h = _clock(h)
+    if form:
+        # nothing of the monitors and of the derived factors is read
+        factors = {n: {k: v for k, v in f.items() if k not in ("monitors", "derived")}
+                   for n, f in factors.items()}
+    reasons = form + unwritten(factors)
+    conditions = None if form else monitor_conditions(factors, subject, action)
     check_names(factors, answers, reasons)
     store, more = accept(factors, store, answers, h)
     reasons += more
     data = state_data(factors, store, answers, h, reasons)
-    t_now = decision_time(h)
-    act_at = Decimal(activation_record["time"])
-
-    # Freshness by the exact times: a reading under ON_STALE BLOCK not older
-    # than MAX_AGE must be fresh in the trace at T as well.
-    for name, f in factors.items():
-        if f["stale"] != "block":
-            continue
-        r = latest(store, name, h)
-        if r is None:
-            continue
-        fresh_exact = h - r[0] <= f["max_age"]
-        fresh_trace = r[0] >= act_at and t_now - floor_s(r[0]) <= f["max_age"]
-        if fresh_exact and not fresh_trace:
-            reasons.append(f"factor {name}: a fresh reading that the trace cannot express")
-        elif not fresh_exact:
-            data.pop(name, None)  # stale at the decision: absent, as it is for the monitor
+    entries = None
+    try:
+        # A reading under ON_STALE BLOCK that is stale by the exact times is absent, as
+        # it is for the monitor.
+        for name, f in factors.items():
+            r = latest(store, name, h) if f["stale"] == "block" else None
+            if r is not None and EXACT.subtract(h, r[0]) > f["max_age"]:
+                data.pop(name, None)
+        contract = out_of_contract(history, activation_record, h, derived(factors) is not None)
+        reasons += contract
+        if conditions is not None and not contract:
+            entries, held = place(factors, activation_record, history, store, h, subject, action,
+                                  data, conditions)
+            reasons += held
+    except Inexact:
+        entries = None
+        reasons.append(INEXACT)
     # A history out of turn: the host did not decide one action at a time.
     reasons += out_of_turn(history)
     if reasons:
         return None, store, reasons, data
-
-    # The recorded entries in time order: (whole seconds, exact time, order, entry).
-    rows = []
-    for k, x in enumerate(history):
-        decided, executed = Decimal(x["decided"]), Decimal(x["executed"])
-        rows.append((decision_time(decided), decided, 2 * k,
-                     _entry(decision_time(decided), {"kind": "tick"}, x["data"])))
-        rows.append((execution_time(decided, executed), max(decided, executed), 2 * k + 1,
-                     _entry(execution_time(decided, executed), _act(x["subject"], x["action"]),
-                            x["data"])))
-    arrivals = []
-    for name, f in factors.items():
-        if f["stale"] != "block":
-            continue
-        for t, v in store.get(name, {"accepted": []})["accepted"]:
-            t = Decimal(t)
-            if act_at <= t <= h:
-                arrivals.append((floor_s(t), t, name, v))
-    rows.sort(key=lambda r: r[:3])
-    entries = [_entry(floor_s(act_at), {"kind": "activate"}, activation_record["data"])]
-    keys = [(floor_s(act_at), act_at)]
-    for row in rows:
-        entries.append(row[3])
-        keys.append(row[:2])
-    for ts, t, name, v in sorted(arrivals, key=lambda a: a[:2]):
-        i = len(entries)
-        while i > 1 and keys[i - 1] > (ts, t):
-            i -= 1
-        d = dict(entries[i - 1]["data"])
-        d[name] = v
-        entries.insert(i, _entry(ts, {"kind": "arrive", "factor": name}, d))
-        keys.insert(i, (ts, t))
-    entries.append(_entry(t_now, {"kind": "tick"}, data))
-    entries.append(_entry(t_now, _act(subject, action), data))
-    return {"scenario": "host", "spec": spec_path, "entries": entries}, store, [], data
+    return ({"scenario": "host", "spec": spec_path, "entries": [_json_entry(x) for x in entries]},
+            store, [], data)
 
 
 # --- One action at a time ---------------------------------------------------
+
+def decision_order(history: list) -> list:
+    """The places of the records of the history in the order of the decisions:
+    by the exact time of the decision, then by the time of execution,
+    max(decided, executed), then by the place in the list."""
+    def key(k):
+        decided = Decimal(history[k]["decided"])
+        return decided, max(decided, Decimal(history[k]["executed"])), k
+    return sorted(range(len(history)), key=key)
+
 
 def out_of_turn(history: list) -> list:
     """The reason to hold the action when the history shows that the host did
@@ -500,10 +1892,10 @@ def out_of_turn(history: list) -> list:
     The time of execution is max(decided, executed), as in the trace. One
     reason, for the first such pair, or none; whether there is one does not
     depend on the order of the list."""
-    rows = sorted((Decimal(x["decided"]), max(Decimal(x["decided"]), Decimal(x["executed"])), k)
-                  for k, x in enumerate(history))
     done = None  # (the latest time of execution so far, its record)
-    for d, e, k in rows:
+    for k in decision_order(history):
+        d = Decimal(history[k]["decided"])
+        e = max(d, Decimal(history[k]["executed"]))
         if done is not None and done[0] > d:
             i = done[1]
             return [f"the history is out of turn: record {i} ({history[i]['subject']} "
@@ -532,26 +1924,36 @@ def decide_next(seq: dict, factors: dict, spec_path: str, activation_record: dic
     (a source ahead of the host clock, or the clock gone back): an action
     decided then would put the history out of turn. Returns (ticket or None,
     store, reasons): the ticket, {"trace", "subject", "action", "decided",
-    "data", "turn"}, goes to admit; the store is to be kept in either case."""
+    "data", "turn", "placed"}, goes to admit; "placed" is the time of the tick
+    of the decision in its trace, the time of its last entry, which settle
+    writes into the record of the history; the store is to be kept in either
+    case. For a host clock or a recorded time that a trace cannot print, the
+    reasons are those of decide (unprintable), after the one of an action that
+    waits, and the times of the history are not compared with the clock."""
+    times = unprintable(h, activation_record, history, store)
+    h = h if times else _clock(h)
     trace, store, reasons, data = decide(factors, spec_path, activation_record, history, store,
                                          answers, subject, action, h)
-    early = [f"the host clock is earlier than the execution of record {k} ({x['subject']} "
-             f"{x['action']}): decide again later"
-             for k, x in enumerate(history) if max(Decimal(x["decided"]), Decimal(x["executed"])) > h]
+    early = [] if times else [
+        f"the host clock is earlier than the execution of record {k} ({x['subject']} "
+        f"{x['action']}): decide again later"
+        for k, x in enumerate(history) if max(Decimal(x["decided"]), Decimal(x["executed"])) > h]
     reasons = waiting(seq) + early[:1] + reasons
     if reasons:
         return None, store, reasons
     return ({"trace": trace, "subject": subject, "action": action, "decided": exact(h),
-             "data": data, "turn": seq.get("turn", 0)}, store, [])
+             "data": data, "turn": seq.get("turn", 0), "placed": trace["entries"][-1]["time"]},
+            store, [])
 
 
 def admit(seq: dict, ticket: dict, code, out: str, err: str, pair, timeout_seconds):
     """The reasons to hold the action of the ticket after triel check (those of
     judge), and the record of the sequence: when there is no reason, the action
     waits for its outcome, and every later action is held until the host
-    settles it; the host saves the seq returned before the action goes. A
-    ticket decided before the outcome of an earlier action was settled is held:
-    its trace did not have that action. Returns (reasons, seq)."""
+    settles it; the host saves the seq returned before the action goes. The
+    action that waits keeps the "placed" of its ticket, when the ticket has
+    one. A ticket decided before the outcome of an earlier action was settled
+    is held: its trace did not have that action. Returns (reasons, seq)."""
     reasons = waiting(seq)
     if ticket["turn"] != seq.get("turn", 0):
         reasons.append("the ticket was decided before the outcome of an earlier action was settled: "
@@ -559,9 +1961,11 @@ def admit(seq: dict, ticket: dict, code, out: str, err: str, pair, timeout_secon
     reasons += judge(code, out, err, ticket["trace"], pair, timeout_seconds)
     if reasons:
         return reasons, seq
-    return [], {"pending": {"subject": ticket["subject"], "action": ticket["action"],
-                            "decided": ticket["decided"], "data": ticket["data"]},
-                "turn": seq.get("turn", 0)}
+    pending = {"subject": ticket["subject"], "action": ticket["action"],
+               "decided": ticket["decided"], "data": ticket["data"]}
+    if "placed" in ticket:
+        pending["placed"] = ticket["placed"]
+    return [], {"pending": pending, "turn": seq.get("turn", 0)}
 
 
 def settle(seq: dict, history: list, ticket: dict, executed):
@@ -569,10 +1973,12 @@ def settle(seq: dict, history: list, ticket: dict, executed):
     executed is the time of its execution, or None when the host knows that it
     was not executed; while the outcome is unknown the host does not call
     settle, and every action stays held. Returns (seq, history), which the host
-    keeps together: an executed action enters the history, one not executed
-    never does. HostError when no action waits for its outcome, when ticket is
-    not the ticket of the action that waits (an outcome given twice, or late),
-    or when executed is not a time."""
+    keeps together: an executed action enters the history, with the "placed"
+    that admit kept for it (the time of the tick of its decision in the trace
+    written for it, where decide writes its tick and its act in every later
+    trace), one not executed never does. HostError when no action waits for its
+    outcome, when ticket is not the ticket of the action that waits (an outcome
+    given twice, or late), or when executed is not a time."""
     p = seq.get("pending")
     if p is None:
         raise HostError("no allowed action waits for its outcome")
@@ -585,8 +1991,11 @@ def settle(seq: dict, history: list, ticket: dict, executed):
             e = seconds(executed)
         except ValueError as err:
             raise HostError(f"the time of execution: {err}") from None
-        history.append({"subject": p["subject"], "action": p["action"], "decided": p["decided"],
-                        "executed": exact(e), "data": p["data"]})
+        record = {"subject": p["subject"], "action": p["action"], "decided": p["decided"],
+                  "executed": exact(e), "data": p["data"]}
+        if "placed" in p:
+            record["placed"] = p["placed"]
+        history.append(record)
     return {"pending": None, "turn": seq.get("turn", 0) + 1}, history
 
 
@@ -600,11 +2009,6 @@ CODE_REASONS = {
     5: "triel check exit 5: NO DECISION: no monitor decides this action",
     6: "triel check exit 6: a code that --last never gives",
 }
-
-
-def _int(x) -> bool:
-    """An integer of JSON: an int that is not a bool."""
-    return isinstance(x, int) and not isinstance(x, bool)
 
 
 def rejection(o: dict) -> str:

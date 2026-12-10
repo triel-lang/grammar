@@ -1,0 +1,12 @@
+# The act open and the arrival of alarm are at one exact time, 10.5, whose order is not known.
+# With the history first: tick 10, act open 10.5, arrive alarm 10.5: the reset follows the opening:
+# in_session = false. With the arrival first: arrive alarm 10.5, then act open 10.5: the opening
+# follows the reset, the session runs from 10.5, 19.5 s before 30, within 60 s: in_session = true.
+# Two values: "false or true"; no trace has two values: held. The first placement tried (at
+# T = 30, the entries in the order with the history first, all at 10): false.
+# at the first part of stage 2.6e (the library before the second part, recorded after the case was written and first
+# run): BLOCK / MONITOR 1 : ENTRY 6 BLOCK / LAST ENTRY 6 : MONITOR 1 BLOCK (one of the two orders,
+# decided as if it were known)
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+derived factor in_session: false or true by the exact times, false in the trace: decide again later

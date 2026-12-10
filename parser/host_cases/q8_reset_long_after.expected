@@ -1,0 +1,16 @@
+# The case of item 1 of section 1 of the task: an event and its reset at different exact times in
+# one second. By the exact times: the opening at 10.2, the reset at 10.5: in_session = false (and
+# the session would be over 60 s after 10.2 in any case). One value.
+# Trace (every entry at its exact time rounded down, in the order of the exact times): 0 activate
+# 09:00:00 {}; 1 tick 09:00:10 {}; 2 act open 09:00:10; 3 arrive alarm 09:00:10 {alarm true};
+# 4 tick 09:30:00 {amount 1.00, alarm true} (1789.5 s old, within 1 HOUR); 5 act trade 09:30:00.
+# At 5: the reset at 3 follows the opening at 2: in_session = false, the value: written at 30:00.
+# --actions gives monitor 1 for trade: ALLOW.
+# at the first part of stage 2.6e (the library before the second part, recorded after the case was written and first
+# run): held: derived factor in_session: an event agent open and its reset ARRIVAL alarm are in one
+# order by the exact times and in the other in the trace (and so every later decision on trade)
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+ALLOW
+MONITOR 1 : ENTRY 5 ALLOW
+LAST ENTRY 5 : MONITOR 1 ALLOW

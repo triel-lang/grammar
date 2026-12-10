@@ -1,0 +1,19 @@
+# shows a defect: the rounding counts a confirmation that has left the window by the exact times, and the library allows a payment that the exact times block (README.md of this folder, "The questions", Q5).
+# By the exact times: the confirmation left at 10.2, the decision is at 70.6, 60.4 s later: outside
+# the window of 60 s, confirms = 0, 0 < 1 is true: BLOCK.
+# In the trace: tick at ceil(10.0) = 10, act at max(10, ceil(10.2)) = 11, T = ceil(70.6) = 71,
+# 71 - 11 = 60 <= 60: inside. Trace: 0 activate {}; 1 tick 10 {}; 2 act confirm 11 {};
+# 3 tick 71 {}; 4 act pay 71 {}. --actions gives monitor 1 for pay.
+# At 4 the monitor reads entry 3, a tick (not a confirm): confirms counts entry 2: 1; 1 < 1 is
+# false: ALLOW. The same rounding as q5_sliding_in, which blocks more under a limit, allows more
+# under a condition that blocks while a count is small.
+# stage 2.6e: fixed: the confirmation is more than 60 s before the host clock by the exact times
+# and within 60 s before the decision in the trace, so the library holds the decision (rounding); the hold
+# ends within a second, when 71 - 11 = 60 becomes 61 in the trace.
+# stage 2.6e, second part: the library holds by the value, and the act is at its exact time
+# rounded down: floor(10.2) = 10. At T = ceil(70.6) = 71 the confirm is 61 s before: outside,
+# confirms = 0, the value by the exact times: no hold. Trace: 0 activate {}; 1 tick 10 {};
+# 2 act confirm 10; 3 tick 71 {}; 4 act pay 71. At 4: 0 < 1 true: BLOCK, as by the exact times.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 4 BLOCK
+LAST ENTRY 4 : MONITOR 1 BLOCK

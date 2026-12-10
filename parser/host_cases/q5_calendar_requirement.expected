@@ -1,0 +1,18 @@
+# a defect of stage 2.6d, fixed in stage 2.6e: the rounding of the execution up moved the confirmation into the day of the payment, and the library allowed it.
+# By the exact times the confirmation at 08:59:59.4 is in the day that ends at 09:00:00; the
+# decision at 09:10:00 is in the next day, with no confirmation: confirms = 0, 0 < 1 true: BLOCK.
+# at stage 2.6d: the act at ceil(08:59:59.4) = 09:00:00, in the day of the decision: confirms = 1, ALLOW.
+# stage 2.6e: the act at floor(08:59:59.4) = 08:59:59 (act_time), not earlier than the tick at
+# ceil(08:59:58.5) = 08:59:59, so no second tick. Trace: 0 activate 08:00:00 {}; 1 tick 08:59:59 {};
+# 2 act confirm 08:59:59 {}; 3 tick 09:10:00 {amount 1.00}; 4 act pay 09:10:00.
+# At 4: confirms counts no confirm in the day from 09:00:00: 0 < 1 true: BLOCK.
+# stage 2.6e, second part: every entry is at its exact time rounded down: the tick at
+# floor(08:59:58.5) = 08:59:58, the act at 08:59:59 with a second tick right before it. Trace:
+# 0 activate 08:00:00 {}; 1 tick 08:59:58 {}; 2 tick 08:59:59 {}; 3 act confirm 08:59:59;
+# 4 tick 09:10:00 {amount 1.00}; 5 act pay 09:10:00. At 5: no confirm in the day from 09:00:00:
+# 0 < 1 true: BLOCK, as by the exact times.
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 5 BLOCK
+LAST ENTRY 5 : MONITOR 1 BLOCK

@@ -1,0 +1,27 @@
+-- Q7, the scope of a hold (README.md of this folder, "The questions").
+
+SPECIFICATION q7_scope_other_action VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN confirms < 1;
+  agent MUST_NOT confirm WHEN false;
+  agent MUST_NOT note WHEN false;
+  agent MUST_NOT ping WHEN DEFAULT(alarm, false) == true
+}
+
+FACTORS {
+  amount : Decimal METADATA,
+  alarm : Boolean METADATA MAX_AGE 5 SECONDS ON_STALE BLOCK
+}
+
+DERIVED {
+  confirms := COUNT ON agent confirm WITHIN 60 SECONDS
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

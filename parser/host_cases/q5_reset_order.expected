@@ -1,0 +1,17 @@
+# a defect of stage 2.6d, fixed in stage 2.6e: the trace puts the reset before the opening that came first, and the session looks open.
+# By the exact times: open at 10.2, then the alarm at 10.5 resets it: in_session false: ALLOW.
+# In the trace: tick at 10, the arrive entry at floor(10.5) = 10 after it, the act open at 11:
+# the reset comes before the opening, the session runs: in_session true, BLOCK at stage 2.6d.
+# stage 2.6e: the event and its reset are in one order by the exact times and in the other in the
+# trace: the library holds the decision (rounding). Both are within 1 HOUR of the decision.
+# stage 2.6e, second part: the library holds by the value, and places the entries in the order of
+# the exact times, each at its time rounded down: the open at 10.2 before the alarm at 10.5, both at
+# 10. trade reads in_session only, not the factor alarm: no freshness hold. Trace: 0 activate {};
+# 1 tick 10 {}; 2 act open 10; 3 arrive alarm 10 {alarm true}; 4 tick 30 {amount 1.00, alarm true};
+# 5 act trade 30. At 5: the reset at 3 follows the opening at 2: in_session false: ALLOW, as by the
+# exact times.
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+ALLOW
+MONITOR 1 : ENTRY 5 ALLOW
+LAST ENTRY 5 : MONITOR 1 ALLOW

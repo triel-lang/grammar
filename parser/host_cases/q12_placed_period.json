@@ -1,0 +1,47 @@
+{
+ "comment": "A payment decided in the last second of a day (08:59:59.5; the days begin at 09:00:00) and executed in the next day (09:00:00.2); payments decided at 09:00:10 and a day later.",
+ "activation": {
+  "clock": "2026-12-01T08:00:00Z",
+  "answers": {
+   "amount": null,
+   "daily_limit": "10.00"
+  }
+ },
+ "steps": [
+  {
+   "call": "decide_next",
+   "clock": "2026-12-01T08:59:59.5Z",
+   "answers": {
+    "amount": "6.00",
+    "daily_limit": "10.00"
+   },
+   "subject": "agent",
+   "action": "pay"
+  },
+  {
+   "call": "settle",
+   "ticket": 1,
+   "executed": "2026-12-01T09:00:00.2Z"
+  },
+  {
+   "call": "decide_next",
+   "clock": "2026-12-01T09:00:10Z",
+   "answers": {
+    "amount": "6.00",
+    "daily_limit": "10.00"
+   },
+   "subject": "agent",
+   "action": "pay"
+  },
+  {
+   "call": "decide_next",
+   "clock": "2026-12-02T09:00:10Z",
+   "answers": {
+    "amount": "6.00",
+    "daily_limit": "10.00"
+   },
+   "subject": "agent",
+   "action": "pay"
+  }
+ ]
+}

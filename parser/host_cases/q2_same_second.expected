@@ -1,0 +1,10 @@
+# rate has no reading, so no arrive entry and no value. T = ceil(30.5) = 31.
+# The earlier payment: tick at ceil(10.2) = 11, act at max(11, ceil(10.7)) = 11.
+# Trace: 0 activate 09:00:00 {}; 1 tick 09:00:11 {amount 4.00}; 2 act pay 09:00:11 {amount 4.00};
+# 3 tick 09:00:31 {amount 5.00}; 4 act pay 09:00:31 {amount 5.00}.
+# host_ticks holds: before each pay (2, 4) a tick with its time and its amount.
+# At 2: window_total at 1 is 0 + 4.00; 10.00 < 4.00 false: ALLOW.
+# At 4: the pay at 11 is 20 s before 31, so 4.00 + 5.00 = 9.00; false: ALLOW.
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 ALLOW

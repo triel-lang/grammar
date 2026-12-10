@@ -1,0 +1,9 @@
+# A record decided before the activation is out of the contract of decide: its tick would stand
+# before the activation, entry 0 of the trace. Held, with the time of the activation. The record
+# is decided and executed before the host clock: no other reason.
+# at the first part of stage 2.6e (the library before the second part, recorded after the case was written and first
+# run): triel check exit 4: the evaluator rejects the trace the host built: TIME ORDER REJECTED
+# ENTRY 1 / LAST ENTRY 5 : NO DECISION
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+record 0 (agent confirm) was decided before the activation, 2026-12-01T09:00:00Z

@@ -1,0 +1,9 @@
+# A host clock earlier than the activation is out of the contract of decide, also in the same
+# second (h rounded up, 1, is after the activation rounded down, 0, and the trace would look right).
+# Held, with both times.
+# at the first part of stage 2.6e (the library before the second part, recorded after the case was written and first
+# run): BLOCK / MONITOR 1 : ENTRY 2 BLOCK / LAST ENTRY 2 : MONITOR 1 BLOCK (a trace written for a
+# clock before the activation)
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+the host clock 2026-12-01T09:00:00.3Z is earlier than the activation, 2026-12-01T09:00:00.7Z

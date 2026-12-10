@@ -1,0 +1,10 @@
+# a defect of stage 2.6d, fixed in stage 2.6e: at stage 2.6d the library allows the withdrawal that to_1 should block.
+# By the actions as they were: two transfers to account 1 within the hour, to_1 = 2, 2 <= 2: BLOCK.
+# at stage 2.6d: the trace is 0 activate; 1 tick 10; 2 act transfer 10; 3 tick 20; 4 act transfer 20;
+# 5 tick 30; 6 act withdraw 30. The event of to_1 is transfer(1), and does matches the arguments
+# too: the bare transfer of entries 2 and 4 is not transfer(1). to_1 = 0 at entry 5, 2 <= 0 false.
+# at stage 2.6d: ALLOW / MONITOR 2 : ENTRY 6 ALLOW / LAST ENTRY 6 : MONITOR 2 ALLOW
+# The library cannot write the arguments, so it refuses the specification in decide.
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+derived factor to_1: the event agent transfer(1) has arguments, and this library writes an action without its arguments: the trace never has the event

@@ -1,0 +1,24 @@
+{
+ "comment": "A confirmation decided at 10 and executed at 20.5; a payment decided directly with decide (not decide_next) at the host clock 20.2, before that execution, in the same second.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00Z",
+   "data": {}
+  }
+ },
+ "history": [
+  {
+   "subject": "agent",
+   "action": "confirm",
+   "decided": "2026-12-01T09:00:10Z",
+   "executed": "2026-12-01T09:00:20.5Z",
+   "data": {}
+  }
+ ],
+ "answers": {
+  "amount": "1.00"
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T09:00:20.2Z"
+}

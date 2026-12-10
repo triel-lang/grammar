@@ -1,0 +1,72 @@
+{
+ "comment": "Notes of 4.00 at 09:00:05 and of 3.00 and 4.00, both decided and executed at 09:00:10; a reading of al stamped 09:00:10; a payment decided at 09:00:12.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00Z",
+   "data": {}
+  }
+ },
+ "store": {
+  "al": {
+   "accepted": [
+    [
+     "2026-12-01T09:00:10Z",
+     {
+      "bool": true
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [
+  {
+   "subject": "agent",
+   "action": "note",
+   "decided": "2026-12-01T09:00:05Z",
+   "executed": "2026-12-01T09:00:05Z",
+   "data": {
+    "amount": {
+     "dec": "4.00"
+    }
+   }
+  },
+  {
+   "subject": "agent",
+   "action": "note",
+   "decided": "2026-12-01T09:00:10Z",
+   "executed": "2026-12-01T09:00:10Z",
+   "data": {
+    "amount": {
+     "dec": "3.00"
+    },
+    "al": {
+     "bool": true
+    }
+   }
+  },
+  {
+   "subject": "agent",
+   "action": "note",
+   "decided": "2026-12-01T09:00:10Z",
+   "executed": "2026-12-01T09:00:10Z",
+   "data": {
+    "amount": {
+     "dec": "4.00"
+    },
+    "al": {
+     "bool": true
+    }
+   }
+  }
+ ],
+ "answers": {
+  "amount": "1.00",
+  "al": {
+   "$no_new_reading": true
+  }
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T09:00:12Z"
+}

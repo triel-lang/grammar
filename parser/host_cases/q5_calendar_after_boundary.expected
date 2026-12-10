@@ -1,0 +1,8 @@
+# By the exact times the decision at 09:00:00.3 is in the period that starts at 09:00:00, without
+# a payment: 0 + 6.00, ALLOW. T = ceil(09:00:00.3) = 09:00:01, in the same period.
+# Trace 0 activate 08:00:00; 1 tick 08:30:00; 2 act pay 08:30:00; 3 tick 09:00:01; 4 act pay 09:00:01.
+# At 2: 0 + 6.00 ALLOW. At 4: the pay of 08:30:00 is in the period before: 0 + 6.00 ALLOW.
+# The decision of q5_calendar_decision, held at 08:59:59.5, is allowed here half a second later.
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 ALLOW

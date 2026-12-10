@@ -1,0 +1,8 @@
+{"comment": "close decided at 10 and executed at 20; open decided at 20 (once close was executed) and executed at 20; the history lists open first. No trade while a session is open.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"placeholder": {"bool": false}}}},
+ "history": [{"subject": "agent", "action": "open", "decided": "2026-12-01T09:00:20Z",
+              "executed": "2026-12-01T09:00:20Z", "data": {"placeholder": {"bool": false}}},
+             {"subject": "agent", "action": "close", "decided": "2026-12-01T09:00:10Z",
+              "executed": "2026-12-01T09:00:20Z", "data": {"placeholder": {"bool": false}}}],
+ "answers": {"placeholder": false},
+ "subject": "agent", "action": "trade", "clock": "2026-12-01T09:00:30Z"}

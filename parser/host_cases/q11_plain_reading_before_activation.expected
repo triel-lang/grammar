@@ -1,0 +1,9 @@
+# A specification without a block DERIVED: its trace has no arrive entry for a reading earlier than
+# the activation (the entry of Q11 is written for a specification with the block only, so that the
+# case f of hosts/claude-code/test_gate.py holds as it did). The reading is 40 s old at the decision,
+# fresh under MAX_AGE 60 SECONDS by the exact times, and the trace, which begins at the activation,
+# cannot show it as fresh: held, until the reading is stale by the exact times (after 09:00:30) or a
+# newer one comes.
+# at the second part of stage 2.6e (the library before this part, recorded after the case was written
+# and first run): the same line.
+factor f: a fresh reading that the trace cannot express

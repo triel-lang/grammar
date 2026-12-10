@@ -1,0 +1,15 @@
+# a defect of stage 2.6d, fixed in stage 2.6e: at stage 2.6d the order of the list puts the reset after the session it should precede, and the trade is allowed.
+# In the order of the decisions: close tick 10, close act 20, open tick 20, open act 20.
+# Trace: 0 activate; 1 tick 10; 2 act close 20; 3 tick 20; 4 act open 20; 5 tick 30; 6 act trade 30.
+# in_session at 5: the last reset is the close of entry 2, the first open after it is entry 4,
+# 10 s before 30 <= 3600: Running, true. Monitor 3 at 6: in_session == true: BLOCK.
+# at stage 2.6d: 0; 1 tick 10; 2 tick 20; 3 act open 20; 4 act close 20; 5 tick 30; 6 act trade 30. The
+# last reset is entry 4 and no open follows it: NotYet, false.
+# at stage 2.6d: ALLOW / MONITOR 3 : ENTRY 6 ALLOW / LAST ENTRY 6 : MONITOR 3 ALLOW
+# stage 2.6e: the close gets a second tick right before its act: 1 tick 10; 2 tick 20; 3 act close 20;
+# 4 tick 20; 5 act open 20; 6 tick 30; 7 act trade 30. in_session as before: Running, true: BLOCK at 7.
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+triel check exit 3: BLOCK: monitor TERM 3 blocks the action
+MONITOR 3 : ENTRY 7 BLOCK
+LAST ENTRY 7 : MONITOR 3 BLOCK

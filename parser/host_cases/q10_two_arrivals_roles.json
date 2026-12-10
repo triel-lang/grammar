@@ -1,0 +1,45 @@
+{
+ "comment": "The case q10_two_arrivals with the roles of a and b exchanged: b is the event, a the reset; a trade decided at 09:00:30.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00Z",
+   "data": {}
+  }
+ },
+ "store": {
+  "a": {
+   "accepted": [
+    [
+     "2026-12-01T09:00:10.5Z",
+     {
+      "bool": true
+     }
+    ]
+   ],
+   "conflict": null
+  },
+  "b": {
+   "accepted": [
+    [
+     "2026-12-01T09:00:10.5Z",
+     {
+      "bool": true
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [],
+ "answers": {
+  "a": {
+   "$no_new_reading": true
+  },
+  "b": {
+   "$no_new_reading": true
+  }
+ },
+ "subject": "agent",
+ "action": "trade",
+ "clock": "2026-12-01T09:00:30Z"
+}

@@ -1,0 +1,7 @@
+# stage 2.6e: the arrival of a factor under ON_STALE USE_LAST, 85 s before the decision.
+# Trace: 0 activate {}; 1 arrive alarm 09:00:05 {alarm true}; 2 tick 09:01:30 {alarm true};
+# 3 act move 09:01:30. alarm_recent at 2: 85 s > 60 s: false; under USE_LAST the stale value
+# true is still in the data, but the condition reads only alarm_recent: ALLOW.
+ALLOW
+MONITOR 1 : ENTRY 3 ALLOW
+LAST ENTRY 3 : MONITOR 1 ALLOW

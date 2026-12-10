@@ -1,0 +1,24 @@
+{
+ "comment": "A confirmation decided at 9.5 and executed at 10.4; a payment decided at 70.4, exactly 60 s after it.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00Z",
+   "data": {}
+  }
+ },
+ "history": [
+  {
+   "subject": "agent",
+   "action": "confirm",
+   "decided": "2026-12-01T09:00:09.5Z",
+   "executed": "2026-12-01T09:00:10.4Z",
+   "data": {}
+  }
+ ],
+ "answers": {
+  "amount": "1.00"
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T09:01:10.4Z"
+}

@@ -1,0 +1,10 @@
+# The act open and the arrival of alarm are at one exact time, 10.7: as in q8_act_and_arrival_whole,
+# false with the history first, true with the arrival first (the session runs from 10.7, 19.3 s
+# before 30). Two values: held. The first placement tried (T = 30; 1 tick 10; 2 act open 10;
+# 3 arrive alarm 10): false.
+# at the first part of stage 2.6e (the library before the second part, recorded after the case was written and first
+# run): BLOCK / MONITOR 1 : ENTRY 5 BLOCK / LAST ENTRY 5 : MONITOR 1 BLOCK (the arrival rounded
+# down before the act rounded up: the order with the arrival first)
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+derived factor in_session: false or true by the exact times, false in the trace: decide again later

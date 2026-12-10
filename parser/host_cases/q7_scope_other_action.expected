@@ -1,0 +1,19 @@
+# Two confirmations executed at 10.2 and 10.9 (decided at 10.1 and 10.3); an alarm stamped 65.9
+# by its source, under MAX_AGE 5 SECONDS ON_STALE BLOCK; a decision at 70.5. The monitors: 1 for
+# pay reads confirms; 3 for note reads nothing; 4 for ping reads alarm (in DEFAULT).
+# By the exact times at 70.5: confirms = 1 (10.2 is 60.3 s before, outside; 10.9 is 59.6 s before,
+# inside); the alarm is 4.6 s old, fresh. In a trace the confirms are both at 10 and the arrival of
+# alarm at 65: at T = 71, confirms = 0 (61 s) and the alarm is 6 s old, stale; at 70, confirms = 2
+# (60 s) and the alarm is 5 s old, fresh.
+# note: no relevant derived factor, no factor read: written at T = 71, never held by a value or by
+# freshness. The data of the decision: amount 1.00 and alarm true (fresh by the exact times).
+# Trace: 0 activate 09:00:00 {}; 1 tick 09:00:10 {}; 2 act confirm 09:00:10; 3 tick 09:00:10 {};
+# 4 act confirm 09:00:10; 5 arrive alarm 09:01:05 {alarm true}; 6 tick 09:01:11 {amount 1.00,
+# alarm true}; 7 act note 09:01:11. --actions gives monitor 3 for note: false: ALLOW.
+# at the first part of stage 2.6e (the library before the second part, recorded after the case was written and first
+# run): held by both lines of q7_scope_fresh_reading, though monitor 3 reads neither
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+ALLOW
+MONITOR 3 : ENTRY 7 ALLOW
+LAST ENTRY 7 : MONITOR 3 ALLOW

@@ -1,0 +1,23 @@
+# The periods of PER 1 DAY OFFSET 9 HOURS start at 09:00:00 (calendar 86400 32400).
+# By the exact times: the payment left at 08:59:59.4, in the period that ends at 09:00:00; the
+# decision at 09:10:00 is in the next period, which has no payment: 0 + 6.00, ALLOW.
+# In the trace: tick at ceil(08:59:58.5) = 08:59:59, act at ceil(08:59:59.4) = 09:00:00, in the
+# next period. Trace: 0 activate 08:00:00; 1 tick 08:59:59 {6.00}; 2 act pay 09:00:00 {6.00};
+# 3 tick 09:10:00 {6.00}; 4 act pay 09:10:00.
+# At 2: the window of the tick 1 is the period before 09:00:00, no pay: 0 + 6.00, ALLOW.
+# At 4: the pay at 09:00:00 is in the period of 09:10:00: 6.00 + 6.00 = 12.00 > 10.00: BLOCK.
+# The rounding of the execution moved the payment into the next period: blocks more (safe).
+# stage 2.6e: fixed: the act of an execution in the last second of a period of a calendar window
+# that reads it is written at the start of that second, in its own period (act_time): floor(08:59:59.4) =
+# 08:59:59, not earlier than the tick at 08:59:59. Trace: 0 activate 08:00:00; 1 tick 08:59:59 {6.00};
+# 2 act pay 08:59:59 {6.00}; 3 tick 09:10:00 {6.00}; 4 act pay 09:10:00. The tick 1 is right before the act
+# with its time: no second tick. At 2: 0 + 6.00, ALLOW. At 4: the pay at 08:59:59 is in the period before
+# 09:00:00: 0 + 6.00, ALLOW, as by the exact times.
+# stage 2.6e, second part: every entry is at its exact time rounded down: the tick at
+# floor(08:59:58.5) = 08:59:58 and the act at floor(08:59:59.4) = 08:59:59, with a second tick
+# right before it. Trace: 0 activate 08:00:00; 1 tick 08:59:58 {6.00}; 2 tick 08:59:59 {6.00};
+# 3 act pay 08:59:59; 4 tick 09:10:00 {6.00}; 5 act pay 09:10:00. At 3: 0 + 6.00, ALLOW. At 5: the
+# pay at 08:59:59 is in the period before 09:00:00: 0 + 6.00, ALLOW, as by the exact times.
+ALLOW
+MONITOR 1 : ENTRY 3 ALLOW ENTRY 5 ALLOW
+LAST ENTRY 5 : MONITOR 1 ALLOW

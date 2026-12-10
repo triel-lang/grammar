@@ -1,0 +1,8 @@
+{"comment": "The normal path: the host gives the factors and nothing under the derived name day_total.",
+ "activation": {"clock": "2026-12-01T09:00:00Z",
+                "answers": {"amount": null, "daily_limit": "10.00"}},
+ "history": [{"subject": "agent", "action": "pay", "decided": "2026-12-01T09:00:10Z",
+              "executed": "2026-12-01T09:00:10Z",
+              "data": {"amount": {"dec": "4.00"}, "daily_limit": {"dec": "10.00"}}}],
+ "answers": {"amount": "5.00", "daily_limit": "10.00"},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:00:30Z"}

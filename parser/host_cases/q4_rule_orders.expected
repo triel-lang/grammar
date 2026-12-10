@@ -1,0 +1,32 @@
+# CALL 1, decide_next at 10: no history. Trace 0 activate {daily_limit 10.00}; 1 tick 10 {8.00, 10.00};
+# 2 act pay 10. At 2: window_total at 1 = 0 + 8.00; 10.00 < 8.00 false: ALLOW. admit: the pay waits.
+# CALL 2, decide_next at 15 (overlap_60s decides its second payment here): held while the first waits.
+# settle: the first pay was executed at 16, it enters the history (tick 10, act 16).
+# CALL 3, decide_next at 17: 17 is not earlier than the execution 16. Trace 0; 1 tick 10; 2 act pay 16;
+# 3 tick 17 {8.00, 10.00}; 4 act pay 17. At 2: 0 + 8.00, ALLOW. At 4: the pay at 16 is 1 s before 17:
+# 8.00 + 8.00 = 16.00; 10.00 < 16.00 true: BLOCK, as in sequential_60s. Nothing waits after it.
+# CALL 4, decide_next at 77: the pay at 16 is 61 s before 77, out of the window: 0 + 8.00: ALLOW.
+# stage 2.6e: the first payment, executed at 16, gets a second tick right before its act.
+# CALL 3: 0; 1 tick 10; 2 tick 16; 3 act pay 16; 4 tick 17; 5 act pay 17: ALLOW at 3, BLOCK at 5.
+# CALL 4: the same first payment, then 4 tick 77; 5 act pay 77: ALLOW at 3 and at 5.
+# stage 2.6e, third part: settle writes "placed" into the record, the time of the tick of its decision
+# in the trace written for it (10), and a later trace has that tick there and the act of the record
+# right after it, at the same time, with no second tick. CALL 3: 0; 1 tick 10; 2 act pay 10; 3 tick 17;
+# 4 act pay 17. At 2: 0 + 8.00 ALLOW. At 4: the pay at 10 is within 60 s of 17, as its execution at 16
+# is by the exact times: 16.00 > 10.00 BLOCK. CALL 4: the same first payment, then 3 tick 77;
+# 4 act pay 77. The pay at 10 is 67 s before 77, out of the window, as its execution at 16 is by the
+# exact times (61 s): 0 + 8.00, ALLOW at 2 and at 4. The lines of CALL 1 and CALL 2 do not change.
+CALL 1
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW
+LAST ENTRY 2 : MONITOR 1 ALLOW
+CALL 2
+waits for the outcome of the allowed action agent pay: the host settles it first
+CALL 3
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 BLOCK
+LAST ENTRY 4 : MONITOR 1 BLOCK
+CALL 4
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 ALLOW

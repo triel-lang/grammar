@@ -1,0 +1,47 @@
+{
+ "comment": "A ping: its monitor reads alarm, not confirms.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00Z",
+   "data": {}
+  }
+ },
+ "store": {
+  "alarm": {
+   "accepted": [
+    [
+     "2026-12-01T09:01:05.9Z",
+     {
+      "bool": true
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [
+  {
+   "subject": "agent",
+   "action": "confirm",
+   "decided": "2026-12-01T09:00:10.1Z",
+   "executed": "2026-12-01T09:00:10.2Z",
+   "data": {}
+  },
+  {
+   "subject": "agent",
+   "action": "confirm",
+   "decided": "2026-12-01T09:00:10.3Z",
+   "executed": "2026-12-01T09:00:10.9Z",
+   "data": {}
+  }
+ ],
+ "answers": {
+  "amount": "1.00",
+  "alarm": {
+   "$no_new_reading": true
+  }
+ },
+ "subject": "agent",
+ "clock": "2026-12-01T09:01:10.5Z",
+ "action": "ping"
+}

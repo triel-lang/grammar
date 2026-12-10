@@ -1,0 +1,16 @@
+# By the exact times: the payment of 6.00 left at 10.2, the decision is at 70.6, 60.4 s later, so it
+# is outside the window of 60 s: window_total = 0 + 6.00; 10.00 < 6.00 false: ALLOW.
+# In the trace: act at ceil(10.2) = 11, T = ceil(70.6) = 71, 71 - 11 = 60 <= 60, inside.
+# Trace: 0 activate {}; 1 tick 10 {6.00}; 2 act pay 11 {6.00}; 3 tick 71 {6.00}; 4 act pay 71.
+# At 2: 0 + 6.00 ALLOW. At 4: 6.00 + 6.00 = 12.00; 10.00 < 12.00 true: BLOCK.
+# The rounding moved the payment into the window: the library blocks what the exact times allow (safe).
+# stage 2.6e: the payment is more than 60 s before the host clock by the exact times and within
+# 60 s before the decision in the trace: the library holds the decision (rounding) instead of the BLOCK, which
+# is the same for the agent and ends within a second.
+# stage 2.6e, second part: the library holds by the value, and the act is at its exact time
+# rounded down: floor(10.2) = 10. At T = 71 the payment is 61 s before: outside, window_total =
+# 0 + 6.00, the value by the exact times: no hold. Trace: 0 activate {}; 1 tick 10 {6.00};
+# 2 act pay 10; 3 tick 71 {6.00}; 4 act pay 71. At 2 and at 4: 6.00, 10.00 < 6.00 false: ALLOW.
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 ALLOW

@@ -1,0 +1,6 @@
+{"comment": "A payment needs a confirmation within the last 60 s. The confirmation was decided at 10.0 and executed at 10.2; the payment is decided at 71.6, 61.4 s after it.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {}}},
+ "history": [{"subject": "agent", "action": "confirm", "decided": "2026-12-01T09:00:10Z",
+              "executed": "2026-12-01T09:00:10.2Z", "data": {}}],
+ "answers": {"amount": null},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:01:11.6Z"}

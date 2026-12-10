@@ -1,0 +1,9 @@
+# A name that is neither a declared factor nor a derived name is still refused, with the
+# reason of stage 2.6d: a misspelt factor would allow the action under DEFAULT or PRESENT.
+# check_names reads the answers in their order (amount, daily_limt), then the declared
+# factors (amount, daily_limit): daily_limt is no factor, daily_limit has no answer.
+# decide returns these reasons and builds no trace, so triel check does not run.
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+daily_limt: not a factor of the specification
+factor daily_limit: no answer from the host

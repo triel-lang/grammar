@@ -1,0 +1,23 @@
+-- Q13, exact times (README.md of this folder, "The questions").
+
+SPECIFICATION q13_exact_reading VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN quiet == true
+}
+
+FACTORS {
+  hb : Boolean METADATA MAX_AGE 2 HOURS ON_STALE USE_LAST
+}
+
+DERIVED {
+  quiet := OVER ON ARRIVAL hb AFTER 60 SECONDS
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

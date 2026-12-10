@@ -1,0 +1,9 @@
+# The answers in their order: amount (a factor), day_total (a derived name), daily_limt (neither,
+# still refused); then the factors: daily_limit has no answer.
+# at stage 2.6d: day_total: not a factor of the specification / daily_limt: not a factor of the
+# specification / factor daily_limit: no answer from the host
+# stage 2.6e, third part: the comment lines name the libraries of the earlier stages by words, not by
+# the hash of a commit; the expected lines do not change.
+day_total: a derived name of the specification, computed from the trace: the host gives no value for it
+daily_limt: not a factor of the specification
+factor daily_limit: no answer from the host

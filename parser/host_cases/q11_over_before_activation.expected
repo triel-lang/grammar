@@ -1,0 +1,14 @@
+# quiet is true when the first arrival of hb is more than 30 s before the decision. By the exact times
+# the first arrival is 0.2 s before the activation: at 10:00:00 it is 3600.2 s old, quiet = true.
+# The trace has an arrive entry for the latest reading earlier than the activation, right after
+# entry 0 and at its time: 0 activate 09:00:00; 1 arrive hb 09:00:00; 2 tick 10:00:00; 3 act pay.
+# In the trace the first arrival is 3600 s old: quiet = true, as by the exact times: written.
+# quiet == false is false: the monitor allows the payment.
+# (Without that entry the trace has no arrival of hb, quiet is false in it at every clock, and the
+# decision is held for ever.)
+# at the second part of stage 2.6e (the library before this part, recorded after the case was written
+# and first run): derived factor quiet: true by the exact times, false in the trace: decide again
+# later (held at every clock).
+ALLOW
+MONITOR 1 : ENTRY 3 ALLOW
+LAST ENTRY 3 : MONITOR 1 ALLOW

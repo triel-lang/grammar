@@ -134,17 +134,22 @@ def test_activation_history_tick_and_action(tmp_path):
     assert e[1]["time"] == e[2]["time"] == "2026-11-13T09:10:01Z"
     assert e[1]["data"] == e[2]["data"] == {"limit": {"int": 20}}
     # a held action never enters the history; an executed one does, with its tick
-    # entry, at the time of execution E, never earlier than T
+    # entry at its decision and its act at its execution, never before its decision.
+    # stage 2.6e, second part: every entry of the history is at its exact time rounded
+    # down (it was rounded up: 09:10:01, 09:25:08), so that the trace keeps the order of
+    # the exact times; the decision is still at T, the host clock rounded up.
     host.executed("2026-11-13T09:10:00.2Z", "2026-11-13T09:10:00.5Z")
     code, lines, trace = host.decide({"limit": 5}, "2026-11-13T09:20:00Z")
     assert code == 3 and lines[-1] == "LAST ENTRY 4 : MONITOR 1 BLOCK"
     e = trace["entries"]
     assert [(x["time"], x["event"]["kind"]) for x in e[1:3]] == [
-        ("2026-11-13T09:10:01Z", "tick"), ("2026-11-13T09:10:01Z", "act")]
+        ("2026-11-13T09:10:00Z", "tick"), ("2026-11-13T09:10:00Z", "act")]
     host.executed("2026-11-13T09:20:00Z", "2026-11-13T09:25:07.1Z")
     code, lines, trace = host.decide({"limit": 20}, "2026-11-13T09:30:00Z")
-    assert [(x["time"], x["event"]["kind"]) for x in trace["entries"][3:5]] == [
-        ("2026-11-13T09:20:00Z", "tick"), ("2026-11-13T09:25:08Z", "act")]
+    # executed in a later second than its decision: a second tick right before the act
+    assert [(x["time"], x["event"]["kind"]) for x in trace["entries"][3:6]] == [
+        ("2026-11-13T09:20:00Z", "tick"), ("2026-11-13T09:25:07Z", "tick"), ("2026-11-13T09:25:07Z", "act")]
+    assert trace["entries"][4]["data"] == trace["entries"][5]["data"]
 
 
 def test_history_in_time_order(tmp_path):
@@ -164,8 +169,8 @@ def test_history_in_time_order(tmp_path):
     assert times == sorted(times) and code == 0
     assert [(x["time"], x["event"]["kind"]) for x in trace["entries"]] == [
         ("2026-11-13T09:00:00Z", "activate"),
-        ("2026-11-13T09:10:00Z", "tick"), ("2026-11-13T09:40:00Z", "act"),
-        ("2026-11-13T09:45:00Z", "tick"), ("2026-11-13T09:45:01Z", "act"),
+        ("2026-11-13T09:10:00Z", "tick"), ("2026-11-13T09:40:00Z", "tick"), ("2026-11-13T09:40:00Z", "act"),
+        ("2026-11-13T09:45:00Z", "tick"), ("2026-11-13T09:45:01Z", "tick"), ("2026-11-13T09:45:01Z", "act"),
         ("2026-11-13T09:50:00Z", "tick"), ("2026-11-13T09:50:00Z", "act")]
     # the same history listed backwards gives the same trace: decide orders it by time
     host.history.reverse()
@@ -550,9 +555,11 @@ def test_arrive_entries_in_time_order_with_the_history(tmp_path):
     code, lines, trace = host.decide({"f": Reading(False, "2026-11-13T09:10:02.5Z")},
                                      "2026-11-13T09:10:20Z")
     assert code == 0
+    # stage 2.6e, second part: the tick and the act of the history at their exact times rounded
+    # down (they were at 09:10:01 and 09:10:05), in the order of the exact times
     assert [(x["time"][11:19], x["event"]["kind"]) for x in trace["entries"]] == [
-        ("09:00:00", "activate"), ("09:10:00", "arrive"), ("09:10:01", "tick"), ("09:10:02", "arrive"),
-        ("09:10:05", "act"), ("09:10:20", "tick"), ("09:10:20", "act")]
+        ("09:00:00", "activate"), ("09:10:00", "arrive"), ("09:10:00", "tick"), ("09:10:02", "arrive"),
+        ("09:10:04", "tick"), ("09:10:04", "act"), ("09:10:20", "tick"), ("09:10:20", "act")]
 
 
 def test_an_action_is_never_recorded_before_its_decision(tmp_path):
@@ -560,8 +567,10 @@ def test_an_action_is_never_recorded_before_its_decision(tmp_path):
     host.decide({"f": NO_NEW_READING}, "2026-11-13T09:10:00.5Z")
     host.executed("2026-11-13T09:10:00.5Z", "2026-11-13T09:09:59.5Z")
     code, lines, trace = host.decide({"f": NO_NEW_READING}, "2026-11-13T09:20:00Z")
+    # stage 2.6e, second part: the act at max(decided, executed) = 09:10:00.5 rounded down, as
+    # its tick (both were at 09:10:01): still not before its decision
     assert [(x["time"][11:19], x["event"]["kind"]) for x in trace["entries"][1:3]] == [
-        ("09:10:01", "tick"), ("09:10:01", "act")]
+        ("09:10:00", "tick"), ("09:10:00", "act")]
 
 
 def test_two_factors_with_max_age(tmp_path):
@@ -1181,7 +1190,9 @@ class Seq:
 
 
 def pending(ticket):
-    return {k: ticket[k] for k in ("subject", "action", "decided", "data")}
+    # stage 2.6e, third part: admit keeps "placed", the time of the tick of the decision in the
+    # trace of the ticket
+    return {k: ticket[k] for k in ("subject", "action", "decided", "data", "placed")}
 
 
 def test_turn_an_allowed_action_holds_every_action_until_its_outcome():
@@ -1190,6 +1201,7 @@ def test_turn_an_allowed_action_holds_every_action_until_its_outcome():
     assert reasons == [] and t1["decided"] == th.exact(H0 + Decimal("10.25"))
     assert (t1["subject"], t1["action"], t1["turn"], t1["data"]) == ("agent", "pay", 0, {})
     assert t1["trace"]["entries"][-1]["time"] == "2026-11-13T09:00:11Z"
+    assert t1["placed"] == "2026-11-13T09:00:11Z"
     assert host.admit(t1) == []
     assert host.seq == {"pending": pending(t1), "turn": 0}
     for subject, action in (("agent", "pay"), ("agent", "convert"), ("supplier", "ship")):
@@ -1290,7 +1302,8 @@ def test_turn_settle_records_an_executed_action_and_counts_every_turn():
     host.settle(t1, H0 + 20)
     assert given == [] and host.seq == {"pending": None, "turn": 1}
     assert host.history == [{"subject": "agent", "action": "pay", "decided": th.exact(H0 + 10),
-                             "executed": th.exact(H0 + 20), "data": {}}]
+                             "executed": th.exact(H0 + 20), "data": {},
+                             "placed": "2026-11-13T09:00:10Z"}]
     t2, _ = host.next(21, "agent", "convert")
     host.admit(t2)
     given = host.history
@@ -1362,7 +1375,8 @@ def test_turn_settle_takes_only_the_outcome_of_the_action_that_waits():
         assert host.seq == seq and host.history == []
     host.settle(tf, H0 + 401)
     assert host.history == [{"subject": "agent", "action": "pay", "decided": th.exact(H0 + 400),
-                             "executed": th.exact(H0 + 401), "data": {}}]
+                             "executed": th.exact(H0 + 401), "data": {},
+                             "placed": "2026-11-13T09:06:40Z"}]
 
 
 def test_turn_a_host_that_restarts_keeps_the_same_sequence():
@@ -1409,3 +1423,2231 @@ def test_spec_factors_rejects_a_hidden_character(source, cp):
     with pytest.raises(th.HostError) as e:
         th.spec_factors(source)
     assert str(e.value) == f"the translator rejects the specification: REJECTED: hidden character U+{cp:04X}"
+
+
+# --- Derived factors (the study research/host26h, REPORT.md) -----------------------
+#
+# A specification with a block DERIVED: spec_factors gives its derived factors with
+# every factor, and decide and activation read them from there.
+
+def derived_text(terms, factors, derived, name="host_derived"):
+    return (f"SPECIFICATION {name} VERSION 1.0.0\n\nSUBJECTS {{\n  agent : SYSTEM,\n"
+            f"  arm : SYSTEM\n}}\n\nTERMS {{\n  {terms}\n}}\n\nFACTORS {{\n  {factors}\n}}\n\n"
+            f"DERIVED {{\n  {derived}\n}}\n\nINVARIANTS {{\n  i : SAFETY : ALWAYS(true)\n}}\n")
+
+
+def write_derived(tmp_path, terms, factors, derived, name="host_derived"):
+    p = tmp_path / f"{name}.triel"
+    p.write_text(derived_text(terms, factors, derived, name), encoding="utf-8")
+    return p
+
+
+DAY_TERMS = "agent MUST_NOT pay WHEN DEFAULT(daily_limit, 100.00) < day_total"
+DAY_FACTORS = "amount : Decimal METADATA,\n  daily_limit : Decimal METADATA"
+DAY_DERIVED = "day_total := TOTAL amount ON agent pay WITHIN 1 DAY"
+COMPUTED = "{}: a derived name of the specification, computed from the trace: the host gives no value for it"
+
+
+def test_derived_spec_factors_gives_the_table_with_every_factor():
+    factors = th.spec_factors(derived_text(DAY_TERMS, DAY_FACTORS, DAY_DERIVED))
+    assert list(factors) == ["amount", "daily_limit"]
+    assert th.derived_names(factors) == ["day_total"]
+    assert factors["amount"]["derived"] == factors["daily_limit"]["derived"] == {"table": [
+        ["tot", ["path", "day_total"], ["path", "amount"], ["sliding", 86400], ["act", "agent", "pay"]]],
+        "actions": [["agent", "pay"]]}
+    # A specification without a block DERIVED: the entries of the library before stage 2.6e
+    # and, since stage 2.6e, second part, the conditions of the monitors, which every
+    # specification has (decide reads the factors that the monitors of the action read from
+    # them); since the third part with the name of their form.
+    assert all(set(f) == {"type", "stale", "max_age", "monitors"} for f in seq_factors().values())
+    assert th.derived(seq_factors()) is None and th.derived_names(seq_factors()) == []
+    assert factors["amount"]["monitors"] == factors["daily_limit"]["monitors"] == {"actions": [
+        ["agent", "pay", [["lt", ["default", ["path", "daily_limit"], ["const", ["dec", 10000, 2]]],
+                                 ["name", ["path", "day_total"]]]]]], "form": "triel-host-monitors/1"}
+    assert th.monitor_conditions(seq_factors(), "agent", "pay") == [
+        ["eq", ["default", ["path", "f"], ["const", ["bool", "false"]]], ["const", ["bool", "true"]]]]
+    assert th.monitor_conditions(seq_factors(), "agent", "refund") == []
+
+
+def test_derived_a_value_under_a_derived_name_is_held_and_said_computed(tmp_path):
+    spec = write_derived(tmp_path, DAY_TERMS, DAY_FACTORS, DAY_DERIVED)
+    h = Host(tmp_path, spec, {"amount": None, "daily_limit": "100.00"})
+    code, reasons, _ = h.decide({"amount": "5.00", "daily_limit": "100.00", "day_total": "0.00"},
+                                "2026-11-13T09:00:30Z")
+    assert (code, reasons) == (2, [COMPUTED.format("day_total")])
+    # Without it the action goes on: the evaluator computes day_total itself.
+    code, lines, _ = h.decide({"amount": "5.00", "daily_limit": "100.00"}, "2026-11-13T09:00:30Z")
+    assert code == 0 and lines[-1] == "LAST ENTRY 2 : MONITOR 1 ALLOW"
+    # The activation reads the answers with the same rule.
+    factors = th.spec_factors(spec.read_text(encoding="utf-8"))
+    _, _, reasons = th.activation(factors, {"amount": None, "daily_limit": None, "day_total": "0"},
+                                  t(ACT))
+    assert reasons == [COMPUTED.format("day_total")]
+
+
+def test_derived_a_name_neither_a_factor_nor_derived_is_still_refused(tmp_path):
+    # daily_limit misspelt: without the reason, DEFAULT(daily_limit, 100.00) would read 100.00
+    # and allow a payment of 50.00 over a limit of 10.00 that the host meant to give.
+    spec = write_derived(tmp_path, DAY_TERMS, DAY_FACTORS, DAY_DERIVED)
+    h = Host(tmp_path, spec, {"amount": None, "daily_limit": "10.00"})
+    code, reasons, _ = h.decide({"amount": "50.00", "day_total": "0.00", "daily_limt": "10.00"},
+                                "2026-11-13T09:00:30Z")
+    assert (code, reasons) == (2, [COMPUTED.format("day_total"),
+                                   "daily_limt: not a factor of the specification",
+                                   "factor daily_limit: no answer from the host"])
+    code, reasons, _ = h.decide({"amount": "50.00", "daily_limit": "10.00", "day_totl": "0.00"},
+                                "2026-11-13T09:00:30Z")
+    assert (code, reasons) == (2, ["day_totl: not a factor of the specification"])
+    code, lines, _ = h.decide({"amount": "50.00", "daily_limit": "10.00"}, "2026-11-13T09:00:30Z")
+    assert code == 3 and lines[-1] == "LAST ENTRY 2 : MONITOR 1 BLOCK"
+
+
+def test_derived_the_table_survives_the_json_of_a_host(tmp_path):
+    # hosts/claude-code/gate.py keeps the factors in its state as JSON.
+    spec = write_derived(tmp_path, DAY_TERMS, DAY_FACTORS, DAY_DERIVED)
+    factors = th.spec_factors(spec.read_text(encoding="utf-8"))
+    again = json.loads(json.dumps(factors))
+    assert again == factors and th.derived_names(again) == ["day_total"]
+    _, _, reasons = th.activation(again, {"amount": None, "daily_limit": None, "day_total": 1}, t(ACT))
+    assert reasons == [COMPUTED.format("day_total")]
+
+
+UNWRITTEN_ARGS = ("derived factor n: the event agent {} has arguments, and this library writes an "
+                  "action without its arguments: the trace never has the event")
+UNWRITTEN_ACTION = ("derived factor n: no monitor decides the action agent {} as this library writes "
+                    "it, so the library never allows it: the trace never has the event")
+UNWRITTEN_ARRIVAL = ("derived factor n: the event ARRIVAL f is the arrival of a factor without "
+                     "MAX_AGE, which has no time of its source, and this library writes no arrive "
+                     "entry for it: the trace never has the event")
+GUARD = "agent MUST_NOT withdraw WHEN 2 <= n"
+BARE = "agent MUST_NOT transfer WHEN f == true"
+
+
+@pytest.mark.parametrize("terms, factors, derived, reason", [
+    (f"{BARE};\n  {GUARD}", "f : Boolean METADATA", "n := COUNT ON agent transfer(1) WITHIN 1 HOUR",
+     UNWRITTEN_ARGS.format("transfer(1)")),
+    (f"{BARE};\n  {GUARD}", "f : Boolean METADATA",
+     'n := COUNT ON agent transfer(arm, 2, "x") WITHIN 1 HOUR',
+     UNWRITTEN_ARGS.format('transfer(arm, 2, "x")')),
+    (GUARD, "f : Boolean METADATA", "n := COUNT ON agent login WITHIN 1 HOUR",
+     UNWRITTEN_ACTION.format("login")),
+    (f"agent MUST_NOT transfer(1) WHEN f == true;\n  {GUARD}", "f : Boolean METADATA",
+     "n := COUNT ON agent transfer WITHIN 1 HOUR", UNWRITTEN_ACTION.format("transfer")),
+    (f"{BARE};\n  agent MUST_NOT transfer(1) WHEN f == true;\n  {GUARD}", "f : Boolean METADATA",
+     "n := COUNT ON agent transfer WITHIN 1 HOUR", UNWRITTEN_ACTION.format("transfer")),
+    (f"{BARE};\n  (agent MUST_NOT transfer WHEN f == true) THEN (agent MAY pay);\n  {GUARD}",
+     "f : Boolean METADATA", "n := COUNT ON agent transfer WITHIN 1 HOUR",
+     UNWRITTEN_ACTION.format("transfer")),
+    ("agent MUST_NOT withdraw WHEN n == true", "f : Boolean METADATA",
+     "n := RECENT ON ARRIVAL f WITHIN 60 SECONDS", UNWRITTEN_ARRIVAL),
+    ("agent MUST_NOT withdraw WHEN n == true",
+     "f : Boolean METADATA,\n  g : Boolean METADATA MAX_AGE 1 HOUR ON_STALE BLOCK",
+     "n := RUNNING ON ARRIVAL g WITHIN 60 SECONDS RESET ON ARRIVAL f", UNWRITTEN_ARRIVAL),
+    (f"{BARE};\n  agent MUST_NOT withdraw WHEN n == true", "f : Boolean METADATA",
+     "n := RUNNING ON agent transfer WITHIN 1 HOUR RESET ON agent transfer(2)",
+     UNWRITTEN_ARGS.format("transfer(2)")),
+], ids=["arguments", "arguments of every kind", "no monitor", "only a monitor with arguments",
+        "a monitor with arguments too", "named in a composite term", "arrival without MAX_AGE",
+        "a reset by an arrival without MAX_AGE", "a reset with arguments"])
+def test_derived_an_event_the_library_does_not_write_holds_every_action(tmp_path, terms, factors,
+                                                                         derived, reason):
+    spec = write_derived(tmp_path, terms, factors, derived)
+    fs = th.spec_factors(spec.read_text(encoding="utf-8"))
+    answers = {f: (NO_NEW_READING if fs[f]["stale"] != "none" else False) for f in fs}
+    _, _, reasons = th.activation(fs, answers, t(ACT))
+    assert reasons == [reason]
+    record = {"time": th.exact(t(ACT)), "data": {}}
+    for action in ("withdraw", "transfer", "pay"):
+        trace, _, reasons, _ = th.decide(fs, str(spec), record, [], {}, answers, "agent", action,
+                                         t("2026-11-13T09:00:30Z"))
+        assert trace is None and reasons == [reason]
+
+
+def test_derived_a_count_over_an_action_the_library_writes_blocks(tmp_path):
+    # The same limit with the event transfer, which monitor 1 decides: the count is right.
+    spec = write_derived(tmp_path, f"{BARE};\n  {GUARD}", "f : Boolean METADATA",
+                         "n := COUNT ON agent transfer WITHIN 1 HOUR")
+    h = Host(tmp_path, spec, {"f": False})
+    assert th.unwritten(h.factors) == []
+    for k, at in enumerate(("2026-11-13T09:00:10Z", "2026-11-13T09:00:20Z")):
+        code, lines, _ = h.decide({"f": False}, at, action="transfer")
+        assert code == 0, lines
+        h.executed(at, at, action="transfer")
+    code, lines, _ = h.decide({"f": False}, "2026-11-13T09:00:30Z", action="withdraw")
+    assert code == 3 and lines[-1] == "LAST ENTRY 6 : MONITOR 2 BLOCK"
+    # An arrival of a factor under ON_STALE BLOCK is written as well.
+    spec = write_derived(tmp_path, "agent MUST_NOT withdraw WHEN n == true",
+                         "f : Boolean METADATA MAX_AGE 1 HOUR ON_STALE BLOCK",
+                         "n := RECENT ON ARRIVAL f WITHIN 60 SECONDS", name="arrival")
+    h = Host(tmp_path, spec, {"f": NO_NEW_READING})
+    assert th.unwritten(h.factors) == []
+    code, lines, _ = h.decide({"f": Reading(True, "2026-11-13T09:00:20Z")}, "2026-11-13T09:00:30Z",
+                              action="withdraw")
+    assert code == 3 and lines[-1] == "LAST ENTRY 3 : MONITOR 1 BLOCK"
+
+
+def test_derived_a_decision_rounded_into_the_next_period_is_written_in_its_own_period(tmp_path):
+    # Periods of 1 DAY from 09:00:00; a payment of 6.00 at 08:30:00 and a limit of 10.00.
+    # stage 2.6e, second part: held before (the host clock and T in two periods); now the
+    # library writes the decision at the host clock rounded down, in its own period, where
+    # n has its value by the exact times.
+    spec = write_derived(tmp_path, "agent MUST_NOT pay WHEN 10.00 < n", "amount : Decimal METADATA",
+                         "n := TOTAL amount ON agent pay PER 1 DAY OFFSET 9 HOURS")
+    h = Host(tmp_path, spec, {"amount": None}, at="2026-11-13T08:00:00Z")
+    code, lines, _ = h.decide({"amount": "6.00"}, "2026-11-13T08:30:00Z")
+    assert code == 0, lines
+    h.executed("2026-11-13T08:30:00Z", "2026-11-13T08:30:00Z")
+    # 08:59:59.5 is in the period of the payment, T = 09:00:00 is not: n is 12.00 by the exact
+    # times and 6.00 at T; at 08:59:59 it is 12.00, and the evaluator blocks.
+    code, lines, trace = h.decide({"amount": "6.00"}, "2026-11-13T08:59:59.5Z")
+    assert code == 3 and lines[-1] == "LAST ENTRY 4 : MONITOR 1 BLOCK"
+    assert [x["time"] for x in trace["entries"][-2:]] == ["2026-11-13T08:59:59Z"] * 2
+    # At 08:59:59 exactly T is the host clock: the evaluator blocks, 12.00 in one period.
+    code, lines, _ = h.decide({"amount": "6.00"}, "2026-11-13T08:59:59Z")
+    assert code == 3 and lines[-1] == "LAST ENTRY 4 : MONITOR 1 BLOCK"
+    # After the boundary both are in the new period: allowed, at T.
+    code, lines, trace = h.decide({"amount": "6.00"}, "2026-11-13T09:00:00.3Z")
+    assert code == 0 and lines[-1] == "LAST ENTRY 4 : MONITOR 1 ALLOW"
+    assert trace["entries"][-1]["time"] == "2026-11-13T09:00:01Z"
+    # A count over the same window, with no payment: 0 in both periods. stage 2.6e, third
+    # part: T = 09:00:00 lies in another period of the window than the host clock, so the
+    # decision is tried at the host clock rounded down first and written there, 08:59:59, in
+    # its own period: the act of its record, which a later trace writes at this time
+    # ("placed"), then stands in the period of its execution. Before, it was written at T.
+    spec = write_derived(tmp_path, "agent MUST_NOT pay WHEN 1 <= n", "amount : Decimal METADATA",
+                         "n := COUNT ON agent pay PER 1 DAY OFFSET 9 HOURS", name="count")
+    h = Host(tmp_path, spec, {"amount": None}, at="2026-11-13T08:00:00Z")
+    code, lines, trace = h.decide({"amount": "6.00"}, "2026-11-13T08:59:59.5Z")
+    assert code == 0 and trace["entries"][-1]["time"] == "2026-11-13T08:59:59Z"
+
+
+@pytest.mark.parametrize("derived, cond, held_at", [
+    ("n := RECENT ON ARRIVAL f WITHIN 60 SECONDS", "n == true", 3),
+    ("n := RUNNING ON ARRIVAL f WITHIN 60 SECONDS", "n == true", 3),
+    ("n := OVER ON ARRIVAL f AFTER 60 SECONDS", "n == false", 3),
+    ("n := COUNT ON ARRIVAL f WITHIN 60 SECONDS", "1 <= n", 3),
+    ("n := RUNNING ON ARRIVAL f WITHIN 60 SECONDS RESET ON agent reset", "n == true", 3),
+], ids=["RECENT", "RUNNING", "OVER", "COUNT", "RUNNING RESET ON"])
+def test_derived_an_arrival_rounded_out_of_its_duration_is_decided_at_the_clock_rounded_down(
+        tmp_path, derived, cond, held_at):
+    terms = f"agent MUST_NOT move WHEN {cond};\n  agent MUST_NOT reset WHEN false"
+    spec = write_derived(tmp_path, terms, "f : Boolean METADATA MAX_AGE 1 HOUR ON_STALE BLOCK", derived)
+    h = Host(tmp_path, spec, {"f": NO_NEW_READING})
+    # f arrives at 10.5; at 70.4 it is 59.9 s old, and 71 - 10 = 61 s old in the trace at T.
+    code, lines, _ = h.decide({"f": Reading(True, "2026-11-13T09:00:10.5Z")}, "2026-11-13T09:00:11Z",
+                              action="move")
+    assert code == 3, lines  # within 60 s in both: blocked by the evaluator
+    # stage 2.6e, second part: held before; now the decision is written at 70, the host clock
+    # rounded down, where f is 60 s old, within the duration as by the exact times: blocked.
+    code, lines, trace = h.decide({"f": NO_NEW_READING}, "2026-11-13T09:01:10.4Z", action="move")
+    assert code == 3 and lines[-1] == f"LAST ENTRY {held_at} : MONITOR 1 BLOCK"
+    assert trace["entries"][-1]["time"] == "2026-11-13T09:01:10Z"
+    # At 70 exactly: T = 70, 60 s in the trace, 59.5 s exactly: both within, the evaluator blocks.
+    code, lines, _ = h.decide({"f": NO_NEW_READING}, "2026-11-13T09:01:10Z", action="move")
+    assert code == 3 and lines[-1] == f"LAST ENTRY {held_at} : MONITOR 1 BLOCK"
+    # At 72.6: 62.1 s and 63 s, both beyond: allowed.
+    code, lines, _ = h.decide({"f": NO_NEW_READING}, "2026-11-13T09:01:12.6Z", action="move")
+    assert code == 0 and lines[-1] == f"LAST ENTRY {held_at} : MONITOR 1 ALLOW"
+
+
+def test_derived_an_action_out_of_a_window_by_the_exact_times_is_out_of_it_in_the_trace(tmp_path):
+    # The other way: an action outside the window by the exact times. stage 2.6e, second part:
+    # held before, since its act was at its execution rounded up, inside the window of T; now it
+    # is at its execution rounded down, and outside the window of T as by the exact times.
+    spec = write_derived(tmp_path, "agent MUST_NOT pay WHEN 10.00 < n", "amount : Decimal METADATA",
+                         "n := TOTAL amount ON agent pay WITHIN 60 SECONDS")
+    h = Host(tmp_path, spec, {"amount": None})
+    h.data = {"amount": {"dec": "6.00"}}
+    h.executed("2026-11-13T09:00:10Z", "2026-11-13T09:00:10.2Z")
+    # 60.4 s by the exact times, 71 - 10 = 61 s in the trace: n = 6.00 both ways, allowed.
+    code, lines, trace = h.decide({"amount": "6.00"}, "2026-11-13T09:01:10.6Z")
+    assert code == 0 and lines[-1] == "LAST ENTRY 4 : MONITOR 1 ALLOW"  # tick 10, act 10, tick 71, act 71
+    assert [x["time"][11:19] for x in trace["entries"][1:]] == ["09:00:10", "09:00:10", "09:01:11", "09:01:11"]
+    code, lines, _ = h.decide({"amount": "6.00"}, "2026-11-13T09:01:11.6Z")
+    assert code == 0 and lines[-1] == "LAST ENTRY 4 : MONITOR 1 ALLOW"
+
+
+def test_turn_the_entries_at_one_exact_time_are_in_the_order_of_the_decisions():
+    import itertools
+    factors = seq_factors()
+    act, store, _ = th.activation(factors, {"f": NO_NEW_READING}, H0)
+    # a decided at 10 and executed at 20; b decided and executed at 20; c decided at 20, executed at 20.5.
+    a = done(10, 20, data={"f": {"bool": True}})
+    b = done(20, 20, action="refund", data={"f": {"bool": False}})
+    c = done(20, "20.5", data={})
+    traces = []
+    for order in itertools.permutations([a, b, c]):
+        trace, _, reasons, _ = th.decide(factors, "host_case.triel", act, list(order), store,
+                                         {"f": NO_NEW_READING}, "agent", "pay", H0 + 30)
+        assert reasons == [], order
+        traces.append(trace)
+    assert all(x == traces[0] for x in traces)
+    shown = [(seconds(e["time"]) - H0, e["event"]["kind"], e["event"].get("action"), e["data"])
+             for e in traces[0]["entries"][1:7]]
+    shown += [(seconds(e["time"]) - H0, e["event"]["kind"], e["event"].get("action"), e["data"])
+              for e in traces[0]["entries"][7:9]]
+    # a is executed in a later second than its decision: a second tick before its act.
+    # stage 2.6e, second part: c, executed at 20.5, is at 20 (its execution rounded down, it was
+    # at 21), right after its tick, so it needs no second tick; the entries 7 and 8 are now its
+    # act and the tick of the decision at 30.
+    assert shown == [(10, "tick", None, a["data"]), (20, "tick", None, a["data"]), (20, "act", "pay", a["data"]),
+                     (20, "tick", None, b["data"]), (20, "act", "refund", b["data"]),
+                     (20, "tick", None, c["data"]), (20, "act", "pay", c["data"]),
+                     (30, "tick", None, {})]
+
+
+def test_derived_a_reset_listed_before_the_phase_it_precedes_still_precedes_it(tmp_path):
+    terms = ("agent MUST_NOT trade WHEN s == true;\n  agent MUST_NOT open WHEN false;\n"
+             "  agent MUST_NOT close WHEN false")
+    spec = write_derived(tmp_path, terms, "amount : Decimal METADATA",
+                         "s := RUNNING ON agent open WITHIN 1 HOUR RESET ON agent close")
+    close = {"subject": "agent", "action": "close", "decided": th.exact(t("2026-11-13T09:00:10Z")),
+             "executed": th.exact(t("2026-11-13T09:00:20Z")), "data": {}}
+    open_ = {"subject": "agent", "action": "open", "decided": th.exact(t("2026-11-13T09:00:20Z")),
+             "executed": th.exact(t("2026-11-13T09:00:20Z")), "data": {}}
+    for history in ([close, open_], [open_, close]):
+        h = Host(tmp_path, spec, {"amount": None})
+        h.history = history
+        # The close, executed at 20, comes before the open decided at 20: a phase runs.
+        code, lines, _ = h.decide({"amount": "1.00"}, "2026-11-13T09:00:30Z", action="trade")
+        assert code == 3 and lines[-1] == "LAST ENTRY 7 : MONITOR 1 BLOCK", (history, lines)
+
+
+def test_host_cases():
+    """Every case of parser/host_cases (its README.md): the decision of the library
+    and the lines of triel check that each .expected gives, written by hand."""
+    root = Path(__file__).resolve().parents[1]
+    r = subprocess.run([sys.executable, str(root / "parser" / "host_cases" / "run.py"),
+                        "--evaluator", default_evaluator()],
+                       cwd=root, capture_output=True, text=True, timeout=600)
+    lines = r.stdout.splitlines()
+    assert r.returncode == 0 and lines and lines[-1].endswith(" cases, 0 failed"), r.stdout + r.stderr
+    assert int(lines[-1].split()[0]) == len(list((root / "parser" / "host_cases").glob("*.expected")))
+
+
+# --- Stage 2.6e: the second tick, the arrivals under USE_LAST, whole seconds both ways ---------
+
+def _host_ticks(trace):
+    """The acts whose entry before is not a tick with their time and their data
+    (host_ticks of formal/core/CORE.md 12.4 asks the time and the amount)."""
+    es = trace["entries"]
+    return [j for j, x in enumerate(es) if x["event"]["kind"] == "act"
+            and not (es[j - 1]["event"]["kind"] == "tick" and es[j - 1]["time"] == x["time"]
+                     and es[j - 1]["data"] == x["data"])]
+
+
+def test_second_tick_the_entry_before_every_act_is_its_tick():
+    """On random histories in turn, with readings between the decisions and the
+    executions, the entry before every act is a tick with its time and its data,
+    and a tick is added only where the act is not right after its own tick."""
+    import random
+    rng = random.Random(26)
+    factors = seq_factors()
+    act, store0, _ = th.activation(factors, {"f": NO_NEW_READING}, H0)
+    added = 0
+    for _ in range(300):
+        history, t0 = [], Decimal("1")
+        for _ in range(rng.randint(1, 4)):
+            d = t0 + Decimal(rng.randint(1, 4000)) / 1000
+            e = d + Decimal(rng.choice([0, rng.randint(1, 900), rng.randint(1000, 6000)])) / 1000
+            history.append(done(d, e, data={"f": {"bool": rng.random() < 0.5}}))
+            t0 = e
+        stamps = sorted({H0 + Decimal(rng.randint(1, int(t0 * 1000) + 2000)) / 1000 for _ in range(3)})
+        store = {"f": {"accepted": [[th.exact(x), {"bool": True}] for x in stamps], "conflict": None}}
+        h = H0 + t0 + 3
+        trace, _, reasons, _ = th.decide(factors, "host_case.triel", act, history, store,
+                                         {"f": NO_NEW_READING}, "agent", "pay", h)
+        assert reasons == [] and _host_ticks(trace) == [], (history, store)
+        es = trace["entries"]
+        ticks = [j for j, x in enumerate(es) if x["event"]["kind"] == "tick"]
+        acts = [j for j, x in enumerate(es) if x["event"]["kind"] == "act"]
+        # never two ticks in a row with one time and one data: a second tick only where needed
+        assert not any(es[j - 1]["event"]["kind"] == "tick" and es[j - 1]["time"] == es[j]["time"]
+                       and es[j - 1]["data"] == es[j]["data"] for j in ticks), history
+        assert len(acts) <= len(ticks) <= 2 * len(acts) - 1
+        added += len(ticks) - len(acts)
+    assert added > 0
+
+
+def test_second_tick_only_where_the_act_is_not_right_after_its_tick():
+    factors = seq_factors()
+    act, store, _ = th.activation(factors, {"f": NO_NEW_READING}, H0)
+    # executed in the second of its decision, nothing between: no second tick
+    trace, _, _, _ = th.decide(factors, "host_case.triel", act, [done("10.2", "10.7")], store,
+                               {"f": NO_NEW_READING}, "agent", "pay", H0 + 30)
+    assert [x["event"]["kind"] for x in trace["entries"]] == ["activate", "tick", "act", "tick", "act"]
+    # executed in a later second: a second tick at the time of the act, with the data of the decision
+    # (stage 2.6e, second part: the entries of the history at their times rounded down, 10 and 14;
+    # they were at 11 and 15)
+    trace, _, _, _ = th.decide(factors, "host_case.triel", act, [done("10.2", "14.6")], store,
+                               {"f": NO_NEW_READING}, "agent", "pay", H0 + 30)
+    es = trace["entries"]
+    assert [(seconds(x["time"]) - H0, x["event"]["kind"]) for x in es] == [
+        (0, "activate"), (10, "tick"), (14, "tick"), (14, "act"), (30, "tick"), (30, "act")]
+    assert es[2]["data"] == es[3]["data"] == F_DATA
+    # a reading stamped between the decision and the execution: its arrive entry stands between the
+    # tick and the act, so a second tick follows it (stage 2.6e, second part: the tick at 9.6 rounded
+    # down, 9, the arrival and the act at 10; the tick was at 10 and the act at 11)
+    store2 = {"f": {"accepted": [[th.exact(H0 + Decimal("10.5")), {"bool": True}]], "conflict": None}}
+    trace, _, _, _ = th.decide(factors, "host_case.triel", act, [done("9.6", "10.9")], store2,
+                               {"f": NO_NEW_READING}, "agent", "pay", H0 + 30)
+    assert [(seconds(x["time"]) - H0, x["event"]["kind"]) for x in trace["entries"]][:5] == [
+        (0, "activate"), (9, "tick"), (10, "arrive"), (10, "tick"), (10, "act")]
+
+
+USE_LAST_SPEC = ("arm MUST_NOT move WHEN n == true", "f : Boolean METADATA MAX_AGE 1 HOUR ON_STALE USE_LAST",
+                 "n := RECENT ON ARRIVAL f WITHIN 60 SECONDS")
+
+
+def test_derived_the_arrivals_of_a_factor_under_use_last_are_written(tmp_path):
+    spec = write_derived(tmp_path, *USE_LAST_SPEC)
+    fs = th.spec_factors(spec.read_text(encoding="utf-8"))
+    record, store, reasons = th.activation(fs, {"f": Reading(False, ACT)}, t(ACT))
+    assert reasons == []
+    store, _ = th.accept(fs, store, {"f": Reading(True, "2026-11-13T09:00:25.5Z")}, t("2026-11-13T09:00:26Z"))
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, [], store, {"f": NO_NEW_READING},
+                                     "arm", "move", t("2026-11-13T09:00:30Z"))
+    assert reasons == []
+    assert [(x["time"][11:19], x["event"]) for x in trace["entries"]][:3] == [
+        ("09:00:00", {"kind": "activate"}), ("09:00:00", {"kind": "arrive", "factor": "f"}),
+        ("09:00:25", {"kind": "arrive", "factor": "f"})]
+
+
+def test_derived_a_factor_under_use_last_whose_arrival_no_derived_factor_reads_has_no_arrive_entry(tmp_path):
+    spec = write_derived(tmp_path, "arm MUST_NOT move WHEN f == true;\n  arm MUST_NOT lift WHEN n == true",
+                         "f : Boolean METADATA MAX_AGE 1 HOUR ON_STALE USE_LAST,\n  g : DateTime METADATA",
+                         "n := PAST g")
+    fs = th.spec_factors(spec.read_text(encoding="utf-8"))
+    record, store, reasons = th.activation(fs, {"f": Reading(False, ACT), "g": None}, t(ACT))
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, [], store, {"f": NO_NEW_READING, "g": None},
+                                     "arm", "move", t("2026-11-13T09:00:30Z"))
+    assert reasons == [] and [x["event"]["kind"] for x in trace["entries"]] == ["activate", "tick", "act"]
+
+
+def test_derived_an_execution_in_the_last_second_of_a_period_is_in_its_period(tmp_path):
+    # stage 2.6e, second part: act_time is gone. Every act is at its execution rounded down,
+    # which is in the period of its exact time, also when it was decided in that same last
+    # second (act_time kept such an act in the next period), and also with no calendar window.
+    spec = write_derived(tmp_path, "agent MUST_NOT pay WHEN 10.00 < n", "amount : Decimal METADATA",
+                         "n := TOTAL amount ON agent pay PER 1 DAY OFFSET 9 HOURS")
+    fs = th.spec_factors(spec.read_text(encoding="utf-8"))
+    record = {"time": th.exact(t("2026-11-13T08:00:00Z")), "data": {}}
+    x = {"subject": "agent", "action": "pay", "decided": th.exact(t("2026-11-13T08:59:58.5Z")),
+         "executed": th.exact(t("2026-11-13T08:59:59.4Z")), "data": {"amount": {"dec": "6.00"}}}
+    y = dict(x, decided=th.exact(t("2026-11-13T08:59:59.1Z")))
+    z = dict(x, decided=th.exact(t("2026-11-13T08:59:50.5Z")), executed=th.exact(t("2026-11-13T08:59:55.4Z")))
+    for rec, want in ((x, "08:59:59"), (y, "08:59:59"), (z, "08:59:55")):
+        for factors in (fs, seq_factors()):
+            answers = {"amount": "6.00"} if factors is fs else {"f": NO_NEW_READING}
+            trace, _, reasons, _ = th.decide(factors, str(spec), record, [rec], {}, answers, "agent", "pay",
+                                             t("2026-11-13T09:00:30Z"))
+            assert reasons == [] and [e["time"][11:19] for e in trace["entries"] if e["event"]["kind"] == "act"
+                                      ][0] == want
+    # the next decision, in the next period, sees none of them: 6.00 alone, allowed
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, [y], {}, {"amount": "6.00"}, "agent", "pay",
+                                     t("2026-11-13T09:00:30Z"))
+    code, lines = run_trace(tmp_path, spec, trace["entries"])
+    assert reasons == [] and code == 0 and lines[-1] == "LAST ENTRY 4 : MONITOR 1 ALLOW"
+def test_derived_an_action_rounded_out_of_a_sliding_window_is_decided_at_the_clock_rounded_down(tmp_path):
+    # An act 59.8 s before the host clock is 61 s before T, its rounded up.
+    # stage 2.6e, second part: held before; now the decision is written at the host clock rounded
+    # down, where both derived factors have their values by the exact times.
+    spec = write_derived(tmp_path, "agent MUST_NOT pay WHEN 10.00 < n;\n  agent MUST_NOT pay WHEN 10.00 < m",
+                         "amount : Decimal METADATA",
+                         "n := TOTAL amount ON agent pay PER 1 DAY OFFSET 9 HOURS,\n"
+                         "  m := TOTAL amount ON agent pay WITHIN 60 SECONDS")
+    h = Host(tmp_path, spec, {"amount": None}, at="2026-11-13T08:00:00Z")
+    h.data = {"amount": {"dec": "6.00"}}
+    h.executed("2026-11-13T08:59:58.5Z", "2026-11-13T08:59:59.4Z")
+    # m: 59.8 s by the exact times, 09:01:00 - 08:59:59 = 61 s at T, 60 s at 09:00:59: 12.00;
+    # n: the act in the period before, 6.00 at both times
+    code, lines, trace = h.decide({"amount": "6.00"}, "2026-11-13T09:00:59.2Z")
+    assert code == 3 and lines[-1] == "LAST ENTRY 5 : MONITOR 1 ALLOW MONITOR 2 BLOCK"
+    assert trace["entries"][-1]["time"] == "2026-11-13T09:00:59Z"
+
+
+def test_derived_an_event_and_its_reset_in_one_second_keep_the_order_of_their_exact_times(tmp_path):
+    # stage 2.6e, second part: the act of open (10.2) and the arrival of f (10.5) were in another
+    # order in the trace (11 and 10), and held; now both are at 10 in the order of the exact
+    # times, so s has its value by the exact times and nothing is held. A reset and an event in
+    # one second keep their order; the hold that remains is "X or Y" for two at one exact time
+    # (test_hold_an_act_and_an_arrival_at_one_exact_time).
+    spec = write_derived(tmp_path, "agent MUST_NOT trade WHEN s == true;\n  agent MUST_NOT open WHEN false",
+                         "amount : Decimal METADATA,\n  f : Boolean METADATA MAX_AGE 1 HOUR ON_STALE BLOCK",
+                         "s := RUNNING ON agent open WITHIN 1 HOUR RESET ON ARRIVAL f")
+    fs = th.spec_factors(spec.read_text(encoding="utf-8"))
+    record = {"time": th.exact(H0), "data": {}}
+    opened = {"subject": "agent", "action": "open", "decided": th.exact(H0 + 10),
+              "executed": th.exact(H0 + Decimal("10.2")), "data": {}}
+    for stamp, running in (("10.5", False), ("11.5", False), ("9.5", True), ("10.1", True)):
+        store = {"f": {"accepted": [[th.exact(H0 + Decimal(stamp)), {"bool": True}]], "conflict": None}}
+        trace, _, reasons, _ = th.decide(fs, str(spec), record, [opened], store,
+                                         {"amount": "1.00", "f": NO_NEW_READING}, "agent", "trade", H0 + 30)
+        assert reasons == [], (stamp, reasons)
+        code, lines = run_trace(tmp_path, spec, trace["entries"])
+        assert lines[-1].endswith("MONITOR 1 BLOCK" if running else "MONITOR 1 ALLOW"), (stamp, lines)
+
+
+# --- Stage 2.6e, second part: the value of a derived factor ------------------------------
+#
+# derived_value computes the value of a derived factor at an entry of a list of entries
+# (time, event, data) by the definitions of formal/core/CORE.md 12.1. The values below are
+# computed by hand from those definitions.
+
+PAY_EV = ["act", "agent", "pay"]
+A3, A4, A5 = ({"amount": {"dec": x}} for x in ("3.00", "4.00", "5.00"))
+V_ENTRIES = [
+    (0, ("activate",), {}),
+    (10, ("tick",), A3),
+    (10, ("act", "agent", "pay"), A3),
+    (20, ("arrive", "f"), dict(A3, f=TRUE)),
+    (30, ("tick",), A4),
+    (31, ("act", "agent", "pay"), A4),
+    (70, ("tick",), dict(A5, due={"time": th.iso(15)})),
+    (70, ("act", "agent", "pay"), A5),
+]
+
+
+def dv(element, j, entries=V_ENTRIES, ages=None):
+    return th.show_value(th.derived_value(element, entries, j, ages or {}))
+
+
+def test_value_each_kind_by_hand():
+    s60 = ["sliding", 60]
+    # the strict sum (wsum): the pays at 10 (60 s before 70, the bound included) and at 31;
+    # at the act at 70, which is itself a pay, that one too
+    assert dv(["sum", ["path", "p"], ["path", "amount"], s60, PAY_EV], 6) == "7.00"
+    assert dv(["sum", ["path", "p"], ["path", "amount"], s60, PAY_EV], 7) == "12.00"
+    assert dv(["sum", ["path", "p"], ["path", "amount"], s60, PAY_EV], 0) == "0"
+    # the total with the candidate (wtot): at the tick, 7.00 and its own 5.00; at the act, no candidate
+    assert dv(["tot", ["path", "t"], ["path", "amount"], s60, PAY_EV], 6) == "12.00"
+    assert dv(["tot", ["path", "t"], ["path", "amount"], s60, PAY_EV], 7) == "12.00"
+    # a calendar window of 60 s from 11: 10 is in the period -1, 31 and 70 in the period 0
+    assert dv(["tot", ["path", "t"], ["path", "amount"], ["calendar", 60, 11], PAY_EV], 6) == "9.00"
+    assert dv(["cnt", ["path", "n"], ["calendar", 60, 11], PAY_EV], 6) == "1"
+    assert dv(["cnt", ["path", "n"], ["calendar", 60, 10], PAY_EV], 6) == "0"  # 70 starts the period 1
+    # the count (wcnt)
+    assert dv(["cnt", ["path", "n"], s60, PAY_EV], 6) == "2"
+    assert dv(["cnt", ["path", "n"], ["sliding", 59], PAY_EV], 6) == "1"
+    # an event at most k seconds ago (occurred_within): the pay at 31 is 39 s before 70
+    assert dv(["recent", ["path", "r"], PAY_EV, 39], 6) == "true"
+    assert dv(["recent", ["path", "r"], PAY_EV, 38], 6) == "false"
+    assert dv(["recent", ["path", "r"], ["arrive", "f"], 50], 6) == "true"
+    # the phases of the first pay, at 10, 60 s before 70 (phase_at)
+    assert dv(["running", ["path", "u"], PAY_EV, 60], 6) == "true"
+    assert dv(["over", ["path", "o"], PAY_EV, 60], 6) == "false"
+    assert dv(["running", ["path", "u"], PAY_EV, 59], 6) == "false"
+    assert dv(["over", ["path", "o"], PAY_EV, 59], 6) == "true"
+    assert dv(["running", ["path", "u"], ["arrive", "g"], 60], 6) == "false"  # NotYet
+    assert dv(["over", ["path", "o"], ["arrive", "g"], 60], 6) == "false"
+    # the phase from the first pay after the last reset, the arrival of f at 20 (phase_since):
+    # the pay at 31, 39 s before 70; before the reset, the pay at 10
+    since = lambda k, r=["arrive", "f"]: ["since", ["path", "s"], PAY_EV, r, k]
+    assert dv(since(60), 6) == "true" and dv(since(38), 6) == "false"
+    assert dv(since(60), 2) == "true"
+    # an entry that is both the reset and the event is a reset: never running
+    assert [dv(since(60, PAY_EV), j) for j in range(8)] == ["false"] * 8
+    # PAST due AFTER k: due 15 at entry 6; 15 + 50 < 70, but not 15 + 55
+    assert dv(["past", ["path", "late"], ["path", "due"], 50], 6) == "true"
+    assert dv(["past", ["path", "late"], ["path", "due"], 55], 6) == "false"
+    assert dv(["past", ["path", "late"], ["path", "due"], 50], 5) == "no value"
+
+
+def test_value_strict_sums_and_stale_factors_by_hand():
+    s60 = ["sliding", 60]
+    # a pay in the window without an amount: the strict sum and the total have no value
+    missing = V_ENTRIES[:5] + [(31, ("act", "agent", "pay"), {})] + V_ENTRIES[6:]
+    assert dv(["sum", ["path", "p"], ["path", "amount"], s60, PAY_EV], 6, missing) == "no value"
+    assert dv(["tot", ["path", "t"], ["path", "amount"], s60, PAY_EV], 6, missing) == "no value"
+    assert dv(["cnt", ["path", "n"], s60, PAY_EV], 6, missing) == "2"
+    # out of the window it is not read: at 92 the pay at 70 is 22 s old, the one at 31 61 s
+    later = missing + [(92, ("tick",), A5)]
+    assert dv(["sum", ["path", "p"], ["path", "amount"], ["sliding", 22], PAY_EV], 8, later) == "5.00"
+    assert dv(["sum", ["path", "p"], ["path", "amount"], ["sliding", 21], PAY_EV], 8, later) == "0"
+    assert dv(["sum", ["path", "p"], ["path", "amount"], ["sliding", 61], PAY_EV], 8, later) == "no value"
+    # a candidate without a value
+    assert dv(["tot", ["path", "t"], ["path", "amount"], s60, PAY_EV], 4,
+              V_ENTRIES[:4] + [(30, ("tick",), {})]) == "no value"
+    # a factor under ON_STALE BLOCK is read only while an arrival of it is at most MAX_AGE old
+    # (blocked): due has no arrival here, so PAST has no value; with one at 20 it has, at
+    # MAX_AGE 50 (70 - 20, still fresh) and not at 49
+    past = ["past", ["path", "late"], ["path", "due"], 50]
+    assert dv(past, 6, ages={"due": 50}) == "no value"
+    with_arrival = V_ENTRIES[:3] + [(20, ("arrive", "due"), A3)] + V_ENTRIES[4:]
+    assert dv(past, 6, with_arrival, {"due": 50}) == "true"
+    assert dv(past, 6, with_arrival, {"due": 49}) == "no value"
+    assert dv(past, 6, with_arrival, {"due": Decimal("49.999")}) == "no value"
+    # times with fractions of a second: 70.4 - 10.4 is 60, within the window
+    frac = [(Decimal(str(x[0])) + Decimal("0.4"), x[1], x[2]) for x in V_ENTRIES]
+    assert dv(["cnt", ["path", "n"], s60, PAY_EV], 6, frac) == "2"
+    with pytest.raises(ValueError):
+        th.derived_value(["median", ["path", "m"]], V_ENTRIES, 6, {})
+
+
+# --- Stage 2.6e, second part: the hold by value ---------------------------------------------
+#
+# decide writes a trace only when every derived factor that the monitors of the action read has
+# in it its value by the exact times (one value), and every factor they read under ON_STALE BLOCK
+# that is fresh by the exact times is fresh at the tick of the decision. The values by the exact
+# times below are computed by hand; H0 is 09:00:00, times are seconds after it.
+
+def hold_spec(tmp_path, terms, factors, derived, name="hold"):
+    spec = write_derived(tmp_path, terms, factors, derived, name=name)
+    return spec, th.spec_factors(spec.read_text(encoding="utf-8"))
+
+
+def rec(action, d, e, data=None, subject="agent"):
+    return {"subject": subject, "action": action, "decided": th.exact(H0 + Decimal(str(d))),
+            "executed": th.exact(H0 + Decimal(str(e))), "data": data or {}}
+
+
+def decided(tmp_path, spec, fs, history, store, answers, action, h, subject="agent"):
+    """(reasons, None) when held, else ([], (time of the decision - H0, the LAST line))."""
+    record = {"time": th.exact(H0), "data": {}}
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, history, store, answers, subject, action,
+                                     H0 + Decimal(str(h)))
+    if reasons:
+        return reasons, None
+    code, lines = run_trace(tmp_path, spec, trace["entries"])
+    return [], (seconds(trace["entries"][-1]["time"]) - H0, lines[-1])
+
+
+def held_by(name, a, b):
+    return [f"derived factor {name}: {a} by the exact times, {b} in the trace: decide again later"]
+
+
+def test_hold_by_value_a_value_that_differs_is_held_and_a_side_with_the_same_value_is_not(tmp_path):
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT pay WHEN 10.00 < n", "amount : Decimal METADATA",
+                         "n := TOTAL amount ON agent pay WITHIN 60 SECONDS")
+    hist = [rec("pay", "10.1", "10.2", A3), rec("pay", "10.3", "10.9", A4)]
+    pay = {"amount": "5.00"}
+    # at 70.5: the pay of 10.2 is 60.3 s old, outside; the one of 10.9 59.6 s, inside: n = 4.00 +
+    # 5.00 = 9.00. Both acts are at 10 in the trace: 61 s before 71 (n = 5.00), 60 s before 70
+    # (n = 12.00). No placement gives 9.00: held, with the value at T = 71.
+    assert decided(tmp_path, spec, fs, hist, {}, pay, "pay", "70.5") == (held_by("n", "9.00", "5.00"), None)
+    # at 70.1 both are inside, n = 12.00, which the trace has at 70: written there, blocked
+    assert decided(tmp_path, spec, fs, hist, {}, pay, "pay", "70.1") == (
+        [], (70, "LAST ENTRY 6 : MONITOR 1 BLOCK"))
+    # at 70.95 both are outside, n = 5.00, as at T = 71: allowed (the first part of stage 2.6e held it)
+    assert decided(tmp_path, spec, fs, hist, {}, pay, "pay", "70.95") == (
+        [], (71, "LAST ENTRY 6 : MONITOR 1 ALLOW"))
+    # An event on the other side with the same value: r is true while a ping is within 60 s, and
+    # the ping of 40.5 is inside both ways. At 70.1 the ping of 10.2 is 59.9 s old by the exact
+    # times and at 10, 61 s before T = 71, in the trace; at 70.5 it is 60.3 s old, outside both
+    # ways. r is true both ways: written at T, blocked (the first part of stage 2.6e held the
+    # decision at 70.5, where its trace had the ping rounded up to 11, 60 s before T).
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT pay WHEN r == true;\n  agent MUST_NOT ping WHEN false",
+                         "amount : Decimal METADATA", "r := RECENT ON agent ping WITHIN 60 SECONDS",
+                         name="recent")
+    hist = [rec("ping", 10, "10.2"), rec("ping", 40, "40.5")]
+    for h in ("70.1", "70.5"):
+        assert decided(tmp_path, spec, fs, hist, {}, pay, "pay", h) == ([], (71, "LAST ENTRY 6 : MONITOR 1 BLOCK"))
+
+
+def test_hold_scope_an_action_whose_monitors_read_no_derived_factor(tmp_path):
+    terms = ("agent MUST_NOT pay WHEN confirms < 1;\n  agent MUST_NOT confirm WHEN false;\n"
+             "  agent MUST_NOT note WHEN false;\n  agent MUST_NOT ping WHEN DEFAULT(alarm, false) == true")
+    spec, fs = hold_spec(tmp_path, terms,
+                         "amount : Decimal METADATA,\n  alarm : Boolean METADATA MAX_AGE 5 SECONDS ON_STALE BLOCK",
+                         "confirms := COUNT ON agent confirm WITHIN 60 SECONDS")
+    hist = [rec("confirm", "10.1", "10.2"), rec("confirm", "10.3", "10.9")]
+    store = {"alarm": {"accepted": [[th.exact(H0 + Decimal("65.9")), {"bool": True}]], "conflict": None}}
+    ans = {"amount": "1.00", "alarm": NO_NEW_READING}
+    # at 70.5 confirms is 1 by the exact times (10.9 inside, 10.2 outside), 0 at T = 71 and 2 at 70
+    assert decided(tmp_path, spec, fs, hist, store, ans, "pay", "70.5") == (held_by("confirms", "1", "0"), None)
+    # the alarm of 65.9 is 4.6 s old by the exact times and 71 - 65 = 6 s at T: ping reads it, held
+    assert decided(tmp_path, spec, fs, hist, store, ans, "ping", "70.5") == (
+        ["factor alarm: a fresh reading that the trace cannot express"], None)
+    # note reads neither: written at T, allowed (the first part of stage 2.6e held it by both)
+    assert decided(tmp_path, spec, fs, hist, store, ans, "note", "70.5") == (
+        [], (71, "LAST ENTRY 7 : MONITOR 3 ALLOW"))
+    # no derived factor at all: a factor read by no monitor of the action changes nothing
+    spec2 = write_spec(tmp_path, "agent MUST_NOT pay WHEN DEFAULT(f, false);\n  agent MUST_NOT refund WHEN false",
+                       "f : Boolean METADATA MAX_AGE 5 SECONDS ON_STALE BLOCK", name="plain")
+    fs2 = th.spec_factors(spec2.read_text(encoding="utf-8"))
+    store2 = {"f": {"accepted": [[th.exact(H0 + Decimal("65.9")), {"bool": True}]], "conflict": None}}
+    assert decided(tmp_path, spec2, fs2, [], store2, {"f": NO_NEW_READING}, "pay", "70.5") == (
+        ["factor f: a fresh reading that the trace cannot express"], None)
+    assert decided(tmp_path, spec2, fs2, [], store2, {"f": NO_NEW_READING}, "refund", "70.5") == (
+        [], (71, "LAST ENTRY 3 : MONITOR 2 ALLOW"))
+
+
+def test_hold_ends_with_no_new_event_for_a_reset(tmp_path):
+    # The case of item 1 of section 1 of the task of the second part: the first part of stage
+    # 2.6e held every later decision once an event and its reset were in one order by the exact
+    # times and in the other in the trace.
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT trade WHEN s == true;\n  agent MUST_NOT open WHEN false",
+                         "amount : Decimal METADATA,\n  f : Boolean METADATA MAX_AGE 1 HOUR ON_STALE BLOCK",
+                         "s := RUNNING ON agent open WITHIN 60 SECONDS RESET ON ARRIVAL f")
+    ans = {"amount": "1.00", "f": NO_NEW_READING}
+    reading = lambda x: {"f": {"accepted": [[th.exact(H0 + Decimal(x)), {"bool": True}]], "conflict": None}}
+    # open at 10.2, its reset at 10.5: the reset comes after the open, s is false; both at 10 in
+    # the trace, in that order: written at once, long after, and never held
+    for h in ("30", "70.3", "3600"):
+        assert decided(tmp_path, spec, fs, [rec("open", 10, "10.2")], reading("10.5"), ans, "trade", h)[0] == []
+    # open and its reset at one exact time, 10.5: with the history first the reset follows the open
+    # (s false); with the arrival first the open starts a phase, running until 70.5 (s true). Held
+    # while the two orders give two values, and no longer once the phase is over, with no new event.
+    hist = [rec("open", 10, "10.5")]
+    assert decided(tmp_path, spec, fs, hist, reading("10.5"), ans, "trade", "30") == (
+        held_by("s", "false or true", "false"), None)
+    assert decided(tmp_path, spec, fs, hist, reading("10.5"), ans, "trade", "70.5") == (
+        held_by("s", "false or true", "false"), None)
+    assert decided(tmp_path, spec, fs, hist, reading("10.5"), ans, "trade", "70.6") == (
+        [], (71, "LAST ENTRY 5 : MONITOR 1 ALLOW"))
+    assert decided(tmp_path, spec, fs, hist, reading("10.5"), ans, "trade", "3600")[0] == []
+
+
+def test_hold_a_reading_before_the_activation(tmp_path):
+    # A reading stamped 30 s before the activation. stage 2.6e, third part: the trace has its
+    # arrive entry right after entry 0, at the time of entry 0, so in the trace it is 30 s
+    # later than by the exact times: the decisions between the two are held, and the hold ends
+    # by the clock.
+    for stale, also in (("USE_LAST", ""), ("BLOCK", ";\n  arm MUST_NOT lift WHEN f == true")):
+        spec, fs = hold_spec(tmp_path, "arm MUST_NOT move WHEN n == true" + also,
+                             f"f : Boolean METADATA MAX_AGE 1 HOUR ON_STALE {stale}",
+                             "n := RECENT ON ARRIVAL f WITHIN 60 SECONDS,\n  c := COUNT ON ARRIVAL f WITHIN 60 SECONDS",
+                             name=f"pre_{stale.lower()}")
+        record, store, reasons = th.activation(fs, {"f": Reading(True, "2026-11-13T08:59:30Z")}, H0)
+        assert reasons == [] and record["data"] == {"f": TRUE}
+        ans = {"f": NO_NEW_READING}
+        # at 20 the reading is 50 s old: n true by the exact times, and true in the trace, where
+        # the arrive entry is 20 s before the decision: written, and the monitor blocks (the
+        # library before the second part of stage 2.6e wrote no such entry and allowed the move
+        # under USE_LAST; the second part held it)
+        assert decided(tmp_path, spec, fs, [], store, ans, "move", 20, subject="arm") == (
+            [], (20, "LAST ENTRY 3 : MONITOR 1 BLOCK"))
+        # at 31 it is 61 s old: false by the exact times, true in the trace (31 s): held
+        assert decided(tmp_path, spec, fs, [], store, ans, "move", 31, subject="arm") == (
+            held_by("n", "false", "true"), None)
+        # at 60 the arrive entry is still within 60 s of the decision: held; at 60.5 the decision
+        # is written at 61, 61 s after the entry: false both ways, allowed
+        assert decided(tmp_path, spec, fs, [], store, ans, "move", 60, subject="arm") == (
+            held_by("n", "false", "true"), None)
+        assert decided(tmp_path, spec, fs, [], store, ans, "move", "60.5", subject="arm") == (
+            [], (61, "LAST ENTRY 3 : MONITOR 1 ALLOW"))
+        if stale == "BLOCK":
+            # lift reads f itself, fresh (50 s <= 1 hour) by the exact times and, with its arrive
+            # entry, in the trace: written, and its monitor blocks (f is true)
+            assert decided(tmp_path, spec, fs, [], store, ans, "lift", 20, subject="arm") == (
+                [], (20, "LAST ENTRY 3 : MONITOR 2 BLOCK"))
+        # a later reading at 10: n is true both ways while it is within 60 s, and c, which no
+        # monitor reads, is 2 both ways (an older reading before the activation would have no
+        # entry): written
+        store2, _ = th.accept(fs, store, {"f": Reading(True, H0 + 10)}, H0 + 10)
+        assert decided(tmp_path, spec, fs, [], store2, ans, "move", 20, subject="arm") == (
+            [], (20, "LAST ENTRY 4 : MONITOR 1 BLOCK"))
+
+
+def test_hold_an_act_and_an_arrival_at_one_exact_time(tmp_path):
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT trade WHEN s == true;\n  agent MUST_NOT open WHEN false;\n"
+                         "  agent MUST_NOT pay WHEN 2 <= n",
+                         "amount : Decimal METADATA,\n  f : Boolean METADATA MAX_AGE 1 HOUR ON_STALE BLOCK",
+                         "s := RUNNING ON agent open WITHIN 120 SECONDS RESET ON ARRIVAL f,\n"
+                         "  n := COUNT ON agent open WITHIN 60 SECONDS")
+    ans = {"amount": "1.00", "f": NO_NEW_READING}
+    for at, d in (("10.7", "10.2"), ("11", "10")):  # fractional, and whole
+        store = {"f": {"accepted": [[th.exact(H0 + Decimal(at)), {"bool": True}]], "conflict": None}}
+        hist = [rec("open", d, at)]
+        # the order of the open and its reset at one exact time is not known: s is false (open,
+        # then reset) or true (reset, then open): held (the first part of stage 2.6e blocked the
+        # fractional one, with the arrival rounded down before the act rounded up, and allowed the
+        # whole one)
+        assert decided(tmp_path, spec, fs, hist, store, ans, "trade", 30) == (
+            held_by("s", "false or true", "false"), None)
+        # the count of the opens does not depend on that order: n = 1 both ways, allowed
+        assert decided(tmp_path, spec, fs, hist, store, ans, "pay", 30) == (
+            [], (30, "LAST ENTRY 5 : MONITOR 3 ALLOW" if d == "10.2" else "LAST ENTRY 6 : MONITOR 3 ALLOW"))
+
+
+def test_hold_an_event_exactly_at_the_edge_of_a_window(tmp_path):
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT pay WHEN n < 1;\n  agent MUST_NOT confirm WHEN false",
+                         "amount : Decimal METADATA",
+                         "n := COUNT ON agent confirm WITHIN 60 SECONDS")
+    ans = {"amount": "1.00"}
+    # whole: the confirm at 10 is exactly 60 s before 70, inside (the bound included): n = 1,
+    # allowed at T = 70; 70.001 is outside both ways (61 s before T = 71): blocked
+    hist = [rec("confirm", 9, 10)]
+    assert decided(tmp_path, spec, fs, hist, {}, ans, "pay", 70) == ([], (70, "LAST ENTRY 5 : MONITOR 1 ALLOW"))
+    assert decided(tmp_path, spec, fs, hist, {}, ans, "pay", "70.001") == (
+        [], (71, "LAST ENTRY 5 : MONITOR 1 BLOCK"))
+    # fractional: the confirm at 10.4 is exactly 60 s before 70.4: n = 1. It is at 10 in the
+    # trace, 61 s before T = 71 (n = 0) and 60 s before 70: written at 70, allowed; at 70.41 it is
+    # outside both ways: blocked at 71 (the first part of stage 2.6e held it, with the act rounded
+    # up to 11)
+    hist = [rec("confirm", "9.5", "10.4")]
+    assert decided(tmp_path, spec, fs, hist, {}, ans, "pay", "70.4") == (
+        [], (70, "LAST ENTRY 5 : MONITOR 1 ALLOW"))
+    assert decided(tmp_path, spec, fs, hist, {}, ans, "pay", "70.41") == (
+        [], (71, "LAST ENTRY 5 : MONITOR 1 BLOCK"))
+    # the edge of a period (each day from 09:00:00 = H0): a confirm at 09:00:00 exactly is in the
+    # period of a decision at 09:00:00.5 (n = 1, allowed at T = 1); one at 08:59:59.5 is in the
+    # period before, for a decision at 09:00:00 (blocked at T = 0) and at 09:00:00.5 (at T = 1)
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT pay WHEN n < 1;\n  agent MUST_NOT confirm WHEN false",
+                         "amount : Decimal METADATA", "n := COUNT ON agent confirm PER 1 DAY OFFSET 9 HOURS",
+                         name="period")
+    assert decided(tmp_path, spec, fs, [rec("confirm", 0, 0)], {}, ans, "pay", "0.5") == (
+        [], (1, "LAST ENTRY 4 : MONITOR 1 ALLOW"))
+    record = {"time": th.exact(H0 - 10), "data": {}}
+    for h, line in ((H0, "LAST ENTRY 4 : MONITOR 1 BLOCK"), (H0 + Decimal("0.5"), "LAST ENTRY 4 : MONITOR 1 BLOCK")):
+        trace, _, reasons, _ = th.decide(fs, str(spec), record, [rec("confirm", "-0.7", "-0.5")], {}, ans, "agent",
+                                         "pay", h)
+        assert reasons == [] and run_trace(tmp_path, spec, trace["entries"])[1][-1] == line
+
+
+def test_hold_inputs_out_of_the_contract_of_decide(tmp_path):
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT pay WHEN confirms < 1;\n  agent MUST_NOT confirm WHEN false",
+                         "amount : Decimal METADATA", "confirms := COUNT ON agent confirm WITHIN 60 SECONDS")
+    ans = {"amount": "1.00"}
+    record = {"time": th.exact(H0), "data": {}}
+    early = "the host clock is earlier than the execution of record 0 (agent confirm): decide again later"
+
+    def reasons(history, h, act=record):
+        return th.decide(fs, str(spec), act, history, {}, ans, "agent", "pay", H0 + Decimal(h))[2]
+    # an execution later than the host clock, in a later second and in the same second
+    assert reasons([rec("confirm", 10, 100)], "50") == [early]
+    assert reasons([rec("confirm", 10, "50.9")], "50.5") == [early]
+    # a decision later than the host clock
+    assert reasons([rec("confirm", 30, 30)], "20") == [
+        "the host clock is earlier than the decision of record 0 (agent confirm): decide again later"]
+    # a record decided before the activation
+    assert reasons([rec("confirm", -5, 3)], "20") == [
+        "record 0 (agent confirm) was decided before the activation, 2026-11-13T09:00:00Z"]
+    # a host clock earlier than the activation, also in its second
+    assert reasons([], "-0.5") == ["the host clock 2026-11-13T08:59:59.5Z is earlier than the "
+                                   "activation, 2026-11-13T09:00:00Z"]
+    late_act = {"time": th.exact(H0 + Decimal("0.7")), "data": {}}
+    assert reasons([], "0.3", late_act) == ["the host clock 2026-11-13T09:00:00.3Z is earlier "
+                                            "than the activation, 2026-11-13T09:00:00.7Z"]
+    assert th.iso_time(H0 + Decimal("0.250")) == "2026-11-13T09:00:00.25Z" and th.iso_time(H0) == \
+        "2026-11-13T09:00:00Z" and th.iso_time(H0 - Decimal("1E-7")) == "2026-11-13T08:59:59.9999999Z"
+    # decide_next gives its own reason first, and decide the same again (section 3, item 3 of the
+    # task: decide_next stays as it is, and a reason that it also gives may appear twice)
+    ticket, _, rs = th.decide_next({}, fs, str(spec), record, [rec("confirm", 10, 100)], {}, ans, "agent", "pay",
+                                   H0 + 50)
+    assert ticket is None and rs == [early, early]
+    # A specification without a block DERIVED: as before, the trace is written and the evaluator
+    # rejects its times (hosts/claude-code/test_gate.py, test_trace_rejected_when_the_host_clock_goes_back)
+    plain = write_spec(tmp_path, "agent MUST_NOT pay WHEN limit < 10", "limit : Integer METADATA", name="plain")
+    pf = th.spec_factors(plain.read_text(encoding="utf-8"))
+    trace, _, rs, _ = th.decide(pf, str(plain), record, [rec("pay", 30, 30)], {}, {"limit": 20}, "agent", "pay",
+                                H0 + 20)
+    assert rs == [] and "TIME ORDER REJECTED ENTRY 3" in run_trace(tmp_path, plain, trace["entries"])[1]
+
+
+def test_hold_factors_read_by_an_older_library(tmp_path):
+    # A dict of spec_factors without the key "monitors", as a host kept it from the library of
+    # the first part of stage 2.6e: every decision is held until the specification is read again.
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT pay WHEN confirms < 1;\n  agent MUST_NOT confirm WHEN false",
+                         "amount : Decimal METADATA", "confirms := COUNT ON agent confirm WITHIN 60 SECONDS")
+    old = {n: {k: v for k, v in f.items() if k != "monitors"} for n, f in fs.items()}
+    again = ("the factors were read by an older library, which does not keep the monitors of the "
+             "specification: read the specification again with spec_factors")
+    for factors in (old, json.loads(json.dumps(old)), {n: dict(f, monitors=None) for n, f in old.items()}):
+        trace, _, reasons, _ = th.decide(factors, str(spec), {"time": th.exact(H0), "data": {}}, [], {},
+                                         {"amount": "1.00"}, "agent", "pay", H0 + 10)
+        assert trace is None and reasons == [again]
+    plain = {n: {k: v for k, v in f.items() if k != "monitors"} for n, f in seq_factors().items()}
+    assert th.decide(plain, "x.triel", {"time": th.exact(H0), "data": {}}, [], {}, {"f": NO_NEW_READING},
+                     "agent", "pay", H0 + 10)[2] == [again]
+    # the dict made now survives the JSON of a host
+    assert th.decide(json.loads(json.dumps(fs)), str(spec), {"time": th.exact(H0), "data": {}}, [], {},
+                     {"amount": "1.00"}, "agent", "confirm", H0 + 10)[2] == []
+
+
+# --- Stage 2.6e, third part ------------------------------------------------------------------------
+#
+# Every order of the entries at one exact time, the form of the monitors, the reading before the
+# activation, the place of a record ("placed"), exact times, inputs out of the contract for every
+# specification. The values below are computed by hand from the specification and the exact
+# times; H0 is 09:00:00, times are seconds after it.
+
+USE_LAST_2H = "MAX_AGE 2 HOURS ON_STALE USE_LAST"
+
+
+def amount(x):
+    return {"amount": {"dec": x}}
+
+
+def test_orders_two_arrivals_at_one_exact_time_are_held_with_both_values(tmp_path):
+    # Readings of a and of b, both at 10.5: their order is not known. For RUNNING ON ARRIVAL a ...
+    # RESET ON ARRIVAL b at 30, the order a, b ends with the reset: not running, false; the order
+    # b, a has the event after the reset: running since 10.5, true. The trace has a before b, the
+    # order of the names. Both roles of a and b.
+    for ev, rs, at_30 in (("a", "b", "false"), ("b", "a", "true")):
+        spec, fs = hold_spec(tmp_path, "agent MUST_NOT trade WHEN in_session == true",
+                             f"amount : Decimal METADATA,\n  a : Boolean METADATA {USE_LAST_2H},\n"
+                             f"  b : Boolean METADATA {USE_LAST_2H}",
+                             f"in_session := RUNNING ON ARRIVAL {ev} WITHIN 60 SECONDS RESET ON ARRIVAL {rs}",
+                             name=f"two_{ev}{rs}")
+        tie = H0 + Decimal("10.5")
+        store, reasons = th.accept(fs, {}, {"a": Reading(True, tie), "b": Reading(True, tie)}, H0 + 11)
+        assert reasons == []
+        ans = {"amount": "1.00", "a": NO_NEW_READING, "b": NO_NEW_READING}
+        assert decided(tmp_path, spec, fs, [], store, ans, "trade", 30) == (
+            held_by("in_session", "false or true", at_30), None)
+        # 60 s after the tie the phase still runs in the order reset, event (70.5 - 10.5 = 60):
+        # held; in the trace, written at 71, the event at 10 is 61 s old: false in either order
+        assert decided(tmp_path, spec, fs, [], store, ans, "trade", "70.5") == (
+            held_by("in_session", "false or true", "false"), None)
+        # after that the phase is over in that order too: false in every order, written at 71
+        assert decided(tmp_path, spec, fs, [], store, ans, "trade", "70.6") == (
+            [], (71, "LAST ENTRY 4 : MONITOR 1 ALLOW"))
+        # a later reading of the factor of the reset: the last reset is after every event in
+        # every order: false, written
+        store2, _ = th.accept(fs, store, {rs: Reading(True, H0 + 20)}, H0 + 20)
+        assert decided(tmp_path, spec, fs, [], store2, ans, "trade", 30) == (
+            [], (30, "LAST ENTRY 5 : MONITOR 1 ALLOW"))
+
+
+def test_orders_a_reading_at_the_exact_time_of_a_decision_comes_before_its_tick(tmp_path):
+    # s := SUM amount ON ARRIVAL al WITHIN 5 SECONDS reads the amount in the data of the arrive
+    # entry, the data of the entry before it.
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT pay WHEN s < 3.50;\n  agent MUST_NOT note WHEN false",
+                         f"amount : Decimal METADATA,\n  al : Boolean METADATA {USE_LAST_2H}",
+                         "s := SUM amount ON ARRIVAL al WITHIN 5 SECONDS", name="between")
+    store, _ = th.accept(fs, {}, {"al": Reading(True, H0 + 10)}, H0 + 10)
+    ans = {"amount": "1.00", "al": NO_NEW_READING}
+    # The input of the review: notes of 4.00 at 5 and of 3.00 and 4.00, both decided and executed
+    # at 10; the reading at 10. A reading at the exact time of a decision is in the data of its
+    # tick, so it comes before the tick of the first record decided at 10, after the note of 4.00
+    # at 5: s = 4.00 in every order, not below 3.50: allowed. The entries: 0 the activation, 1, 2
+    # the note at 5, 3 the arrival, 4 to 7 the two notes at 10, 8, 9 the decision.
+    hist = [rec("note", 5, 5, amount("4.00")), rec("note", 10, 10, amount("3.00")),
+            rec("note", 10, 10, amount("4.00"))]
+    assert decided(tmp_path, spec, fs, hist, store, ans, "pay", 12) == (
+        [], (12, "LAST ENTRY 9 : MONITOR 1 ALLOW"))
+    trace = th.decide(fs, str(spec), {"time": th.exact(H0), "data": {}}, hist, store, ans, "agent", "pay",
+                      H0 + 12)[0]
+    assert [x["event"]["kind"] for x in trace["entries"]] == [
+        "activate", "tick", "act", "arrive", "tick", "act", "tick", "act", "tick", "act"]
+    assert trace["entries"][3]["data"] == {"amount": {"dec": "4.00"}, "al": TRUE}
+    # with 3.00 in both notes at 10 an arrival after them would read 3.00 and block; it is before
+    # them: 4.00, allowed
+    hist = [rec("note", 5, 5, amount("4.00")), rec("note", 10, 10, amount("3.00")),
+            rec("note", 10, 10, amount("3.00"))]
+    assert decided(tmp_path, spec, fs, hist, store, ans, "pay", 12) == (
+        [], (12, "LAST ENTRY 9 : MONITOR 1 ALLOW"))
+    # A note of 3.00 decided at 8 and executed at 10: its act at 10 is not after a tick of that
+    # time, so the reading may stand before it or after it. Before it, the entry before is the
+    # tick of the note at 8, with its data, 3.00; after it, the act, 3.00: one value, 3.00, below
+    # 3.50: blocked. The entries: 3 the tick at 8, 4 the second tick and 5 the act at 10, 6 the
+    # arrival, 7, 8 the decision.
+    hist = [rec("note", 5, 5, amount("4.00")), rec("note", 8, 10, amount("3.00"))]
+    assert decided(tmp_path, spec, fs, hist, store, ans, "pay", 12) == (
+        [], (12, "LAST ENTRY 8 : MONITOR 1 BLOCK"))
+
+
+def test_orders_the_values_of_the_library_are_those_of_every_order():
+    # The library lists only the orders that can change a derived factor (th._orders). Here its
+    # values are compared with the values over every order of the model: at one exact time, every
+    # interleaving of the acts before the first tick or activation with the arrivals of each
+    # factor, followed by the rest of the history. Random tables of one derived factor and
+    # random inputs on a grid of half seconds, also histories out of turn, stores with two
+    # readings of a factor at one time, and a summand whose readings are entries.
+    import itertools
+    import random
+    rng = random.Random(20261210)
+    D = Decimal
+
+    def event():
+        if rng.random() < 0.5:
+            return ["act", "agent", rng.choice("pq")]
+        return ["arrive", rng.choice(["a", "b", "c", "lim"])]
+
+    def window():
+        return ["sliding", rng.choice([1, 2, 5, 60])] if rng.random() < 0.7 else \
+            ["calendar", rng.choice([2, 5, 10]), rng.choice([0, 1, 3])]
+
+    def element(odd):
+        k = rng.choice(["sum", "tot", "cnt", "recent", "running", "over", "since", "since", "sum", "tot", "past"])
+        name = ["path", "x"]
+        if k in ("sum", "tot"):
+            return [k, name, ["path", "lim" if odd and rng.random() < 0.5 else "amount"], window(), event()]
+        if k == "cnt":
+            return [k, name, window(), event()]
+        if k == "since":
+            return [k, name, event(), event(), rng.choice([1, 2, 5])]
+        if k == "past":
+            return [k, name, ["path", "due"], rng.choice([1, 5])]
+        return [k, name, event(), rng.choice([1, 2, 5])]
+
+    def factors(table):
+        fs = {"amount": {"type": ["prim", "decimal"], "stale": "none", "max_age": None},
+              "due": {"type": ["prim", "datetime"], "stale": "none", "max_age": None},
+              "a": {"type": ["prim", "bool"], "stale": "use_last", "max_age": None},
+              "b": {"type": ["prim", "bool"], "stale": "use_last", "max_age": None},
+              "c": {"type": ["prim", "bool"], "stale": "block", "max_age": 3},
+              "lim": {"type": ["prim", "decimal"], "stale": "block", "max_age": 4}}
+        d = {"table": table, "actions": [["agent", "go"], ["agent", "p"], ["agent", "q"]]}
+        m = {"actions": [["agent", "go", [["eq", ["name", ["path", "x"]], ["const", ["bool", "true"]]]]],
+                         ["agent", "p", [["false"]]], ["agent", "q", [["false"]]]], "form": th.FORM}
+        for f in fs.values():
+            f["derived"], f["monitors"] = d, m
+        return fs
+
+    compared = more = 0
+    for _ in range(3000):
+        odd, in_turn = rng.random() < 0.3, rng.random() < 0.6
+        e = element(odd)
+        fs = factors([e])
+        assert th.form_reasons(fs, "agent", "go") == []
+        grid = [D(x) / 2 for x in range(rng.choice([3, 4, 6, 14]))]
+        act_at = rng.choice(grid[:2])
+        history, t = [], act_at
+        for _ in range(rng.randint(0, 4)):
+            if in_turn:
+                d = t + rng.choice([D(0), D("0.5"), D(1)])
+                x = t = d + rng.choice([D(0), D(0), D("0.5"), D(1)])
+            else:
+                d = rng.choice([y for y in grid if y >= act_at])
+                x = d + rng.choice([D(0), D("0.5"), D(1), D(2)])
+            data = {} if rng.random() < 0.15 else amount(rng.choice(["1.00", "2.00", "4.00"]))
+            if rng.random() < 0.3:
+                data["lim"] = {"dec": rng.choice(["8.00", "16.00"])}
+            history.append({"subject": "agent", "action": rng.choice("pq"), "decided": format(d, "f"),
+                            "executed": format(x, "f"), "data": data})
+        store = {}
+        for f in ("a", "b", "c", "lim"):
+            ts = sorted(rng.choice(grid) - (1 if rng.random() < 0.1 else 0) for _ in range(rng.randint(0, 4)))
+            ts = ts if odd else sorted(set(ts))
+            store[f] = {"accepted": [[format(y, "f"), {"dec": rng.choice(["8.00", "16.00"])} if f == "lim"
+                                      else TRUE] for y in ts], "conflict": None}
+        last = max([act_at] + [max(D(r["decided"]), D(r["executed"])) for r in history] +
+                   [D(r[0]) for s in store.values() for r in s["accepted"]])
+        h = last + rng.choice([D(0), D(0), D(0), D("0.25"), D("0.5"), D(1), D(2), D(5)])
+        data = dict(amount("1.00"), due={"time": th.iso(int(h) - rng.choice([0, 3, 7]))})
+        record = {"time": format(act_at, "f"), "data": amount("32.00") if rng.random() < 0.5 else {}}
+        ages = {n: D(f["max_age"]) for n, f in fs.items() if f["stale"] == "block"}
+        groups = th._groups(fs, record, history, store, h)
+        tail = [(h, ("tick",), data), (h, ("act", "agent", "go"), data)]
+        every = [[m + rest for m in th._merges([free] + arrivals)] for _, free, arrivals, rest in groups]
+        if math_prod(len(x) for x in every) > 20000:
+            continue
+        want = []
+        for combo in itertools.product(*every):
+            entries = th._with_data([r for rows in combo for r in rows]) + tail
+            v = th.derived_value(e, entries, len(entries) - 2, ages)
+            if not any(th._same(v, u) for u in want):
+                want.append(v)
+        got = th._exact_values(e, groups, tail, ages, set(th.written(fs)))
+        assert len(got) == len(want) and all(any(th._same(v, u) for u in want) for v in got), (
+            e, record, history, store, h, got, want)
+        compared += 1
+        more += len(want) > 1
+    assert compared >= 2900 and more >= 10
+
+
+def math_prod(xs):
+    n = 1
+    for x in xs:
+        n *= x
+    return n
+
+
+def test_orders_the_interleavings_are_every_order_that_keeps_each_sequence():
+    # th._merges gives the orders that the test above takes as "every order". Here its orders are
+    # compared with the permutations of all the rows that keep the order of each sequence, found
+    # by trying every permutation; th._count is their number, the multinomial coefficient.
+    import itertools
+    for lens in ([], [0], [1], [3], [1, 1], [2, 1], [2, 2], [3, 2], [1, 1, 1], [2, 1, 1], [2, 2, 1],
+                 [0, 2, 0, 1], [3, 2, 2], [4, 3], [1, 1, 1, 1, 1]):
+        seqs = [[(i, k) for k in range(n)] for i, n in enumerate(lens)]
+        rows = [r for s in seqs for r in s]
+        brute = {p for p in itertools.permutations(rows)
+                 if all([r for r in p if r[0] == i] == s for i, s in enumerate(seqs))}
+        got = [tuple(m) for m in th._merges(seqs)]
+        assert len(got) == len(set(got)) == len(brute) == th._count(seqs) and set(got) == brute, lens
+        assert got[0] == tuple(rows), lens  # the first: the sequences one after another
+    # a loop, so more rows at one exact time than Python lets calls stand in one another are listed
+    assert list(th._merges([list(range(3000))])) == [list(range(3000))]
+    two = list(th._merges([list(range(2500)), ["b"]]))
+    assert len(two) == 2501 == th._count([list(range(2500)), ["b"]])
+    assert two[0] == list(range(2500)) + ["b"] and two[-1] == ["b"] + list(range(2500))
+
+
+def test_orders_every_choice_of_one_order_for_each_exact_time():
+    # th._choices gives the library every choice of one listed order for each exact time. It is
+    # compared here with itertools.product, which the library itself may not import
+    # (tools/check_no_network.py): the same choices in the same order.
+    import itertools
+    for lens in ([], [0], [1], [3], [1, 1], [2, 3], [3, 1, 2], [1, 1, 1, 1], [2, 0, 2], [0, 0], [4, 3, 2, 1]):
+        lists = [[(i, k) for k in range(n)] for i, n in enumerate(lens)]
+        assert list(th._choices(lists)) == [list(c) for c in itertools.product(*lists)], lens
+    # one order at each of 5000 exact times: one choice
+    assert list(th._choices([[k] for k in range(5000)])) == [list(range(5000))]
+
+
+def test_orders_only_those_that_can_change_a_factor_are_listed(tmp_path):
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT trade WHEN in_session == true",
+                         f"amount : Decimal METADATA,\n  a : Boolean METADATA {USE_LAST_2H},\n"
+                         f"  b : Boolean METADATA {USE_LAST_2H}",
+                         "in_session := RUNNING ON ARRIVAL a WITHIN 60 SECONDS RESET ON ARRIVAL b",
+                         name="many")
+    ans = {"amount": "1.00", "a": NO_NEW_READING, "b": NO_NEW_READING}
+    # a and b together at 13 exact times, 10 to 22: 2^13 = 8192 orders of the model. Only the
+    # order at the last reset, 22, can change the phase: b, a runs since 22 (true at 30), a, b
+    # does not (false): two values, from two orders
+    ties = {f: {"accepted": [[th.exact(H0 + k), TRUE] for k in range(10, 23)], "conflict": None} for f in "ab"}
+    assert decided(tmp_path, spec, fs, [], ties, ans, "trade", 30) == (
+        held_by("in_session", "false or true", "false"), None)
+    # with one more reading of b alone, at 25, the last reset is after every event: false,
+    # written (entries: the activation, 27 arrivals, the decision)
+    more = dict(ties, b={"accepted": ties["b"]["accepted"] + [[th.exact(H0 + 25), TRUE]], "conflict": None})
+    assert decided(tmp_path, spec, fs, [], more, ans, "trade", 30) == (
+        [], (30, "LAST ENTRY 29 : MONITOR 1 ALLOW"))
+    # A store that accept does not make, 8 readings of a and 8 of b at one exact time: 12870
+    # orders of the events and the resets at the last reset, more than the library lists
+    crowd = {f: {"accepted": [[th.exact(H0 + 10), TRUE]] * 8, "conflict": None} for f in "ab"}
+    assert decided(tmp_path, spec, fs, [], crowd, ans, "trade", 30) == (
+        ["too many orders at one exact time: more than 5000 orders of the entries at one exact time "
+         "can change the derived factor in_session"], None)
+    # Another such store: 1500 readings of a and one of b at one exact time, 10. The orders of
+    # the model are the 1501 places of b among the readings of a, fewer than 5000, so they are
+    # listed: with b last no event follows the last reset (false, the order of the trace), with b
+    # anywhere else a reading of a follows it at 10 and the phase runs at 30 (true). The library
+    # before this test listed the interleavings by a function that called itself once for each
+    # row, and raised RecursionError here.
+    row = {"a": {"accepted": [[th.exact(H0 + 10), TRUE]] * 1500, "conflict": None},
+           "b": {"accepted": [[th.exact(H0 + 10), TRUE]], "conflict": None}}
+    assert decided(tmp_path, spec, fs, [], row, ans, "trade", 30) == (
+        held_by("in_session", "false or true", "false"), None)
+
+
+def forms_spec(tmp_path):
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT pay WHEN limit < spent;\n  agent MUST_NOT note WHEN false",
+                         "amount : Decimal METADATA,\n  limit : Decimal METADATA MAX_AGE 2 HOURS ON_STALE BLOCK",
+                         "spent := TOTAL amount ON agent pay WITHIN 60 SECONDS", name="forms")
+    store, _ = th.accept(fs, {}, {"limit": Reading("100.00", H0 + 1)}, H0 + 1)
+    return spec, json.loads(json.dumps(fs)), store
+
+
+def decide_forms(spec, factors, store, action="pay"):
+    return th.decide(factors, str(spec), {"time": th.exact(H0), "data": {}}, [], store,
+                     {"amount": "1.00", "limit": NO_NEW_READING}, "agent", action, H0 + 20)
+
+
+AGAIN = ": read the specification again with spec_factors"
+
+
+def test_form_the_dict_of_spec_factors_has_the_form_and_is_not_held(tmp_path):
+    spec, fs, store = forms_spec(tmp_path)
+    assert all(set(f["monitors"]) == {"actions", "form"} and f["monitors"]["form"] == "triel-host-monitors/1"
+               for f in fs.values())
+    assert th.form_reasons(fs) == [] and th.form_reasons(fs, "agent", "pay") == []
+    trace, _, reasons, _ = decide_forms(spec, fs, store)
+    assert reasons == [] and trace is not None
+    # and it is the same with every factor
+    assert fs["amount"]["monitors"] == fs["limit"]["monitors"] and fs["amount"]["derived"] == fs["limit"]["derived"]
+
+
+def test_form_every_other_form_of_the_monitors_is_held_with_one_reason(tmp_path):
+    spec, fs, store = forms_spec(tmp_path)
+    good = fs["amount"]["monitors"]
+    acts = good["actions"]
+    form = "triel-host-monitors/1"
+    shape = ("the factors are not in the form that spec_factors writes (the key monitors is not {actions, "
+             "form} with the form triel-host-monitors/1 and a list of actions [subject, action, conditions])"
+             + AGAIN)
+    forms = {
+        "{}": {}, "no actions": {"actions": []}, "actions None": {"actions": None},
+        "pairs": {"actions": [["agent", "pay"]]}, "a list": [], "a number": 7, "a string": "monitors",
+        "no form": {"actions": acts}, "another form": {"actions": acts, "form": "triel-host-monitors/0"},
+        "the form a number": {"actions": acts, "form": 1}, "an extra key": dict(good, extra=1),
+        "an element [str, str, None]": dict(good, actions=[[x[0], x[1], None] for x in acts]),
+        "an element with a number": dict(good, actions=[[1, x[1], x[2]] for x in acts]),
+        "an element of four": dict(good, actions=[x + [[]] for x in acts]),
+        "actions None with the form": {"actions": None, "form": form},
+        "actions a dict with the form": {"actions": {}, "form": form},
+        "pairs with the form": {"actions": [["agent", "pay"]], "form": form},
+    }
+    for name, m in forms.items():
+        f = json.loads(json.dumps(fs))
+        for v in f.values():
+            v["monitors"] = m
+        trace, _, reasons, _ = decide_forms(spec, f, store)
+        assert trace is None and reasons == [shape], name
+        assert th.monitor_conditions(f, "agent", "pay") is None and th.unwritten(f) == [], name
+        assert th.activation(f, {"amount": "1.00", "limit": NO_NEW_READING}, H0)[2] == [shape], name
+    # the key with some factors only, and with two values
+    f = json.loads(json.dumps(fs))
+    del f["limit"]["monitors"]
+    assert decide_forms(spec, f, store)[2] == [
+        "the factors are not in the form that spec_factors writes (the key monitors is not with every "
+        "factor)" + AGAIN]
+    f = json.loads(json.dumps(fs))
+    f["limit"]["monitors"] = dict(good, actions=[])
+    assert decide_forms(spec, f, store)[2] == [
+        "the factors are not in the form that spec_factors writes (the values of the key monitors "
+        "differ)" + AGAIN]
+    # An action that the library can write (derived["actions"]) with no monitor in the key
+    # monitors, or with an empty list of conditions: "no monitor" would write the decision
+    # without a check of a value or of freshness
+    for m in (dict(good, actions=[x for x in acts if x[1] != "pay"]),
+              dict(good, actions=[[x[0], x[1], [] if x[1] == "pay" else x[2]] for x in acts])):
+        f = json.loads(json.dumps(fs))
+        for v in f.values():
+            v["monitors"] = m
+        for action in ("pay", "note"):
+            assert decide_forms(spec, f, store, action)[2] == [
+                "the factors are not in the form that spec_factors writes (the action agent pay of the key "
+                "derived has no monitor with a condition in the key monitors)" + AGAIN]
+    # no dict of factors at all
+    for f in ({}, [], None, {"amount": 1}):
+        assert decide_forms(spec, f, store)[2] == [
+            "the factors are not in the form that spec_factors writes (not a dict of factors)" + AGAIN]
+
+
+def test_form_every_other_form_of_the_derived_factors_is_held_with_one_reason(tmp_path):
+    spec, fs, store = forms_spec(tmp_path)
+    good = fs["amount"]["derived"]
+    assert good == {"table": [["tot", ["path", "spent"], ["path", "amount"], ["sliding", 60],
+                               ["act", "agent", "pay"]]], "actions": [["agent", "note"], ["agent", "pay"]]}
+    shape = ("the factors are not in the form that spec_factors writes (the key derived is not {table, "
+             "actions} with the derived factors as the translator writes them)" + AGAIN)
+    el = good["table"][0]
+    forms = {
+        "{}": {}, "None": None, "a list": [], "a number": 7, "no actions": {"table": good["table"]},
+        "an extra key": dict(good, extra=1), "a table that is a dict": dict(good, table={}),
+        "actions that are None": dict(good, actions=None), "an action of one name": dict(good, actions=[["agent"]]),
+        "an action with a number": dict(good, actions=[["agent", 1]]),
+        "an element that is a number": dict(good, table=[7]), "an empty element": dict(good, table=[[]]),
+        "an element without its parts": dict(good, table=[["tot", ["path", "spent"]]]),
+        "a name that is no path": dict(good, table=[["tot", "spent"] + el[2:]]),
+        "a window with a string": dict(good, table=[el[:3] + [["sliding", "60"]] + el[4:]]),
+        "an event of one part": dict(good, table=[el[:4] + [["act"]]]),
+        "an event that is a string": dict(good, table=[el[:4] + ["pay"]]),
+        "a duration that is a string": dict(good, table=[["recent", ["path", "spent"], ["act", "agent", "pay"], "60"]]),
+        "an action with arguments that cannot be printed": dict(
+            good, table=[el[:4] + [["act", "agent", ["call", "pay", ["path", 1]]]]]),
+    }
+    for name, d in forms.items():
+        f = json.loads(json.dumps(fs))
+        for v in f.values():
+            v["derived"] = d
+        for action in ("pay", "note"):
+            trace, _, reasons, _ = decide_forms(spec, f, store, action)
+            assert trace is None and reasons == [shape], name
+        assert th.derived(f) is None and th.derived_names(f) == [] and th.unwritten(f) == [], name
+    # the key with some factors only, and with two values
+    f = json.loads(json.dumps(fs))
+    del f["limit"]["derived"]
+    assert decide_forms(spec, f, store)[2] == [
+        "the factors are not in the form that spec_factors writes (the key derived is not with every "
+        "factor)" + AGAIN]
+    f = json.loads(json.dumps(fs))
+    f["limit"]["derived"] = dict(good, actions=[["agent", "pay"]])
+    assert decide_forms(spec, f, store)[2] == [
+        "the factors are not in the form that spec_factors writes (the values of the key derived "
+        "differ)" + AGAIN]
+    # The key with no factor: the dict reads as one of a specification without a block DERIVED,
+    # but the monitors of pay read spent, which is then neither a factor nor a derived factor:
+    # held. note, whose monitor reads no name, is decided: this dict is not told from that of a
+    # specification without the block.
+    f = json.loads(json.dumps(fs))
+    for v in f.values():
+        del v["derived"]
+    assert decide_forms(spec, f, store)[2] == [
+        "the factors are not in the form that spec_factors writes (the monitors of agent pay read spent, "
+        "which is neither a declared factor nor a derived factor of the dict)" + AGAIN]
+    assert decide_forms(spec, f, store, "note")[2] == []
+    # an element of a kind that this library does not compute passes the form; the decision that
+    # reads it is held by its value (derived_value), as before
+    f = json.loads(json.dumps(fs))
+    for v in f.values():
+        v["derived"] = dict(good, table=[["median", ["path", "spent"], ["path", "amount"]]])
+    assert decide_forms(spec, f, store)[2] == [
+        "derived factor spent: a kind of derived factor that this library does not compute: median"]
+
+
+def test_form_an_argument_of_an_action_that_the_translator_does_not_write_is_held(tmp_path):
+    # The form of an event with arguments is checked with show_action of the translator, which
+    # computes ten to the power of the decimal places of an argument ["dec", m, k]: with a float
+    # there it raises OverflowError, and with a great whole number it does not end. Each is held
+    # as another form, with no exception, by decide and by the activation; so is an argument that
+    # is no list.
+    spec, fs, store = forms_spec(tmp_path)
+    good = fs["amount"]["derived"]
+    el = good["table"][0]
+    shape = ("the factors are not in the form that spec_factors writes (the key derived is not {table, "
+             "actions} with the derived factors as the translator writes them)" + AGAIN)
+
+    def with_event(*args):
+        f = json.loads(json.dumps(fs))
+        for v in f.values():
+            v["derived"] = dict(good, table=[el[:4] + [["act", "agent", ["action", "pay"] + list(args)]]])
+        return f
+    others = {"a float": ["dec", 1, 1e308], "a great whole number": ["dec", 1, 10 ** 11],
+              "one place too many": ["dec", 0, 4301], "below zero": ["dec", 5, -1], "true": ["dec", 5, True],
+              "a number in a string": ["dec", "5", 2], "of two parts": ["dec", 5], "of four parts": ["dec", 5, 2, 0],
+              "no list": 5, "an empty list": [], "a string": "dec", "an object": {"dec": 1}}
+    for name, arg in others.items():
+        f = with_event(["int", 1], arg)
+        for action in ("pay", "note"):
+            trace, _, reasons, _ = decide_forms(spec, f, store, action)
+            assert trace is None and reasons == [shape], name
+        assert th.activation(f, {"amount": "1.00", "limit": NO_NEW_READING}, H0)[2] == [shape], name
+        assert th.derived(f) is None and th.unwritten(f) == [], name
+    # The forms of argument that the translator writes are in the form; so is a zero with 4300
+    # places, the most that the check lets through to show_action (the translator reads a literal
+    # of at most 4300 digits, so it writes at most 4299 places, and such an argument is in the
+    # form). The action is then held for another reason: the library writes no action with
+    # arguments.
+    assert th.form_reasons(with_event(["dec", 1, 4299]), "agent", "pay") == []
+    f = with_event(["dec", 1250, 2], ["int", 5], ["bool", "true"], ["str", "a"], ["path", "amount"],
+                   ["time", 0], ["dec", 0, 4300])
+    assert th.form_reasons(f, "agent", "pay") == []
+    unwritten = ('derived factor spent: the event agent pay(12.5, 5, true, "a", amount, 0, 0) has arguments, '
+                 "and this library writes an action without its arguments: the trace never has the event")
+    assert th.unwritten(f) == [unwritten]
+    trace, _, reasons, _ = decide_forms(spec, f, store)
+    assert trace is None and reasons == [unwritten]
+    assert th.activation(f, {"amount": "1.00", "limit": NO_NEW_READING}, H0)[2] == [unwritten]
+
+
+def test_form_values_that_json_cannot_hold_end_without_an_exception(tmp_path):
+    # Values that a dict kept as JSON never has. A list of conditions that contains itself: the
+    # names that it reads are found, each list is read once. Values of a key that cannot be
+    # compared (a NaN of Decimal that signals raises InvalidOperation when it is compared): they
+    # read as values that differ.
+    spec, fs, store = forms_spec(tmp_path)
+    f = json.loads(json.dumps(fs))
+    loop = [["path", "spent"]]
+    loop.append(loop)
+    m = dict(f["amount"]["monitors"], actions=[[x[0], x[1], loop if x[1] == "pay" else x[2]]
+                                               for x in f["amount"]["monitors"]["actions"]])
+    for v in f.values():
+        v["monitors"] = m
+    assert th.names_read(loop) == {"spent"}
+    assert th.form_reasons(f, "agent", "pay") == []
+    assert th.scope(f, th.monitor_conditions(f, "agent", "pay"))[0] == f["amount"]["derived"]["table"]
+    trace, _, reasons, _ = decide_forms(spec, f, store)
+    assert reasons == [] and trace is not None  # the monitors are read from the specification
+    for key in ("monitors", "derived"):
+        f = json.loads(json.dumps(fs))
+        for v in f.values():
+            v[key] = Decimal("sNaN")
+        assert decide_forms(spec, f, store)[2] == [
+            f"the factors are not in the form that spec_factors writes (the values of the key {key} "
+            "differ)" + AGAIN]
+        assert th.activation(f, {"amount": "1.00", "limit": NO_NEW_READING}, H0)[2] == [
+            f"the factors are not in the form that spec_factors writes (the values of the key {key} "
+            "differ)" + AGAIN]
+
+
+def test_form_random_values_under_the_two_keys_never_raise(tmp_path):
+    # 4,000 dicts of spec_factors with random changes under "monitors" and "derived" (a part
+    # replaced by a number, a string, a list or an object, also by a piece that is nearly in the
+    # form; a part taken out, doubled, or put in a list; the key with every factor, with some,
+    # with values that differ, with none), for a specification with six derived factors (TOTAL,
+    # RUNNING ... RESET ON, RECENT, COUNT, SUM and OVER), a history and a store: form_reasons,
+    # activation and decide end without an exception, a decision is written only when
+    # form_reasons has no reason, and the reason of form_reasons is the first reason of decide.
+    import copy
+    import random
+    spec, fs = hold_spec(
+        tmp_path, "agent MUST_NOT pay WHEN 10.00 < spent;\n  agent MUST_NOT note WHEN in_session == true;\n"
+        "  agent MUST_NOT ask WHEN recent == true;\n  agent MUST_NOT book WHEN 2 < booked;\n"
+        "  agent MUST_NOT send WHEN DEFAULT(ok, false) == false;\n  agent MUST_NOT add WHEN 5.00 < s;\n"
+        "  agent MUST_NOT rest WHEN quiet == true",
+        f"amount : Decimal METADATA,\n  al : Boolean METADATA {USE_LAST_2H},\n"
+        "  ok : Boolean METADATA MAX_AGE 3 SECONDS ON_STALE BLOCK",
+        "spent := TOTAL amount ON agent pay WITHIN 3 SECONDS,\n"
+        "  in_session := RUNNING ON agent pay WITHIN 4 SECONDS RESET ON ARRIVAL al,\n"
+        "  recent := RECENT ON ARRIVAL al WITHIN 2 SECONDS,\n"
+        "  booked := COUNT ON agent book PER 5 SECONDS OFFSET 1 SECONDS,\n"
+        "  s := SUM amount ON ARRIVAL al WITHIN 5 SECONDS,\n"
+        "  quiet := OVER ON ARRIVAL al AFTER 3 SECONDS", name="fuzz")
+    actions = ["pay", "note", "ask", "book", "send", "add", "rest"]
+    mon, der = fs["amount"]["monitors"], fs["amount"]["derived"]
+    form = "triel-host-monitors/1"
+    rng = random.Random(20261210)
+    D = Decimal
+    atoms = [None, True, False, 0, 1, -1, 2, 60, 10 ** 11, 10 ** 400, -10 ** 400, 1e308, float("nan"),
+             float("inf"), 0.5, "", "path", "act", "arrive", "dec", "int", "action", "sliding", "calendar",
+             "sum", "tot", "cnt", "recent", "running", "over", "since", "past", "other", "agent", "pay", "al",
+             "ok", "amount", "spent", form, "triel-host-monitors/2", "actions", "form", "table"]
+    pieces = [[], {}, [[]], ["path"], ["path", "x"], ["path", "amount"], ["path", "al"], ["path", "ok"],
+              ["dec", 1, 10 ** 11], ["dec", 1, 1e308], ["dec", 0, 5000], ["dec", 5, -1], ["dec", 1250, 2],
+              ["action", "pay", ["dec", 1, 1e308]], ["action", "pay", ["dec", 0, 10 ** 11]],
+              ["action", "pay", ["int", 5]], ["action", "pay", ["bool", "true"]], ["action", "pay", 5],
+              ["action", "pay", ["str", ["a", "b"]]], ["action", "pay", ["int", 10 ** 5000]],
+              ["action", "pay", {"0": "dec"}], ["action", 5], ["action"],
+              ["act", "agent", "pay"], ["act", "agent", ["action", "pay", ["int", 5]]],
+              ["act", "agent", ["action", "pay", ["dec", 1, 10 ** 11]]], ["act", "agent", "nothing"],
+              ["arrive", "al"], ["arrive", "ok"], ["arrive", "amount"], ["arrive", "nobody"], ["arrive"],
+              ["calendar", 0, 0], ["calendar", 5, 10 ** 400], ["calendar", -5, 1], ["calendar", 5, 1],
+              ["calendar", 10 ** 400, 0], ["sliding", -1], ["sliding", 0], ["sliding", 10 ** 2000],
+              ["sliding", True], ["sliding", 1.5], ["sliding"],
+              ["past", ["path", "late"], ["path", "ok"], 10 ** 2000],
+              ["past", ["path", "late"], ["path", "amount"], 1],
+              ["sum", ["path", "z"], ["path", "ok"], ["sliding", 5], ["arrive", "al"]],
+              ["tot", ["path", "z"], ["path", "al"], ["calendar", 3, 0], ["arrive", "ok"]],
+              ["sum", ["path", "z"], ["path", "amount", "x"], ["sliding", 5], ["act", "agent", "pay"]],
+              ["since", ["path", "z"], ["arrive", "al"], ["arrive", "ok"], 10 ** 400],
+              ["since", ["path", "z"], ["act", "agent", "pay"], ["act", "agent", "pay"], -1],
+              ["cnt", ["path", "z"], ["calendar", 0, 0], ["arrive", "al"]],
+              ["cnt", ["path", "z"], ["calendar", 1, 0], ["act", "agent", "book"]],
+              ["recent", ["path", "z"], ["arrive", "ok"], 10 ** 400],
+              ["unknown", ["path", "z"], 1, 2, 3], ["unknown", ["path", "spent"]],
+              {"actions": [], "form": form}, {"actions": None, "form": form}, {"table": [], "actions": []},
+              {"table": None, "actions": []}, ["agent", "pay", []], ["agent", "pay", None], ["agent", "pay"],
+              ["agent", "pay", [["path", "nobody"]]], ["agent", "pay", [["path", "z"]]]]
+
+    def nodes(x, path=()):
+        yield path
+        for k, y in (enumerate(x) if isinstance(x, list) else x.items() if isinstance(x, dict) else ()):
+            yield from nodes(y, path + (k,))
+
+    def get(x, path):
+        for k in path:
+            x = x[k]
+        return x
+
+    def put(root, path, v):
+        if not path:
+            return v
+        get(root, path[:-1])[path[-1]] = v
+        return root
+
+    def value(depth=0):
+        r = rng.random()
+        if r < 0.45 or depth > 3:
+            return rng.choice(atoms)
+        if r < 0.8:
+            return copy.deepcopy(rng.choice(pieces))
+        if r < 0.9:
+            return [value(depth + 1) for _ in range(rng.randint(0, 4))]
+        return {rng.choice(["actions", "form", "table", "x", "0"]): value(depth + 1) for _ in range(rng.randint(0, 3))}
+
+    def changed(x):
+        x = copy.deepcopy(x)
+        for _ in range(rng.choice([1, 1, 1, 2, 3])):
+            ps = list(nodes(x))
+            path = rng.choice(ps)
+            op = rng.random()
+            if op < 0.5 or not path:
+                x = put(x, path, copy.deepcopy(get(x, rng.choice(ps))) if rng.random() < 0.25 else value())
+                continue
+            parent = get(x, path[:-1])
+            if op < 0.65:
+                del parent[path[-1]]
+            elif op < 0.8 and isinstance(parent, list):
+                parent.insert(rng.randrange(len(parent) + 1), copy.deepcopy(parent[path[-1]]))
+            elif op < 0.9 and isinstance(parent, list):
+                rng.shuffle(parent)
+            else:
+                x = put(x, path, [copy.deepcopy(get(x, path))])
+        return x
+
+    def install(f, key, v, how):
+        names = list(f)
+        for n in names:
+            f[n][key] = copy.deepcopy(v) if how == "copies" else v
+        if how == "some":
+            del f[names[0]][key]
+        elif how == "differ":
+            f[names[-1]][key] = value()
+        elif how == "none":
+            for n in names:
+                del f[n][key]
+
+    record = {"time": th.exact(H0), "data": {"amount": {"dec": "1.00"}}}
+    count = {"written": 0, "form": 0, "other": 0, "in the form and changed": 0}
+    for _ in range(4000):
+        f = {k: {a: b for a, b in v.items() if a not in ("monitors", "derived")} for k, v in fs.items()}
+        how = ["all"] * 6 + ["copies", "some", "differ", "none"]
+        install(f, "monitors", changed(mon) if rng.random() < 0.6 else copy.deepcopy(mon), rng.choice(how))
+        install(f, "derived", changed(der) if rng.random() < 0.7 else copy.deepcopy(der), rng.choice(how))
+        history, t = [], D(0)
+        for _ in range(rng.randint(0, 3)):
+            t += rng.choice([D(0), D("0.5"), D(1), D(2)])
+            e = t + rng.choice([D(0), D("0.5"), D(1)])
+            history.append({"subject": "agent", "action": rng.choice(actions), "decided": th.exact(H0 + t),
+                            "executed": th.exact(H0 + e),
+                            "data": {"amount": {"dec": rng.choice(["1.00", "4.00"])}}})
+            t = e
+        store = {"al": {"accepted": [[th.exact(H0 + D(x)), True] for x in sorted(rng.sample(
+            ["-1", "0", "0.5", "1", "1.5", "2", "3", "4"], rng.randint(0, 3)), key=D)], "conflict": None},
+            "ok": {"accepted": [[th.exact(H0 + D(x)), True] for x in sorted(rng.sample(
+                ["-0.5", "0", "0.5", "1", "2", "3.5"], rng.randint(0, 2)), key=D)], "conflict": None}}
+        answers = {"amount": rng.choice(["1.00", "6.00"]), "al": NO_NEW_READING, "ok": NO_NEW_READING}
+        action = rng.choice(actions + ["nothing"])
+        h = H0 + t + rng.choice([D(0), D("0.5"), D(1), D(3)])
+        whole, mine = th.form_reasons(f), th.form_reasons(f, "agent", action)
+        assert len(mine) <= 1 and (not whole or mine == whole)
+        assert th.activation(f, answers, H0, {})[2][:len(whole)] == whole
+        trace, _, reasons, _ = th.decide(f, str(spec), record, history, store, answers, "agent", action, h)
+        assert (trace is None) == bool(reasons) and reasons[:len(mine)] == mine
+        assert not (mine and trace is not None)
+        count["form" if mine else "other" if reasons else "written"] += 1
+        count["in the form and changed"] += not mine and not all(
+            x.get("monitors") == mon and x.get("derived") == der for x in f.values())
+    assert count["written"] >= 300 and count["form"] >= 3000 and count["other"] >= 200
+    assert count["in the form and changed"] >= 300
+
+
+def test_reading_before_the_activation_over_on_arrival_is_written_at_a_late_clock(tmp_path):
+    # quiet := OVER ON ARRIVAL hb AFTER 30 SECONDS and a reading 0.2 s before the activation: by
+    # the exact times the phase is over 29.8 s after the activation. The trace has the arrive
+    # entry of the reading right after entry 0, at its time, so there the phase is over when the
+    # decision is more than 30 s after the activation. (The library of the second part of stage
+    # 2.6e wrote no such entry: quiet was false in the trace for ever, and every decision after
+    # 29.8 s was held, at any clock.)
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT pay WHEN quiet == false",
+                         f"amount : Decimal METADATA,\n  hb : Boolean METADATA {USE_LAST_2H}",
+                         "quiet := OVER ON ARRIVAL hb AFTER 30 SECONDS", name="over_pre")
+    store, reasons = th.accept(fs, {}, {"hb": Reading(True, H0 - Decimal("0.2"))}, H0)
+    assert reasons == []
+    ans = {"amount": "1.00", "hb": NO_NEW_READING}
+    # at 20: running both ways (20.2 s and 20 s): quiet false, the monitor blocks
+    assert decided(tmp_path, spec, fs, [], store, ans, "pay", 20) == (
+        [], (20, "LAST ENTRY 3 : MONITOR 1 BLOCK"))
+    # at 29.9 and at 30: over by the exact times (30.1 s, 30.2 s), running in the trace at 30
+    # (30 s, not more): held, and the hold ends by the clock
+    for h in ("29.9", 30):
+        assert decided(tmp_path, spec, fs, [], store, ans, "pay", h) == (
+            held_by("quiet", "true", "false"), None)
+    # at 30.5, written at 31, and at every later clock: over both ways, allowed
+    assert decided(tmp_path, spec, fs, [], store, ans, "pay", "30.5") == (
+        [], (31, "LAST ENTRY 3 : MONITOR 1 ALLOW"))
+    assert decided(tmp_path, spec, fs, [], store, ans, "pay", 3600) == (
+        [], (3600, "LAST ENTRY 3 : MONITOR 1 ALLOW"))
+    trace = th.decide(fs, str(spec), {"time": th.exact(H0), "data": {}}, [], store, ans, "agent", "pay",
+                      H0 + 3600)[0]
+    assert trace["entries"][1] == {"time": ACT, "event": {"kind": "arrive", "factor": "hb"},
+                                   "data": {"hb": TRUE}}
+    # a later reading, at 50, is not the first arrival: at 60 the phase is over both ways
+    store2, _ = th.accept(fs, store, {"hb": Reading(True, H0 + 50)}, H0 + 50)
+    assert decided(tmp_path, spec, fs, [], store2, ans, "pay", 60) == (
+        [], (60, "LAST ENTRY 4 : MONITOR 1 ALLOW"))
+    # The bounds above are those of an activation at a whole second. With the activation 0.6 s
+    # after one and the reading 0.2 s before it, at 0.4 s, the decisions 29.85 s, 29.9 s and 30 s
+    # after the activation (at 30.45, 30.5 and 30.6) are over by the exact times (30.05 s and
+    # more after the reading) and in the trace, which has the reading at 0 and the decision at
+    # 31: none of them is held.
+    late = {"time": th.exact(H0 + Decimal("0.6")), "data": {}}
+    store06, reasons = th.accept(fs, {}, {"hb": Reading(True, H0 + Decimal("0.4"))}, H0 + Decimal("0.6"))
+    assert reasons == []
+    for h in ("30.45", "30.5", "30.6"):
+        trace, _, reasons, _ = th.decide(fs, str(spec), late, [], store06, ans, "agent", "pay",
+                                         H0 + Decimal(h))
+        assert reasons == [] and trace["entries"][-1]["time"] == "2026-11-13T09:00:31Z"
+        assert [x["time"] for x in trace["entries"][:2]] == [ACT, ACT]
+        assert run_trace(tmp_path, spec, trace["entries"])[1][-1] == "LAST ENTRY 3 : MONITOR 1 ALLOW"
+    # An older reading before the activation, 40 s before it, has no entry: at 20 the phase is
+    # over by the exact times (60 s) and running in the trace (20 s after the entry of the latest
+    # one): held, until 30 s after the activation
+    old = {"hb": {"accepted": [[th.exact(H0 - 40), TRUE]] + store["hb"]["accepted"], "conflict": None}}
+    assert decided(tmp_path, spec, fs, [], old, ans, "pay", 20) == (held_by("quiet", "true", "false"), None)
+    assert decided(tmp_path, spec, fs, [], old, ans, "pay", 31) == (
+        [], (31, "LAST ENTRY 3 : MONITOR 1 ALLOW"))
+
+
+def test_readings_before_the_activation_are_entries_in_the_order_of_their_exact_times(tmp_path):
+    # a, b and c are factors whose arrival a derived factor reads, each with a reading before the
+    # activation, which is 0.4 s after a whole second: the entries after entry 0 are those
+    # readings in the order of their exact times (b 7.4 s, a 2.4 s, c 0.4 s before it), not of the
+    # names, at the time of entry 0; an older reading of a has no entry. d is under USE_LAST and
+    # no derived factor reads its arrival: the library does not write its arrivals, and its
+    # reading before the activation has no entry.
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT trade WHEN n == true",
+                         f"amount : Decimal METADATA,\n  a : Boolean METADATA {USE_LAST_2H},\n"
+                         f"  b : Boolean METADATA {USE_LAST_2H},\n  c : Boolean METADATA {USE_LAST_2H},\n"
+                         f"  d : Boolean METADATA {USE_LAST_2H}",
+                         "n := RECENT ON ARRIVAL a WITHIN 5 SECONDS,\n  m := COUNT ON ARRIVAL b WITHIN 5 SECONDS,\n"
+                         "  k := COUNT ON ARRIVAL c WITHIN 5 SECONDS", name="pre_order")
+    assert th.written(fs) == ["a", "b", "c"]
+    store = {"a": {"accepted": [[th.exact(H0 - 9), TRUE], [th.exact(H0 - 2), {"bool": False}]], "conflict": None},
+             "b": {"accepted": [[th.exact(H0 - 7), TRUE]], "conflict": None},
+             "c": {"accepted": [[th.exact(H0), TRUE]], "conflict": None},
+             "d": {"accepted": [[th.exact(H0 - 1), TRUE]], "conflict": None}}
+    ans = {"amount": "1.00", "a": NO_NEW_READING, "b": NO_NEW_READING, "c": NO_NEW_READING,
+           "d": NO_NEW_READING}
+    first = [(ACT, None, {}), (ACT, "b", {"b": TRUE}), (ACT, "a", {"b": TRUE, "a": {"bool": False}}),
+             (ACT, "c", {"b": TRUE, "a": {"bool": False}, "c": TRUE})]
+
+    def entries(activated, st):
+        trace, _, reasons, _ = th.decide(fs, str(spec), {"time": th.exact(activated), "data": {}}, [], st,
+                                         ans, "agent", "trade", H0 + 10)
+        assert reasons == [] and len(trace["entries"]) == 6  # the four, the tick and the action
+        return [(x["time"], x["event"].get("factor"), x["data"]) for x in trace["entries"][:4]]
+    assert entries(H0 + Decimal("0.4"), store) == first
+    # With the activation at the whole second the reading of c is stamped at the activation
+    # itself: its entry is the arrival at that exact time, after the entries of the readings
+    # before the activation. A factor with a reading stamped at the activation has no entry for a
+    # reading before it: with a reading of c 3 s before the activation too, the entries are the
+    # same, and the one of c has the reading at the activation (true, not false).
+    assert entries(H0, store) == first
+    both = dict(store, c={"accepted": [[th.exact(H0 - 3), {"bool": False}], [th.exact(H0), TRUE]],
+                          "conflict": None})
+    assert entries(H0, both) == first
+
+
+def test_reading_at_the_activation_holds_a_sum_on_arrival_for_its_window_or_period(tmp_path):
+    # A reading of al stamped exactly at the activation, and a sum of amount over the arrivals of
+    # al; amount is 1.00 at the activation and at every decision, the limit 100.00 is never
+    # reached. By the exact times the arrival comes before the activation (the reading is in the
+    # data of entry 0), where amount has no value yet: a sum over a window or a period that has
+    # this arrival has no value. In the trace the arrive entry stands after entry 0 and has its
+    # data: there the sum is 1.00, and the total, which adds the amount of the decision, 2.00. So
+    # a decision that reads the sum is held while the arrival is in the window or the period,
+    # unless the sum has no value in the trace either (the sessions at_none, at_unpaid, at_ping).
+    factors = f"amount : Decimal METADATA,\n  al : Boolean METADATA {USE_LAST_2H}"
+    allow, block = "LAST ENTRY 3 : MONITOR 1 ALLOW", "LAST ENTRY 3 : MONITOR 1 BLOCK"
+    pay = "agent MUST_NOT pay WHEN 100.00 < s"
+
+    def session(name, derived, amount="1.00", reading=Reading(True, H0), later=NO_NEW_READING,
+                paid="1.00", terms=pay, history=()):
+        spec, fs = hold_spec(tmp_path, terms, factors, derived, name=name)
+        record, store, reasons = th.activation(fs, {"amount": amount, "al": reading}, H0)
+        assert reasons == [] and ("al" in record["data"]) == (reading is not NO_NEW_READING)
+
+        def at(h):
+            trace, _, reasons, _ = th.decide(fs, str(spec), record, list(history), store,
+                                             {"amount": paid, "al": later}, "agent", "pay",
+                                             H0 + Decimal(str(h)))
+            return reasons or run_trace(tmp_path, spec, trace["entries"])[1][-1]
+        return at
+    # WITHIN 60 SECONDS: held to 60 s after the activation; at 60.5 the arrival is out of the
+    # window both ways (the trace is written at 61): the sum is 0, the total 1.00, allowed
+    at = session("at_sum", "s := SUM amount ON ARRIVAL al WITHIN 60 SECONDS")
+    assert [at(h) for h in (5, 60)] == [held_by("s", "no value", "1.00")] * 2 and at("60.5") == allow
+    at = session("at_tot", "s := TOTAL amount ON ARRIVAL al WITHIN 60 SECONDS")
+    assert [at(h) for h in (5, 60)] == [held_by("s", "no value", "2.00")] * 2 and at("60.5") == allow
+    # PER 1 DAY: the day of the activation, at 09:00:00Z, ends 54,000 s after it. Held to its
+    # last second, written in the next day
+    at = session("at_day", "s := SUM amount ON ARRIVAL al PER 1 DAY")
+    assert [at(h) for h in (5, 53999)] == [held_by("s", "no value", "1.00")] * 2 and at(54000) == allow
+    # Not held when amount has no value at the activation: the sum has no value both ways, the
+    # trace is written, and the monitor blocks while the arrival is in the window
+    at = session("at_none", "s := SUM amount ON ARRIVAL al WITHIN 60 SECONDS", amount=None)
+    assert (at(5), at(60), at("60.5")) == (block, block, allow)
+    # Not held for a reading stamped after the activation, here 0.5 s after it and given at the
+    # decision: its arrival has the amount of the activation both ways, the sum is 1.00
+    at = session("at_later", "s := SUM amount ON ARRIVAL al WITHIN 60 SECONDS", reading=NO_NEW_READING,
+                 later=Reading(True, H0 + Decimal("0.5")))
+    assert (at(5), at(60), at("60.5")) == (allow, allow, allow)
+    # Not held either when the trace gives the sum no value for another entry. A total adds the
+    # amount of the decision: decided without an amount it has no value both ways, also when the
+    # arrival has left the window
+    at = session("at_unpaid", "s := TOTAL amount ON ARRIVAL al WITHIN 60 SECONDS", paid=None)
+    assert (at(5), at(60), at("60.5")) == (block, block, block)
+    # A sum: ping was decided and executed at 10 without an amount, and a reading of al stamped
+    # 20 is given at the decision at 30. Its arrive entry has the data of the act of ping, so
+    # the amount has no value there, by the exact times and in the trace (entries 0 to 6: the
+    # activation, the arrival at it, the tick and the act of ping, the arrival at 20, the tick
+    # and the act of pay). Without that reading the decision at 30 is held as above
+    two = pay + ";\n  agent MUST_NOT ping WHEN false"
+    pinged = [rec("ping", 10, 10, {"al": {"bool": True}})]
+    at = session("at_ping", "s := SUM amount ON ARRIVAL al WITHIN 60 SECONDS", terms=two, history=pinged,
+                 later=Reading(True, H0 + 20))
+    assert at(30) == "LAST ENTRY 6 : MONITOR 1 BLOCK"
+    at = session("at_ping_held", "s := SUM amount ON ARRIVAL al WITHIN 60 SECONDS", terms=two,
+                 history=pinged)
+    assert at(30) == held_by("s", "no value", "1.00")
+
+
+def test_placed_a_session_has_the_tick_of_each_record_where_its_own_trace_had_it(tmp_path):
+    # spent := TOTAL amount ON agent pay WITHIN 60 SECONDS, payments of 6.00 and a limit of 10.00.
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT pay WHEN 10.00 < spent", "amount : Decimal METADATA",
+                         "spent := TOTAL amount ON agent pay WITHIN 60 SECONDS", name="placed")
+    record = {"time": th.exact(H0), "data": {}}
+    pair = {"monitors": [1], "composite_prohibitions": [], "monitor_actions": {"1": "pay"}}
+    seq, history, n = {}, [], [0]
+
+    def report(trace, last):
+        n[0] += 1
+        p = tmp_path / f"session{n[0]}.json"
+        p.write_text(json.dumps(trace), encoding="utf-8")
+        return triel.check(str(spec), str(p), last=last)
+
+    def step(seq, history, h, executed):
+        ticket, _, reasons = th.decide_next(seq, fs, str(spec), record, history, {}, {"amount": "6.00"},
+                                            "agent", "pay", H0 + Decimal(h))
+        assert reasons == []
+        code, lines = report(ticket["trace"], True)
+        out = json.dumps([triel.report_json(x) for x in lines])
+        reasons, seq = th.admit(seq, ticket, code, out, "", pair, 10)
+        assert reasons == [] and seq["pending"]["placed"] == ticket["placed"]
+        seq, history = th.settle(seq, history, ticket, H0 + Decimal(executed))
+        return seq, history, ticket
+
+    # 1. decided at 10 and executed at 10: its trace has its tick at 10
+    seq, history, t1 = step(seq, history, "10", "10")
+    assert t1["placed"] == "2026-11-13T09:00:10Z" and history[0]["placed"] == t1["placed"]
+    # 2. decided at 70.5: by the exact times the payment at 10 is 60.5 s old, out of the window:
+    # spent is 6.00. Its trace is written at 71, where the payment is 61 s old: 6.00, allowed.
+    seq, history, t2 = step(seq, history, "70.5", "70.6")
+    assert t2["placed"] == "2026-11-13T09:01:11Z" == t2["trace"]["entries"][-1]["time"]
+    assert history[1] == {"subject": "agent", "action": "pay", "decided": th.exact(H0 + Decimal("70.5")),
+                          "executed": th.exact(H0 + Decimal("70.6")), "data": amount("6.00"),
+                          "placed": "2026-11-13T09:01:11Z"}
+    # 3. a later trace, decided at 200: the tick of record 1 is at its "placed", 71, and its act
+    # right after it, at the same time; there the payment at 10 is 61 s old, and no monitor
+    # blocks an entry whose action was allowed
+    ticket, _, reasons = th.decide_next(seq, fs, str(spec), record, history, {}, {"amount": "6.00"}, "agent",
+                                        "pay", H0 + 200)
+    assert reasons == []
+    es = ticket["trace"]["entries"]
+    assert [(x["time"][-6:-1], x["event"]["kind"]) for x in es] == [
+        ("00:00", "activate"), ("00:10", "tick"), ("00:10", "act"), ("01:11", "tick"), ("01:11", "act"),
+        ("03:20", "tick"), ("03:20", "act")]
+    code, lines = report(ticket["trace"], False)
+    assert code == 0 and "MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW ENTRY 6 ALLOW" in lines
+    assert not any("BREACHED" in x for x in lines)
+    # A host that keeps no "placed" (hosts/claude-code/gate.py): the tick of record 1 is at its
+    # decision rounded down, 70, where the payment at 10 is 60 s old, in the window: the later
+    # trace shows 12.00 and a BLOCK at entry 4, whose action was allowed. The decision at 200
+    # is still decided by its own values, which are those of the exact times.
+    bare = [{k: v for k, v in x.items() if k != "placed"} for x in history]
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, bare, {}, {"amount": "6.00"}, "agent", "pay",
+                                     H0 + 200)
+    assert reasons == [] and [x["time"][-6:-1] for x in trace["entries"]] == [
+        "00:00", "00:10", "00:10", "01:10", "01:10", "03:20", "03:20"]
+    code, lines = report(trace, False)
+    assert "MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 BLOCK ENTRY 6 ALLOW" in lines
+    assert any("BREACHED" in x for x in lines)
+    assert report(trace, True)[1][-1] == "LAST ENTRY 6 : MONITOR 1 ALLOW"
+
+
+def test_placed_an_entry_between_the_decision_and_the_execution_comes_after_the_act(tmp_path):
+    # in_session := RUNNING ON agent open WITHIN 120 SECONDS RESET ON ARRIVAL alarm. open decided
+    # at 10.4 and executed at 12.5; a reading of alarm at 11. By the exact times the reset at 11 is
+    # before the event at 12.5: running, true.
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT trade WHEN in_session == true;\n  agent MUST_NOT open WHEN false",
+                         "amount : Decimal METADATA,\n  alarm : Boolean METADATA MAX_AGE 2 HOURS ON_STALE BLOCK",
+                         "in_session := RUNNING ON agent open WITHIN 120 SECONDS RESET ON ARRIVAL alarm",
+                         name="placed_between")
+    store, _ = th.accept(fs, {}, {"alarm": Reading(True, H0 + 11)}, H0 + 11)
+    ans = {"amount": "1.00", "alarm": NO_NEW_READING}
+    # without "placed": the tick at 10, the arrival at 11, a second tick and the act at 12: true
+    # in the trace too, and the monitor blocks
+    hist = [rec("open", "10.4", "12.5", amount("1.00"))]
+    assert decided(tmp_path, spec, fs, hist, store, ans, "trade", 20) == (
+        [], (20, "LAST ENTRY 6 : MONITOR 1 BLOCK"))
+    # with "placed" 11, the decision rounded up: the tick at 11 and the act right after it, then
+    # the arrival, also at 11: in the trace the reset is after the event, false: held, with the
+    # reason of a hold by value (until the 120 s are over)
+    hist = [dict(hist[0], placed="2026-11-13T09:00:11Z")]
+    assert decided(tmp_path, spec, fs, hist, store, ans, "trade", 20) == (
+        held_by("in_session", "true", "false"), None)
+    trace = th.decide(fs, str(spec), {"time": th.exact(H0), "data": {}}, hist, store, ans, "agent", "open",
+                      H0 + 20)[0]
+    assert [(x["time"][-3:-1], x["event"]["kind"]) for x in trace["entries"]] == [
+        ("00", "activate"), ("11", "tick"), ("11", "act"), ("11", "arrive"), ("20", "tick"), ("20", "act")]
+    # Every entry is at the greater of its own time and the time of the entry before it: a
+    # reading at 10.9, after the decision, has its entry after the act, at 11 and not at 10
+    store2 = {"alarm": {"accepted": [[th.exact(H0 + Decimal("10.9")), TRUE]], "conflict": None}}
+    trace = th.decide(fs, str(spec), {"time": th.exact(H0), "data": {}}, hist, store2, ans, "agent", "open",
+                      H0 + 20)[0]
+    assert [(x["time"][-3:-1], x["event"]["kind"]) for x in trace["entries"]] == [
+        ("00", "activate"), ("11", "tick"), ("11", "act"), ("11", "arrive"), ("20", "tick"), ("20", "act")]
+    assert run_trace(tmp_path, spec, trace["entries"])[0] == 0
+
+
+def test_placed_a_record_whose_placed_its_trace_could_not_have_is_held(tmp_path):
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT pay WHEN confirms < 1;\n  agent MUST_NOT confirm WHEN false",
+                         "amount : Decimal METADATA", "confirms := COUNT ON agent confirm WITHIN 60 SECONDS",
+                         name="placed_wrong")
+    ans = {"amount": "1.00"}
+
+    def reasons(history):
+        return th.decide(fs, str(spec), {"time": th.exact(H0), "data": {}}, history, {}, ans, "agent", "pay",
+                         H0 + 20)[2]
+    one = rec("confirm", "10.4", 11, amount("1.00"))
+    # the decision at 10.4 rounded down, 10, and rounded up, 11, are the two times its tick can have
+    for p in ("2026-11-13T09:00:10Z", "2026-11-13T09:00:11Z"):
+        assert reasons([dict(one, placed=p)]) == []
+    assert reasons([dict(one, placed="2026-11-13T09:00:12Z")]) == [
+        "record 0 (agent confirm): placed 2026-11-13T09:00:12Z is neither its decision, "
+        "2026-11-13T09:00:10.4Z, rounded down nor rounded up"]
+    for p in ("2026-11-13T09:00:11.5Z", "soon", None, 1794560411, "2026-13-13T09:00:11Z"):
+        assert reasons([dict(one, placed=p)]) == [
+            f"record 0 (agent confirm): placed {p!r} is not a time in whole seconds as a trace writes it "
+            "(2026-11-13T09:00:10Z)"]
+    # The record before it has its tick and its act at 11; a tick at 10 after them would not
+    # stand at its "placed"
+    two = [dict(rec("confirm", "10.4", "10.6", amount("1.00")), placed="2026-11-13T09:00:11Z"),
+           dict(rec("confirm", "10.7", "10.8", amount("1.00")), placed="2026-11-13T09:00:10Z")]
+    assert reasons(two) == ["record 1 (agent confirm): placed 2026-11-13T09:00:10Z is earlier than the entry "
+                            "before its tick in the trace, at 2026-11-13T09:00:11Z"]
+    # The library does not give such a "placed" itself: with record 0 at 11, a decision at 10.7
+    # is not tried at 10, and is written at 11
+    ticket, _, rs = th.decide_next({}, fs, str(spec), {"time": th.exact(H0), "data": {}}, two[:1], {}, ans,
+                                   "agent", "confirm", H0 + Decimal("10.7"))
+    assert rs == [] and ticket["placed"] == "2026-11-13T09:00:11Z"
+
+
+def test_placed_a_decision_in_the_last_second_of_a_period_and_its_two_limits(tmp_path):
+    # Periods of 1 DAY from 09:00:00 (H0); payments of 6.00 and a limit of 10.00; the mandate was
+    # given at 08:00:00.
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT pay WHEN 10.00 < n", "amount : Decimal METADATA",
+                         "n := TOTAL amount ON agent pay PER 1 DAY OFFSET 9 HOURS", name="placed_day")
+    record = {"time": th.exact(H0 - 3600), "data": {}}
+    pay = {"amount": "6.00"}
+    # Decided at 08:59:59.5: the host clock rounded up, 09:00:00, is in the next period, so the
+    # decision is tried at 08:59:59 first and written there
+    ticket, _, reasons = th.decide_next({}, fs, str(spec), record, [], {}, pay, "agent", "pay",
+                                        H0 - Decimal("0.5"))
+    assert reasons == [] and ticket["placed"] == "2026-11-13T08:59:59Z"
+
+    def later(executed, placed):
+        hist = [dict(rec("pay", "-0.5", executed, amount("6.00")), placed=placed)]
+        trace, _, reasons, _ = th.decide(fs, str(spec), record, hist, {}, pay, "agent", "pay", H0 + 10)
+        return reasons or run_trace(tmp_path, spec, trace["entries"])[1][-1]
+    # executed at 08:59:59.7, in the old period: at 09:00:10 the new period has only the new
+    # payment by the exact times, and in the trace, where the act of the record is at 08:59:59
+    assert later("-0.3", "2026-11-13T08:59:59Z") == "LAST ENTRY 4 : MONITOR 1 ALLOW"
+    # What trying the host clock rounded down first avoids: with its tick at 09:00:00 the act
+    # would stand in the new period of the trace, 12.00 there and 6.00 by the exact times, and
+    # every decision of that period that reads n would be held
+    assert later("-0.3", "2026-11-13T09:00:00Z") == held_by("n", "6.00", "12.00")
+    # The limit that stays: executed at 09:00:00.2, in the new period, the payment counts there
+    # by the exact times (12.00), but its act is in the old period of the trace, with its tick
+    # (6.00): the decisions of the new period that read n are held until it ends
+    assert later("0.2", "2026-11-13T08:59:59Z") == held_by("n", "12.00", "6.00")
+
+
+def test_placed_the_act_at_its_tick_holds_what_its_later_execution_changes(tmp_path):
+    # spent := TOTAL amount ON agent pay WITHIN 60 SECONDS, payments of 6.00 and a limit of 10.00.
+    # A payment decided at 10 and executed at 40: by the exact times it is in the window of a
+    # decision until 100, 60 s after its execution. With "placed" its act stands at its tick, at
+    # 10, in the window of a trace written at 70 or earlier.
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT pay WHEN 10.00 < spent", "amount : Decimal METADATA",
+                         "spent := TOTAL amount ON agent pay WITHIN 60 SECONDS", name="placed_long")
+    ans = {"amount": "6.00"}
+    bare = [rec("pay", 10, 40, amount("6.00"))]
+    hist = [dict(bare[0], placed="2026-11-13T09:00:10Z")]
+    # until 70 both have the payment: 12.00, blocked; a decision at 70.5 is written at 70, the host
+    # clock rounded down, where the trace still has it
+    for h in (70, "70.5"):
+        assert decided(tmp_path, spec, fs, hist, {}, ans, "pay", h) == (
+            [], (70, "LAST ENTRY 4 : MONITOR 1 BLOCK"))
+    # from 71 to 100: 12.00 by the exact times, 6.00 in the trace: held
+    for h in (71, "85.5", 100):
+        assert decided(tmp_path, spec, fs, hist, {}, ans, "pay", h) == (held_by("spent", "12.00", "6.00"), None)
+    # after 100 the payment is out of the window both ways: 6.00, allowed
+    assert decided(tmp_path, spec, fs, hist, {}, ans, "pay", "100.5") == (
+        [], (101, "LAST ENTRY 4 : MONITOR 1 ALLOW"))
+    # The record without "placed" has its act at 40 in the trace, as by the exact times, and these
+    # decisions are written (entries: 1 the tick at 10, 2 the second tick and 3 the act at 40, 4
+    # and 5 the decision)
+    for h in (71, 100):
+        assert decided(tmp_path, spec, fs, bare, {}, ans, "pay", h) == (
+            [], (h, "LAST ENTRY 5 : MONITOR 1 BLOCK"))
+    assert decided(tmp_path, spec, fs, bare, {}, ans, "pay", "100.5") == (
+        [], (101, "LAST ENTRY 5 : MONITOR 1 ALLOW"))
+
+
+def test_placed_a_reading_accepted_later_with_an_earlier_time_shows_a_block_at_an_allowed_entry(tmp_path):
+    # What is left with "placed". recent := RECENT ON ARRIVAL alarm WITHIN 60 SECONDS. A move is
+    # allowed at 20 with no reading: no arrival, recent is false. At 30 the host gives a reading of
+    # alarm timed 15, and the store takes it, since it has no later reading. By the exact times the
+    # arrival at 15 is before the decision of the move, so the next trace has its entry before the
+    # tick of the move, and at the act of the move, 5 s after it, recent is true there: a BLOCK at
+    # entry 3, whose action was allowed. The decision at 30 reads true both ways and is blocked.
+    # The same with a reading timed 5 s before the activation, whose entry is right after entry 0,
+    # at its time: the move at 20 is 20 s after it.
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT move WHEN recent == true",
+                         f"amount : Decimal METADATA,\n  alarm : Boolean METADATA {USE_LAST_2H}",
+                         "recent := RECENT ON ARRIVAL alarm WITHIN 60 SECONDS", name="placed_late")
+    record = {"time": th.exact(H0), "data": {}}
+    pair = {"monitors": [1], "composite_prohibitions": [], "monitor_actions": {"1": "move"}}
+
+    def report(trace, last):
+        p = tmp_path / "late.json"
+        p.write_text(json.dumps(trace), encoding="utf-8")
+        return triel.check(str(spec), str(p), last=last)
+
+    for stamp, at in ((15, "15"), (-5, "00")):
+        ticket, store, reasons = th.decide_next({}, fs, str(spec), record, [], {},
+                                                {"amount": "1.00", "alarm": NO_NEW_READING}, "agent", "move",
+                                                H0 + 20)
+        assert reasons == [] and ticket["placed"] == "2026-11-13T09:00:20Z"
+        code, lines = report(ticket["trace"], True)
+        assert lines[-1] == "LAST ENTRY 2 : MONITOR 1 ALLOW"
+        reasons, seq = th.admit({}, ticket, code, json.dumps([triel.report_json(x) for x in lines]), "", pair, 10)
+        assert reasons == []
+        seq, history = th.settle(seq, [], ticket, H0 + 20)
+        later, store, reasons = th.decide_next(seq, fs, str(spec), record, history, store,
+                                               {"amount": "1.00", "alarm": Reading(True, H0 + stamp)}, "agent",
+                                               "move", H0 + 30)
+        assert reasons == []
+        es = later["trace"]["entries"]
+        assert [(x["time"][-3:-1], x["event"]["kind"]) for x in es] == [
+            ("00", "activate"), (at, "arrive"), ("20", "tick"), ("20", "act"), ("30", "tick"), ("30", "act")]
+        # the later trace does not begin with the trace that was written for the move
+        assert es[:3] != ticket["trace"]["entries"] and es[2:4] == ticket["trace"]["entries"][1:]
+        code, lines = report(later["trace"], False)
+        assert "MONITOR 1 : ENTRY 3 BLOCK ENTRY 5 BLOCK" in lines and any("BREACHED" in x for x in lines)
+
+
+def test_placed_every_later_trace_begins_with_the_trace_of_each_record(tmp_path):
+    # Random sessions in turn through decide_next, admit and settle, every executed action with
+    # the "placed" of its ticket: clocks and executions on a grid of quarter seconds, five actions
+    # whose monitors read a total and a phase over actions, a phase reset by an arrival, an event
+    # of an arrival, a count over a calendar window and a factor under ON_STALE BLOCK; readings of
+    # two factors, each stamped after the clock of the call before it and not later than the
+    # clock (also between a decision and its execution), some before the activation. Every trace
+    # that is written is taken as allowed (triel check is not asked: the claim is about the
+    # entries). Then every later trace begins with the trace of each executed action, entry for
+    # entry, and no record is held for its "placed".
+    import random
+    spec, fs = hold_spec(
+        tmp_path, "agent MUST_NOT pay WHEN 10.00 < spent;\n  agent MUST_NOT note WHEN in_session == true;\n"
+        "  agent MUST_NOT ask WHEN recent == true;\n  agent MUST_NOT book WHEN 2 < booked;\n"
+        "  agent MUST_NOT send WHEN DEFAULT(ok, false) == false",
+        f"amount : Decimal METADATA,\n  al : Boolean METADATA {USE_LAST_2H},\n"
+        "  ok : Boolean METADATA MAX_AGE 3 SECONDS ON_STALE BLOCK",
+        "spent := TOTAL amount ON agent pay WITHIN 3 SECONDS,\n"
+        "  in_session := RUNNING ON agent pay WITHIN 4 SECONDS RESET ON ARRIVAL al,\n"
+        "  recent := RECENT ON ARRIVAL al WITHIN 2 SECONDS,\n"
+        "  booked := COUNT ON agent book PER 5 SECONDS OFFSET 1 SECONDS", name="sessions")
+    pairs = {a: {"monitors": [k + 1], "composite_prohibitions": [], "monitor_actions": {str(k + 1): a}}
+             for k, a in enumerate(["pay", "note", "ask", "book", "send"])}
+    rng = random.Random(20261211)
+    D = Decimal
+    count = {"records": 0, "up": 0, "down": 0, "readings": 0, "between": 0, "held": 0}
+    for _ in range(150):
+        act_at = H0 + rng.choice([D(0), D("0.25"), D("0.75")])
+        store = {}
+        if rng.random() < 0.3:
+            store, _ = th.accept(fs, store, {"al": Reading(True, act_at - rng.choice([D("0.5"), D(2)]))}, act_at)
+        record, store, reasons = th.activation(
+            fs, {"amount": "1.00", "al": NO_NEW_READING, "ok": NO_NEW_READING}, act_at, store)
+        assert reasons == []
+        seq, history, traces = {}, [], []
+        clock = called = act_at
+        for _ in range(rng.randint(3, 14)):
+            before, decided_last = called, (D(history[-1]["decided"]) if history else None)
+            clock = clock + rng.choice([D(0), D("0.25"), D("0.5"), D("0.75"), D(1), D(2), D(6)])
+            ans = {"amount": rng.choice(["1.00", "4.00", "6.00"]), "al": NO_NEW_READING, "ok": NO_NEW_READING}
+            for f in ("al", "ok"):
+                stamps = [x for x in (clock, clock - D("0.25"), clock - D("0.5"), clock - 1, clock - 3)
+                          if before < x <= clock]
+                if stamps and rng.random() < 0.4:
+                    ans[f] = Reading(True, rng.choice(stamps))
+                    count["readings"] += 1
+                    count["between"] += history != [] and decided_last == before and \
+                        ans[f].time < D(history[-1]["executed"])
+            action = rng.choice(list(pairs))
+            called = clock
+            ticket, store, reasons = th.decide_next(seq, fs, str(spec), record, history, store, ans, "agent",
+                                                    action, clock)
+            if ticket is None:
+                assert not any("placed" in r for r in reasons), reasons
+                count["held"] += 1
+                continue
+            es = ticket["trace"]["entries"]
+            assert all(es[:len(old)] == old for old in traces), (record, history, store, clock)
+            if clock != int(clock):
+                count["up" if seconds(ticket["placed"]) > clock else "down"] += 1
+            out = json.dumps([{"line": "LAST", "entry": len(es) - 1, "decisions": [
+                {"term": pairs[action]["monitors"][0], "decision": "ALLOW"}]}])
+            reasons, seq = th.admit(seq, ticket, 0, out, "", pairs[action], 10)
+            assert reasons == []
+            if rng.random() < 0.85:
+                clock = clock + rng.choice([D(0), D(0), D("0.25"), D("0.5"), D(1), D(3), D(7)])
+                seq, history = th.settle(seq, history, ticket, clock)
+                assert history[-1]["placed"] == ticket["placed"]
+                traces.append(es)
+                count["records"] += 1
+            else:
+                seq, history = th.settle(seq, history, ticket, None)
+    assert count["records"] >= 800 and count["up"] >= 400 and count["down"] >= 100, count
+    assert count["readings"] >= 600 and count["between"] >= 20 and count["held"] >= 30, count
+
+
+def test_exact_times_a_reading_with_19_decimal_places_is_not_rounded(tmp_path):
+    # quiet := OVER ON ARRIVAL hb AFTER 60 SECONDS; a reading at 09:00:09.9999999999999999996 and a
+    # decision at 70: 60.0000000000000000004 s after it, more than 60: over, quiet is true and the
+    # monitor blocks. In 28 digits the time of the reading is 10, and the phase would run.
+    spec, fs = hold_spec(tmp_path, "agent MUST_NOT pay WHEN quiet == true",
+                         f"amount : Decimal METADATA,\n  hb : Boolean METADATA {USE_LAST_2H}",
+                         "quiet := OVER ON ARRIVAL hb AFTER 60 SECONDS", name="exact19")
+    # (the sums of this test are made in th.EXACT: H0 + Decimal("9.9999999999999999996") in the
+    # default context of 28 digits is H0 + 10)
+    assert seconds("2026-11-13T09:00:09.9999999999999999996Z") == Decimal("1794560409.9999999999999999996")
+    assert H0 + Decimal("9.9999999999999999996") == H0 + 10
+    ans = {"amount": "1.00", "hb": Reading(True, "2026-11-13T09:00:09.9999999999999999996Z")}
+    trace, store, reasons, _ = th.decide(fs, str(spec), {"time": th.exact(H0), "data": {}}, [], {}, ans,
+                                         "agent", "pay", H0 + 70)
+    assert reasons == [] and store["hb"]["accepted"] == [["1794560409.9999999999999999996", TRUE]]
+    assert [x["time"] for x in trace["entries"]] == [ACT, "2026-11-13T09:00:09Z", "2026-11-13T09:01:10Z",
+                                                     "2026-11-13T09:01:10Z"]
+    assert run_trace(tmp_path, spec, trace["entries"])[1][-1] == "LAST ENTRY 3 : MONITOR 1 BLOCK"
+    # a reading exactly 60 s before the decision: the phase still runs, allowed
+    ans = {"amount": "1.00", "hb": Reading(True, "2026-11-13T09:00:10Z")}
+    assert decided(tmp_path, spec, fs, [], {}, ans, "pay", 70) == ([], (70, "LAST ENTRY 3 : MONITOR 1 ALLOW"))
+    # a time with more digits than the library computes with is refused, not rounded
+    with pytest.raises(ValueError):
+        seconds("2026-11-13T09:00:09." + "9" * 1000 + "Z")
+    assert seconds("2026-11-13T09:00:09." + "9" * 900 + "Z") == Decimal("1794560409." + "9" * 900)
+    # iso_time writes every digit
+    assert th.iso_time(Decimal("1794560409.9999999999999999996")) == "2026-11-13T09:00:09.9999999999999999996Z"
+    assert th.iso_time(Decimal("1794560400." + "0" * 40 + "1")) == "2026-11-13T09:00:00." + "0" * 40 + "1Z"
+
+
+def test_exact_times_a_reading_older_than_max_age_by_1e_27_is_stale(tmp_path):
+    # ok under MAX_AGE 60 SECONDS ON_STALE BLOCK, read at 10. At 70 it is 60 s old: fresh, in the
+    # data of the decision, and the monitor blocks (ok is true). At 70 + 1e-27 it is older than 60
+    # s: stale by the exact times, absent from the data, and the action is allowed.
+    spec = write_spec(tmp_path, "agent MUST_NOT pay WHEN DEFAULT(ok, false) == true",
+                      "ok : Boolean METADATA MAX_AGE 60 SECONDS ON_STALE BLOCK", name="exact27")
+    fs = th.spec_factors(spec.read_text(encoding="utf-8"))
+    record = {"time": th.exact(H0), "data": {}}
+    store, _ = th.accept(fs, {}, {"ok": Reading(True, H0 + 10)}, H0 + 10)
+    trace, _, reasons, data = th.decide(fs, str(spec), record, [], store, {"ok": NO_NEW_READING}, "agent",
+                                        "pay", H0 + 70)
+    assert reasons == [] and data == {"ok": TRUE}
+    assert run_trace(tmp_path, spec, trace["entries"])[1][-1] == "LAST ENTRY 3 : MONITOR 1 BLOCK"
+    late = Decimal("1794560470." + "0" * 26 + "1")  # 70 + 1e-27; H0 + 70 + Decimal("1E-27") is H0 + 70
+    assert th.EXACT.subtract(late, H0 + 70) == Decimal("1E-27") and H0 + 70 + Decimal("1E-27") == H0 + 70
+    trace, _, reasons, data = th.decide(fs, str(spec), record, [], store, {"ok": NO_NEW_READING}, "agent",
+                                        "pay", late)
+    assert reasons == [] and data == {}
+    assert trace["entries"][-1]["time"] == "2026-11-13T09:01:11Z"
+    assert run_trace(tmp_path, spec, trace["entries"])[1][-1] == "LAST ENTRY 3 : MONITOR 1 ALLOW"
+    # A clock whose difference from the reading needs more digits than the library computes with
+    # holds the action: nothing is rounded
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, [], store, {"ok": NO_NEW_READING}, "agent",
+                                     "pay", Decimal("1794560470." + "0" * 1099 + "1"))
+    assert trace is None and reasons == [
+        "a time or a number with more digits than this library computes exactly (1000 significant digits)"]
+
+
+def test_contract_a_clock_or_a_record_before_the_activation_is_held_for_every_specification(tmp_path):
+    # A specification without a block DERIVED. (Before stage 2.6e, third part, these were held
+    # only for a specification with the block; a host clock earlier than the activation in its
+    # second gave a trace that the evaluator accepts.)
+    spec = write_spec(tmp_path, "agent MUST_NOT pay WHEN limit < 10", "limit : Integer METADATA", name="plain")
+    fs = th.spec_factors(spec.read_text(encoding="utf-8"))
+    record = {"time": th.exact(H0), "data": {}}
+
+    def reasons(history, h, act=record):
+        return th.decide(fs, str(spec), act, history, {}, {"limit": 20}, "agent", "pay", H0 + Decimal(h))[2]
+    assert reasons([], "-0.5") == ["the host clock 2026-11-13T08:59:59.5Z is earlier than the "
+                                   "activation, 2026-11-13T09:00:00Z"]
+    late_act = {"time": th.exact(H0 + Decimal("0.7")), "data": {}}
+    assert reasons([], "0.3", late_act) == ["the host clock 2026-11-13T09:00:00.3Z is earlier "
+                                            "than the activation, 2026-11-13T09:00:00.7Z"]
+    assert reasons([rec("pay", -5, 3)], "20") == [
+        "record 0 (agent pay) was decided before the activation, 2026-11-13T09:00:00Z"]
+    # at the activation itself, and with a record decided at it: in the contract
+    assert reasons([], "0") == [] and reasons([rec("pay", 0, 0)], "0") == []
+    # A record decided or executed later than the host clock is held only for a specification
+    # with a block DERIVED (test_hold_inputs_out_of_the_contract_of_decide): here the trace is
+    # written with its times as they are, and the evaluator rejects it at the tick of the
+    # decision, at 20 after an entry at 30: entry 3 after the tick and the act of a record decided
+    # at 30, entry 4 after the tick at 10, the second tick and the act at 30 of a record executed
+    # at 30
+    for hist, k in (([rec("pay", 30, 30)], 3), ([rec("pay", 10, 30)], 4)):
+        trace, _, rs, _ = th.decide(fs, str(spec), record, hist, {}, {"limit": 20}, "agent", "pay", H0 + 20)
+        assert rs == [] and f"TIME ORDER REJECTED ENTRY {k}" in run_trace(tmp_path, spec, trace["entries"])[1]
+
+
+# --- A time that a trace cannot print ---------------------------------------------
+
+NO_TIME = "is not a time that a trace can print (0001-01-01T00:00:00Z to 9999-12-31T23:59:59Z)"
+NO_CLOCK = "is not a Decimal or an int of seconds"
+NO_DIGITS = "a time or a number with more digits than this library computes exactly (1000 significant digits)"
+# times with more than 1000 decimal places: the library keeps every digit of a time, and 10**9
+# decimal places would not fit in memory
+FINE = (Decimal("1E-999999999"), Decimal("1794560405." + "0" * 1000 + "1"))
+FAR, EARLY = Decimal(10) ** 15, Decimal(-10) ** 13   # after the year 9999, before the year 1
+# clocks that are no time of a trace, with the reason of each after "the host clock ": outside
+# the years (a Decimal and an int; 10**5000 has 16610 bits, the whole part of 5000 * log2(10)
+# plus 1), in the second after the last one, not finite; and no Decimal or int of seconds, also
+# a float inside the years, which is not exact
+NO_CLOCKS = tuple([(h, f"{text} {NO_TIME}") for h, text in (
+    (FAR, "1000000000000000"), (EARLY, "-10000000000000"), (10 ** 15, "1000000000000000"),
+    (10 ** 5000, "(an int of 16610 bits)"),
+    (Decimal(th.LAST_SECOND) + Decimal("0.5"), "253402300799.5"),
+    (Decimal(th.FIRST_SECOND) - 1, "-62135596801"), (th.LAST_SECOND + 1, "253402300800"),
+    (Decimal("NaN"), "NaN"), (Decimal("sNaN"), "sNaN"), (Decimal("Infinity"), "Infinity"),
+    (Decimal("-Infinity"), "-Infinity"), (Decimal("1E+999999999"), "1E+999999999"))] + [
+    (h, f"{text} {NO_CLOCK}") for h, text in (
+        (None, "None"), (ACT, repr(ACT)), (True, "True"), (1e300, "1e+300"),
+        (float(H0) + 5.5, "1794560405.5"), (float("nan"), "nan"))])
+
+
+def times_spec(tmp_path):
+    spec = write_spec(tmp_path, "agent MUST_NOT pay WHEN DEFAULT(ok, false) == true",
+                      "ok : Boolean METADATA MAX_AGE 60 SECONDS ON_STALE BLOCK", name="times")
+    return spec, th.spec_factors(spec.read_text(encoding="utf-8"))
+
+
+def test_times_decide_holds_a_clock_or_a_recorded_time_that_a_trace_cannot_print(tmp_path):
+    # A trace prints the seconds of the years 1 to 9999. (Before the second round of stage 2.6e,
+    # third part, decide at the clock 10**15 raised OverflowError where it printed the time.)
+    spec, fs = times_spec(tmp_path)
+    record, no = {"time": th.exact(H0), "data": {}}, {"ok": NO_NEW_READING}
+    store = {"ok": {"accepted": [[th.exact(H0 + 1), TRUE]], "conflict": None}}
+
+    def held(h=H0 + 5, act=record, history=(), st=store, answers=no):
+        trace, kept, reasons, data = th.decide(fs, str(spec), act, list(history), st, answers, "agent",
+                                               "pay", h)
+        assert trace is None and kept is st and data == {}  # the store as it was given
+        return reasons
+    for h, why in NO_CLOCKS:
+        assert held(h) == [f"the host clock {why}"]
+    # a clock that is an int of seconds is read as the Decimal of that number
+    by_int = th.decide(fs, str(spec), record, [], store, no, "agent", "pay", int(H0) + 5)
+    assert by_int == th.decide(fs, str(spec), record, [], store, no, "agent", "pay", H0 + 5)
+    assert by_int[2] == [] and by_int[0]["entries"][-1]["time"] == "2026-11-13T09:00:05Z"
+    # the time of the activation
+    for tm in ("1000000000000000", "-10000000000000", "NaN", "Infinity", "soon", None):
+        assert held(act={"time": tm, "data": {}}) == [f"the activation: its time {tm!r} {NO_TIME}"]
+    # the decision or the execution of a record: one reason, for the first such record of the list
+    good = rec("pay", 1, 2)
+    for key, what in (("decided", "decision"), ("executed", "execution")):
+        for tm in ("1000000000000000", "-10000000000000", "NaN", None):
+            history = [good, dict(good, **{key: tm}), dict(good, decided="NaN")]
+            assert held(history=history) == [f"record 1 (agent pay): its {what} {tm!r} {NO_TIME}"]
+    # a reading of the store, or the time that it keeps of two readings with one time
+    for tm in ("1000000000000000", "-10000000000000", "NaN"):
+        assert held(st={"ok": {"accepted": [[tm, TRUE]], "conflict": None}}) == [
+            f"factor ok: the time {tm!r} of a reading of the store {NO_TIME}"]
+    assert held(st={"ok": {"accepted": [[th.exact(H0), TRUE]], "conflict": "NaN"}}) == [
+        f"factor ok: the time 'NaN' of a reading of the store {NO_TIME}"]
+    # A clock or a recorded time with more than 1000 decimal places is held with the reason of a
+    # time that the library does not compute exactly, once and after the other reasons; such a
+    # time is not printed. A reading given with such a time is not accepted.
+    for x in FINE:
+        assert held(x) == [NO_DIGITS] and held(act={"time": str(x), "data": {}}) == [NO_DIGITS]
+        assert held(history=[good, dict(good, executed=str(x))]) == [NO_DIGITS]
+        assert held(st={"ok": {"accepted": [[str(x), TRUE]], "conflict": None}}) == [NO_DIGITS]
+        trace, kept, reasons, _ = th.decide(fs, str(spec), record, [], store, {"ok": Reading(True, x)},
+                                            "agent", "pay", H0 + 5)
+        assert trace is None and kept == store and reasons == [NO_DIGITS]
+    assert held(FAR, {"time": "1E-2000", "data": {}}, [dict(good, decided="1E-2000")]) == [
+        f"the host clock 1000000000000000 {NO_TIME}", NO_DIGITS]
+    # Each has its reason, and nothing else is read: no reason for the answer that is missing here
+    assert held(FAR, {"time": "NaN", "data": {}}, [dict(good, executed="NaN")],
+                {"ok": {"accepted": [["NaN", TRUE]], "conflict": None}}, answers={}) == [
+        f"the host clock 1000000000000000 {NO_TIME}", f"the activation: its time 'NaN' {NO_TIME}",
+        f"record 0 (agent pay): its execution 'NaN' {NO_TIME}",
+        f"factor ok: the time 'NaN' of a reading of the store {NO_TIME}"]
+    # after the reason of the form, for a value that is no dict of factors
+    reasons = th.decide({}, str(spec), record, [], store, no, "agent", "pay", FAR)[2]
+    assert len(reasons) == 2 and reasons[0].endswith(AGAIN)
+    assert reasons[1] == f"the host clock 1000000000000000 {NO_TIME}"
+    # A reading that the host gives with such a time is not accepted, and the action is held
+    for tm, text in ((FAR, "1000000000000000"), (EARLY, "-10000000000000"), ("1e15", "1E+15")):
+        trace, kept, reasons, _ = th.decide(fs, str(spec), record, [], store, {"ok": Reading(True, tm)},
+                                            "agent", "pay", H0 + 5)
+        assert trace is None and kept == store
+        assert reasons == [f"factor ok: the time {text} of the reading {NO_TIME}"]
+    # The first and the last second of a trace are written, the year with four digits, and the
+    # evaluator reads them. The reading (true) is stamped at the activation, the decision is not
+    # later than 60 s after it: ok is fresh and true, and the monitor blocks. The entries: the
+    # activation and the arrival at the activation rounded down, the tick and the action at the
+    # clock rounded up.
+    first, last = Decimal(th.FIRST_SECOND), Decimal(th.LAST_SECOND)
+    assert (th.iso(th.FIRST_SECOND), th.iso(th.LAST_SECOND)) == ("0001-01-01T00:00:00Z",
+                                                                 "9999-12-31T23:59:59Z")
+    assert (seconds("0001-01-01T00:00:00Z"), seconds("9999-12-31T23:59:59Z")) == (first, last)
+    assert th.printable(first) and th.printable(last) and th.printable(th.LAST_SECOND)
+    assert not th.printable(last + Decimal("0.001")) and not th.printable(th.FIRST_SECOND - 1)
+    y1000 = seconds("1000-01-01T00:00:00Z")
+    for a, h, times in ((first, first, ["0001-01-01T00:00:00Z"] * 4),
+                        (last - 10, last, ["9999-12-31T23:59:49Z"] * 2 + ["9999-12-31T23:59:59Z"] * 2),
+                        (y1000 - 10, y1000 - Decimal("0.5"),
+                         ["0999-12-31T23:59:50Z"] * 2 + ["1000-01-01T00:00:00Z"] * 2)):
+        trace, _, reasons, _ = th.decide(fs, str(spec), {"time": th.exact(a), "data": {}}, [], {},
+                                         {"ok": Reading(True, a)}, "agent", "pay", h)
+        assert reasons == [] and [x["time"] for x in trace["entries"]] == times
+        assert run_trace(tmp_path, spec, trace["entries"])[1][-1] == "LAST ENTRY 3 : MONITOR 1 BLOCK"
+
+
+def test_times_decide_next_holds_a_clock_or_a_recorded_time_that_a_trace_cannot_print(tmp_path):
+    spec, fs = times_spec(tmp_path)
+    record, no = {"time": th.exact(H0), "data": {}}, {"ok": NO_NEW_READING}
+
+    def held(seq=None, h=H0 + 5, act=record, history=(), st=None):
+        st = {} if st is None else st
+        ticket, kept, reasons = th.decide_next(seq or {}, fs, str(spec), act, list(history), st, no,
+                                               "agent", "pay", h)
+        assert ticket is None and kept is st  # the store as it was given
+        return reasons
+    for h, why in NO_CLOCKS:
+        assert held(h=h) == [f"the host clock {why}"]
+    assert [held(h=x) for x in FINE] == [[NO_DIGITS]] * 2
+    by_int = th.decide_next({}, fs, str(spec), record, [], {}, no, "agent", "pay", int(H0) + 5)
+    assert by_int == th.decide_next({}, fs, str(spec), record, [], {}, no, "agent", "pay", H0 + 5)
+    assert by_int[2] == [] and by_int[0]["decided"] == "1794560405"
+    assert held(act={"time": "1000000000000000", "data": {}}) == [
+        f"the activation: its time '1000000000000000' {NO_TIME}"]
+    # A record of the history: its times are not compared with the clock, which a time that is no
+    # number does not allow, so there is no reason "the host clock is earlier than the execution".
+    # settle does not check the time of an execution: for an outcome after the year 9999 it writes
+    # the record, and the next decision holds the history that has it.
+    good = rec("pay", 1, 2)
+    waits = {"subject": "agent", "action": "pay", "decided": th.exact(H0 + 1), "data": {}}
+    _, written = th.settle({"pending": waits, "turn": 0}, [], dict(waits, turn=0), FAR)
+    assert written == [dict(waits, executed="1000000000000000")] == [dict(good, executed=th.exact(FAR))]
+    assert held(history=written) == [
+        f"record 0 (agent pay): its execution '1000000000000000' {NO_TIME}"]
+    for key, what in (("decided", "decision"), ("executed", "execution")):
+        for tm in ("1000000000000000", "-10000000000000", "NaN", None):
+            assert held(history=[good, dict(good, **{key: tm})]) == [
+                f"record 1 (agent pay): its {what} {tm!r} {NO_TIME}"]
+    assert held(st={"ok": {"accepted": [["-10000000000000", TRUE]], "conflict": None}}) == [
+        f"factor ok: the time '-10000000000000' of a reading of the store {NO_TIME}"]
+    # while an allowed action waits for its outcome, that reason comes first
+    seq = {"pending": {"subject": "agent", "action": "pay", "decided": th.exact(H0 + 1), "data": {}},
+           "turn": 0}
+    assert held(seq, FAR) == [WAITS.format("agent pay"), f"the host clock 1000000000000000 {NO_TIME}"]
+    # In the last second that a trace prints the ticket is given, placed in that second
+    last = Decimal(th.LAST_SECOND)
+    ticket, _, reasons = th.decide_next({}, fs, str(spec), {"time": th.exact(last - 10), "data": {}},
+                                        [], {}, no, "agent", "pay", last - Decimal("0.5"))
+    assert reasons == [] and ticket["placed"] == "9999-12-31T23:59:59Z"
+    assert ticket["decided"] == "253402300798.5"
+
+
+def test_times_activation_holds_a_clock_or_a_reading_that_a_trace_cannot_print(tmp_path):
+    spec, fs = times_spec(tmp_path)
+    no = {"ok": NO_NEW_READING}
+    # the host clock: no record, and nothing else is read (answers that are no dict raise nothing)
+    for h, why in NO_CLOCKS:
+        assert th.activation(fs, no, h) == (None, {}, [f"the host clock {why}"])
+        assert th.activation(fs, None, h) == (None, {}, [f"the host clock {why}"])
+    # until, the clock that the host read once its sources answered
+    assert th.activation(fs, no, H0, None, FAR) == (
+        None, {}, [f"the host clock after the answers, 1000000000000000, {NO_TIME}"])
+    assert th.activation(fs, no, EARLY, None, Decimal("NaN")) == (None, {}, [
+        f"the host clock -10000000000000 {NO_TIME}", f"the host clock after the answers, NaN, {NO_TIME}"])
+    assert th.activation(fs, no, H0, None, 2.5) == (
+        None, {}, [f"the host clock after the answers, 2.5, {NO_CLOCK}"])
+    # a clock with more than 1000 decimal places, and a reading given with such a time
+    for x in FINE:
+        assert th.activation(fs, no, x) == th.activation(fs, no, H0, None, x) == (None, {}, [NO_DIGITS])
+        assert th.activation(fs, {"ok": Reading(True, x)}, H0) == (
+            {"time": th.exact(H0), "data": {}}, {"ok": {"accepted": [], "conflict": None}}, [NO_DIGITS])
+    # clocks that are ints of seconds are read as the Decimals of those numbers
+    late = {"ok": Reading(True, H0 + Decimal("0.5"))}
+    by_int = th.activation(fs, late, int(H0), None, int(H0) + 1)
+    assert by_int == th.activation(fs, late, H0, None, H0 + 1)
+    assert by_int[0] == {"time": "1794560400", "data": {}} and by_int[2] == []
+    # a store that has a reading with such a time: returned as it was given
+    st = {"ok": {"accepted": [["1000000000000000", TRUE]], "conflict": None}}
+    record, kept, reasons = th.activation(fs, no, H0, st)
+    assert record is None and kept is st
+    assert reasons == [f"factor ok: the time '1000000000000000' of a reading of the store {NO_TIME}"]
+    # A reading that the host gives with such a time is not accepted: the record is written
+    # without it, and the reason holds the activation
+    for tm, text in ((FAR, "1000000000000000"), (EARLY, "-10000000000000")):
+        assert th.activation(fs, {"ok": Reading(True, tm)}, H0) == (
+            {"time": th.exact(H0), "data": {}}, {"ok": {"accepted": [], "conflict": None}},
+            [f"factor ok: the time {text} of the reading {NO_TIME}"])
+    # The first and the last second of a trace: the record is written, with the reading stamped at
+    # the activation in its data, and decide writes the four entries of its trace in that second
+    for h, text in ((Decimal(th.FIRST_SECOND), "0001-01-01T00:00:00Z"),
+                    (Decimal(th.LAST_SECOND), "9999-12-31T23:59:59Z")):
+        record, store, reasons = th.activation(fs, {"ok": Reading(True, h)}, h)
+        assert reasons == [] and record == {"time": th.exact(h), "data": {"ok": TRUE}}
+        trace, _, reasons, _ = th.decide(fs, str(spec), record, [], store, no, "agent", "pay", h)
+        assert reasons == [] and [x["time"] for x in trace["entries"]] == [text] * 4
+        assert [x["event"]["kind"] for x in trace["entries"]] == ["activate", "arrive", "tick", "act"]

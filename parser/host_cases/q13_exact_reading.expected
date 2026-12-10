@@ -1,0 +1,11 @@
+# quiet is true when the first arrival of hb is more than 60 s before the decision. The decision at 70 s
+# is 60.0000000000000000004 s after the reading: more than 60 s, quiet = true by the exact times.
+# Trace: 0 activate; 1 arrive hb 09:00:09 (rounded down); 2 tick 09:01:10; 3 act pay: 61 s, true too:
+# written, and the monitor blocks the payment.
+# (Counted in 28 significant digits the time of the reading is 09:00:10 exactly, the reading is 60 s
+# old, quiet is false, and the payment is allowed.)
+# at the second part of stage 2.6e (the library before this part, recorded after the case was written
+# and first run): ALLOW / MONITOR 1 : ENTRY 3 ALLOW / LAST ENTRY 3 : MONITOR 1 ALLOW.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 3 BLOCK
+LAST ENTRY 3 : MONITOR 1 BLOCK

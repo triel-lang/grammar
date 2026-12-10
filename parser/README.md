@@ -44,8 +44,49 @@ A reference parser for TRIEL v2.5, built from the published grammar
   with the ticket of the action that waits, `admit` holds a ticket decided
   before the outcome of an earlier action was settled, and `decide_next` holds
   while the host clock is earlier than the execution of an action of the
-  history; `decide` holds the action on a history out of turn.
-- `test_host.py`: the tests of `triel_host.py` and of `triel_to_core.py --actions`.
+  history; `decide` holds the action on a history out of turn. `decide`
+  writes an entry at its exact time rounded down, but for the reading before
+  the activation and a record with `placed` (both below), and never earlier
+  than the entry before it: every entry stands at the greater of that time and
+  the time of the entry before it. It writes the decision at the host clock
+  rounded up or down, and holds a decision when neither trace gives a
+  derived factor that the monitors of the action read its value by the exact
+  times, the one value that it has over every order that the entries at one
+  exact time can have (`derived_value`, by `formal/core/CORE.md` 12.1). For a
+  specification with a block `DERIVED`, the latest reading before the
+  activation of a factor whose arrivals the library writes (a factor under
+  `MAX_AGE` with `ON_STALE BLOCK`, or under `ON_STALE USE_LAST` when a derived factor reads
+  its arrival) is an arrive entry right after the activation, at the time of
+  the activation, unless the factor has a reading stamped at the activation
+  itself. The ticket of
+  `decide_next` has the second at which the tick of the decision was written
+  (`placed`); `settle` writes it into the record of the executed action, and
+  in a later trace the tick of a record with `placed` stands at that second
+  and its act right after it; an entry whose exact time lies between the
+  decision of that record and the second of its tick, when the tick stands at
+  the clock rounded up, is then written at the second of that tick.
+  `spec_factors` keeps the conditions of the
+  monitors with every factor, as `{"actions": [...], "form":
+  "triel-host-monitors/1"}`, and `decide` holds every action for a dict that
+  does not keep the monitors and the derived factors in the form in which
+  `spec_factors` writes them. Times and amounts are computed without rounding
+  (1000 significant digits). `decide` holds the inputs out of its contract: a
+  host clock earlier than the activation and a record decided before the
+  activation, for every specification, and, for a specification with a block
+  `DERIVED`, a record decided or executed later than the host clock. `decide`,
+  `decide_next` and `activation` hold a host clock or a recorded time that a
+  trace cannot print: a time outside the years 1 to 9999, a number that is not
+  finite, and a clock that is neither a Decimal nor an int of seconds; and a
+  clock or a recorded time with more than 1,000 decimal places. The
+  header of the file says what stays open: a host that keeps no `placed`, a
+  reading accepted later with a time not later than the decision of a record,
+  an action executed in the next period of a calendar window, and a dict of
+  factors changed by hand.
+- `host_cases/`: the cases of `triel_host.py` on derived factors, each a
+  specification, what the host knows and the expected decision written by
+  hand, with `run.py` (`host_cases/README.md`).
+- `test_host.py`: the tests of `triel_host.py` and of `triel_to_core.py --actions`,
+  and the run of `host_cases/`.
 
 ## What the parser is
 

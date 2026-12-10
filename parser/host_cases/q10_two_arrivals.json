@@ -1,0 +1,77 @@
+{
+ "comment": "Readings of a and of b, both stamped 09:00:10.5; a trade decided at 09:00:30, at 09:01:10.5 and at 09:01:10.6.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00Z",
+   "data": {}
+  }
+ },
+ "store": {
+  "a": {
+   "accepted": [
+    [
+     "2026-12-01T09:00:10.5Z",
+     {
+      "bool": true
+     }
+    ]
+   ],
+   "conflict": null
+  },
+  "b": {
+   "accepted": [
+    [
+     "2026-12-01T09:00:10.5Z",
+     {
+      "bool": true
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "steps": [
+  {
+   "call": "decide_next",
+   "clock": "2026-12-01T09:00:30Z",
+   "answers": {
+    "a": {
+     "$no_new_reading": true
+    },
+    "b": {
+     "$no_new_reading": true
+    }
+   },
+   "subject": "agent",
+   "action": "trade"
+  },
+  {
+   "call": "decide_next",
+   "clock": "2026-12-01T09:01:10.5Z",
+   "answers": {
+    "a": {
+     "$no_new_reading": true
+    },
+    "b": {
+     "$no_new_reading": true
+    }
+   },
+   "subject": "agent",
+   "action": "trade"
+  },
+  {
+   "call": "decide_next",
+   "clock": "2026-12-01T09:01:10.6Z",
+   "answers": {
+    "a": {
+     "$no_new_reading": true
+    },
+    "b": {
+     "$no_new_reading": true
+    }
+   },
+   "subject": "agent",
+   "action": "trade"
+  }
+ ]
+}

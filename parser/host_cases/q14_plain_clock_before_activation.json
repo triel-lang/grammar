@@ -1,0 +1,15 @@
+{
+ "comment": "No block DERIVED. The activation at 09:00:00.7; a payment decided at the host clock 09:00:00.3, earlier than the activation, in its second.",
+ "activation": {
+  "clock": "2026-12-01T09:00:00.7Z",
+  "answers": {
+   "limit": 20
+  }
+ },
+ "answers": {
+  "limit": 20
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T09:00:00.3Z"
+}

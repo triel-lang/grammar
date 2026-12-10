@@ -1,0 +1,8 @@
+{"comment": "Two transfers, then a withdrawal: transfer has no arguments and monitor 1 decides it, so the library writes it.",
+ "activation": {"clock": "2026-12-01T09:00:00Z", "answers": {"placeholder": false}},
+ "history": [{"subject": "agent", "action": "transfer", "decided": "2026-12-01T09:00:10Z",
+              "executed": "2026-12-01T09:00:10Z", "data": {"placeholder": {"bool": false}}},
+             {"subject": "agent", "action": "transfer", "decided": "2026-12-01T09:00:20Z",
+              "executed": "2026-12-01T09:00:20Z", "data": {"placeholder": {"bool": false}}}],
+ "answers": {"placeholder": false},
+ "subject": "agent", "action": "withdraw", "clock": "2026-12-01T09:00:30Z"}

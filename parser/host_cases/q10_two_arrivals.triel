@@ -1,0 +1,24 @@
+-- Q10, every order of the entries at one exact time (README.md of this folder, "The questions").
+
+SPECIFICATION q10_two_arrivals VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT trade WHEN in_session == true
+}
+
+FACTORS {
+  a : Boolean METADATA MAX_AGE 2 HOURS ON_STALE USE_LAST,
+  b : Boolean METADATA MAX_AGE 2 HOURS ON_STALE USE_LAST
+}
+
+DERIVED {
+  in_session := RUNNING ON ARRIVAL a WITHIN 60 SECONDS RESET ON ARRIVAL b
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

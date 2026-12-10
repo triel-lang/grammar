@@ -1,0 +1,8 @@
+# By the exact times the first arrival of hb, 0.2 s before the activation, is 30.2 s before the
+# decision at 09:00:30: more than 30 s, quiet = true. In the trace its arrive entry is at the time of
+# entry 0, 09:00:00, 30 s before the decision: not more than 30 s, quiet = false (h is whole: one
+# time to try). Held; the hold ends by the clock: from 09:00:31 the arrival is more than 30 s old in
+# the trace too.
+# at the second part of stage 2.6e (the library before this part, recorded after the case was written
+# and first run): the same line (its trace had no arrival of hb at all).
+derived factor quiet: true by the exact times, false in the trace: decide again later

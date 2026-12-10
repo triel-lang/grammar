@@ -1,0 +1,6 @@
+{"comment": "A payment executed at 10.2; the next decision at 70.6, 60.4 s later by the exact times.",
+ "activation": {"clock": "2026-12-01T09:00:00Z", "answers": {"amount": null}},
+ "history": [{"subject": "agent", "action": "pay", "decided": "2026-12-01T09:00:10Z",
+              "executed": "2026-12-01T09:00:10.2Z", "data": {"amount": {"dec": "6.00"}}}],
+ "answers": {"amount": "6.00"},
+ "subject": "agent", "action": "pay", "clock": "2026-12-01T09:01:10.6Z"}

@@ -1,0 +1,17 @@
+# T = 31. The earlier payment: tick at ceil(10.2) = 11, act at max(11, ceil(14.6)) = 15.
+# The readings of rate (MAX_AGE 1 HOUR ON_STALE BLOCK) at 5 and 12.3 are arrive entries at 5 and 12;
+# an arrive entry carries the data of the entry before it with the new value.
+# Trace: 0 activate 09:00:00 {}; 1 arrive rate 09:00:05 {rate 1.0};
+# 2 tick 09:00:11 {amount 4.00, rate 1.0}; 3 arrive rate 09:00:12 {amount 4.00, rate 1.1};
+# 4 act pay 09:00:15 {amount 4.00, rate 1.0}; 5 tick 09:00:31 {amount 5.00, rate 1.1}; 6 act pay 09:00:31.
+# Before the act 4 is the arrive entry 3: at 12, not 15, so host_ticks fails; it is not a pay and
+# gives amount the value 4.00 of the pay, and the times do not decrease: the premise of the
+# _ordered and _late theorems holds.
+# At 4: window_total at 3 (an arrive, not a pay) is 0 + 4.00; 10.00 < 4.00 false: ALLOW.
+# At 6: the pay at 15 is 16 s before 31: 4.00 + 5.00 = 9.00; false: ALLOW.
+# stage 2.6e: a second tick of the payment right before its act: 4 tick 15 {amount 4.00, rate 1.0},
+# 5 act pay 15, 6 tick 31, 7 act pay 31. The entry before the act 5 is the tick 4 with its time and
+# its amount, so host_ticks holds. At 5: 0 + 4.00, false: ALLOW. At 7: 4.00 + 5.00 = 9.00, false: ALLOW.
+ALLOW
+MONITOR 1 : ENTRY 5 ALLOW ENTRY 7 ALLOW
+LAST ENTRY 7 : MONITOR 1 ALLOW

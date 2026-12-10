@@ -1,0 +1,31 @@
+{
+ "comment": "No block DERIVED. A reading of ok stamped 09:00:10; a payment decided 60 s and 1e-27 s later.",
+ "activation": {
+  "record": {
+   "time": "2026-12-01T09:00:00Z",
+   "data": {}
+  }
+ },
+ "store": {
+  "ok": {
+   "accepted": [
+    [
+     "2026-12-01T09:00:10Z",
+     {
+      "bool": true
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [],
+ "answers": {
+  "ok": {
+   "$no_new_reading": true
+  }
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-01T09:01:10.000000000000000000000000001Z"
+}
