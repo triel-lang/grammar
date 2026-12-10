@@ -1,0 +1,4 @@
+# The evaluator compares strings code point by code point (q1_string_nfc): the two spellings are
+# two actions, and the act of the NFD spelling would get NO DECISION here. The library does not
+# normalise, since then the trace would name another string than the host has; it holds the action.
+argument 1 of agent refund: a string that is not in Unicode NFC, and it is never normalised

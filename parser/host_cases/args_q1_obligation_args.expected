@@ -1,0 +1,15 @@
+# An obligation is fulfilled by an action of its subject in its window, matched by subject and
+# action as a prohibition is (does, CORE.md 8.1), and breached at its deadline d once the trace
+# has an entry strictly after d with no such action.
+# Trace: 0 activate 09:00:00; 1 tick, 2 act transfer(1) at 09:00:10; 3 tick at 10:00:01.
+# The deadline is 2026-12-01T10:00:00Z = 1796119200.
+# TERM 1, transfer(1): entry 2 is its action, before the deadline: FULFILLED.
+# TERM 2, the bare transfer: entry 2 has an argument, so it is not its action; entry 3 is
+# after the deadline: BREACHED 1796119200, and with no handler the obligation is CLOSED.
+# TERM 3, transfer(2): the same.
+# TERM 4: entry 2 is its prohibited action, flag false: ALLOW. The last entry is a tick.
+MONITOR 4 : ENTRY 2 ALLOW
+TERM 1 MUST agent transfer(1) DEADLINE 1796119200 : FULFILLED
+TERM 2 MUST agent transfer DEADLINE 1796119200 : BREACHED 1796119200 CLOSED
+TERM 3 MUST agent transfer(2) DEADLINE 1796119200 : BREACHED 1796119200 CLOSED
+LAST ENTRY 3 : NO DECISION

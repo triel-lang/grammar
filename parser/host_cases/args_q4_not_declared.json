@@ -1,0 +1,7 @@
+{"comment": "The same specification and a host that declares nothing: the library writes actions without arguments, as at the base.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"placeholder": {"bool": false}}}},
+ "history": [],
+ "answers": {"placeholder": false},
+ "subject": "agent",
+ "action": "withdraw",
+ "clock": "2026-12-01T09:00:10Z"}

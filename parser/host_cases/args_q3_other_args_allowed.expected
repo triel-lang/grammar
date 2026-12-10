@@ -1,0 +1,12 @@
+# The declaration: TERM 1 and TERM 2 name transfer with one number, as the host declares it.
+# decide types the argument 1 as {"int": 1} and writes the act with it.
+# Trace: 0 activate; 1 tick 09:00:10; 2 act transfer(1) 09:00:10.
+# By the rule of Q1 (q1_other_args) transfer(2) is another action: TERM 2 does not decide entry 2,
+# though its condition is true. TERM 1 decides it: frozen is false, ALLOW.
+# judge: the monitors of agent transfer are 1 and 2; the action of 1 is the act, the action of 2
+# has the same shape (one number) and another value, so it is the monitor of another action and
+# does not hold this one. The LAST line names exactly TERM 1: ALLOW.
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW
+MONITOR 2 : NO ACTION
+LAST ENTRY 2 : MONITOR 1 ALLOW

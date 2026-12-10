@@ -1,0 +1,10 @@
+{"comment": "The host declares transfer with an Integer and a Decimal, and gives the string \"1\" and the JSON number 2.5, which the case reads as a float.",
+ "declare": [
+   {"subject": "agent", "action": "transfer", "args": ["Integer", "Decimal"]}],
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"frozen": {"bool": false}}}},
+ "history": [],
+ "answers": {"frozen": false},
+ "subject": "agent",
+ "action": "transfer",
+ "args": ["1", 2.5],
+ "clock": "2026-12-01T09:00:10Z"}

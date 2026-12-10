@@ -1,0 +1,45 @@
+# CALL 1, transfer(1) at 09:00:10: 0 activate; 1 tick; 2 act transfer(1). to_1 = 0: ALLOW. settle: it
+# was executed at 09:00:10; its record has the arguments [{"int": 1}] of the ticket.
+# CALL 2, transfer(1) at 09:00:20: ...; 3 tick; 4 act transfer(1). to_1 = 1; 2 <= 1 false: ALLOW.
+# settle: executed at 09:00:20.
+# CALL 3, withdraw at 09:00:30: ...; 5 tick; 6 act withdraw. to_1 = 2; 2 <= 2: TERM 3 blocks.
+# CALL 4, transfer(1) at 09:00:40: ...; 5 tick; 6 act transfer(1). to_1 = 2: TERM 1 blocks the third.
+# CALL 5, transfer(2) at 09:00:50: ...; 5 tick; 6 act transfer(2). to_2 = 0; 1 <= 0 false: ALLOW.
+# settle: executed at 09:00:50.
+# CALL 6, transfer(2) at 09:01:00: ...; 5 tick; 6 act transfer(2) 09:00:50; 7 tick; 8 act transfer(2).
+# to_2 = 1; 1 <= 1: TERM 2 blocks.
+# CALL 7, withdraw at 09:01:10: ...; 7 tick; 8 act withdraw. to_1 is still 2: TERM 3 blocks.
+# A blocked action is not admitted, so nothing waits after it and the next call is decided.
+CALL 1
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW
+MONITOR 2 : NO ACTION
+LAST ENTRY 2 : MONITOR 1 ALLOW
+CALL 2
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW
+MONITOR 2 : NO ACTION
+LAST ENTRY 4 : MONITOR 1 ALLOW
+CALL 3
+triel check exit 3: BLOCK: monitor TERM 3 blocks the action
+MONITOR 3 : ENTRY 6 BLOCK
+LAST ENTRY 6 : MONITOR 3 BLOCK
+CALL 4
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW ENTRY 6 BLOCK
+MONITOR 2 : NO ACTION
+LAST ENTRY 6 : MONITOR 1 BLOCK
+CALL 5
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW
+MONITOR 2 : ENTRY 6 ALLOW
+LAST ENTRY 6 : MONITOR 2 ALLOW
+CALL 6
+triel check exit 3: BLOCK: monitor TERM 2 blocks the action
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW
+MONITOR 2 : ENTRY 6 ALLOW ENTRY 8 BLOCK
+LAST ENTRY 8 : MONITOR 2 BLOCK
+CALL 7
+triel check exit 3: BLOCK: monitor TERM 3 blocks the action
+MONITOR 3 : ENTRY 8 BLOCK
+LAST ENTRY 8 : MONITOR 3 BLOCK

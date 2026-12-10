@@ -79,6 +79,9 @@ CONFIG_KEYS = {"repo", "evaluator", "spec", "state_dir", "host_module", "host_op
                "check_timeout_seconds", "pending_timeout_seconds",
                "execution_delay_flag_seconds", "managed_servers", "allowed_tools", "actions"}
 PATH_KEYS = ("repo", "evaluator", "spec", "state_dir", "host_module")
+# The types of the arguments of an action, in the optional key args of an entry of
+# actions (those of the declaration of parser/triel_host.py).
+ARG_TYPES = ("Integer", "Decimal", "String", "Boolean", "DateTime", "Name")
 
 
 class Held(Exception):
@@ -179,6 +182,7 @@ def run(argv, ctx) -> int:
     ap.add_argument("--not-executed", action="store_true")
     ap.add_argument("--drop-mark", action="store_true")
     ap.add_argument("--at")
+    ap.add_argument("--input")
     if argv == ["-h"] or argv == ["--help"]:
         # Help only as the only argument: with any other, argparse's help would exit 0 and
         # let the call of a hook go on. A help that cannot be written is a failure: 2.
@@ -262,9 +266,9 @@ def config_errors(cfg):
     if not isinstance(cfg["host_options"], dict):
         errors.append("host_options: not a JSON object")
 
-    def entries(key, fields):
+    def entries(key, fields, optional=()):
         xs = cfg[key]
-        ok = isinstance(xs, list) and all(isinstance(x, dict) and set(x) == set(fields)
+        ok = isinstance(xs, list) and all(isinstance(x, dict) and set(x) - set(optional) == set(fields)
                                           and all(isinstance(x[f], str) for f in fields
                                                   if f != "atomic") for x in xs)
         if not ok:
@@ -274,7 +278,8 @@ def config_errors(cfg):
 
     managed = entries("managed_servers", ("name", "source"))
     allowed = entries("allowed_tools", ("server", "source", "tool_name"))
-    actions = entries("actions", ("server", "tool_name", "subject", "action", "atomic"))
+    actions = entries("actions", ("server", "tool_name", "subject", "action", "atomic"),
+                      optional=("args",))
     names = [m["name"] for m in managed]
     if len(set(names)) != len(names):
         errors.append("managed_servers: a server is listed twice")
@@ -308,7 +313,221 @@ def config_errors(cfg):
         if (a["server"], a["tool_name"]) in seen:
             errors.append(f"actions: {a['tool_name']} is mapped twice")
         seen.add((a["server"], a["tool_name"]))
+    return errors + mapping_errors(actions)
+
+
+# --- The arguments of an action -------------------------------------------------------
+#
+# An entry of actions may have one more key, args: a list, in the order of the
+# arguments of the action, of {"pointer": a JSON Pointer (RFC 6901) into the input
+# of the tool, "type": one of ARG_TYPES}. Without the key the action is written
+# without arguments, as before. With it, pre gives the library of the trace
+# (parser/triel_host.py) the declaration of the action, the arguments of the call
+# being decided, read in its input of PreToolUse, and the arguments of each call of
+# the history, read in the input that the history keeps for it. post, failure,
+# denied and the marks do not read the key. The mapping of the configuration (the
+# entries of actions without atomic, mapping) is kept in the state at the activation:
+# while the configuration has another, every call of a mapped tool is held (pre).
+
+def mapping_errors(actions):
+    """What is wrong with the keys args of the entries of actions; empty if nothing."""
+    errors = []
+    for a in actions:
+        if "args" not in a:
+            continue
+        xs = a["args"]
+        if not (isinstance(xs, list) and xs
+                and all(isinstance(x, dict) and set(x) == {"pointer", "type"} for x in xs)):
+            errors.append(f"actions: {a['tool_name']}: args is a list, not empty, of objects with "
+                          "the keys pointer, type")
+            continue
+        for j, x in enumerate(xs, 1):
+            if not (isinstance(x["type"], str) and x["type"] in ARG_TYPES):
+                errors.append(f"actions: {a['tool_name']}: args, argument {j}: the type {x['type']!r} "
+                              f"is not one of {', '.join(ARG_TYPES)}")
+            if pointer_steps(x["pointer"]) is None:
+                errors.append(f"actions: {a['tool_name']}: args, argument {j}: the pointer "
+                              f"{x['pointer']!r} is not a JSON Pointer (RFC 6901)")
+    if errors:
+        return errors
+    first = {}  # one action has one declaration, whichever tool executes it
+    for a in actions:
+        types = [x["type"] for x in a["args"]] if "args" in a else None
+        tool, was = first.setdefault((a["subject"], a["action"]), (a["tool_name"], types))
+        if was != types:
+            errors.append(f"actions: {tool} and {a['tool_name']} map {a['subject']} {a['action']} "
+                          f"with other arguments, {signature_text(a['action'], was)} and "
+                          f"{signature_text(a['action'], types)}: one action has one declaration")
     return errors
+
+
+def signature_text(action, types) -> str:
+    return action if types is None else f"{action}({', '.join(types)})"
+
+
+def pointer_steps(p):
+    """The reference tokens of a JSON Pointer (RFC 6901, sections 3 and 4): "" is the
+    whole value, "/a/0" the member a and then its element 0, "~1" writes "/" and
+    "~0" writes "~" in a token. None for a text that is not a JSON Pointer."""
+    import re
+    if not isinstance(p, str) or (p and not p.startswith("/")):
+        return None
+    steps = []
+    for token in p.split("/")[1:]:
+        if not re.fullmatch(r"(?:[^~]|~[01])*", token, re.S):
+            return None
+        steps.append(token.replace("~1", "/").replace("~0", "~"))
+    return steps
+
+
+def pointed(x, steps):
+    """(True, the value of x at the steps of a JSON Pointer), or (False, None) when x
+    has no value there. The index of an element is written in digits without a
+    leading zero; "-" names no element."""
+    for s in steps:
+        if isinstance(x, dict):
+            if s not in x:
+                return False, None
+            x = x[s]
+        elif isinstance(x, list):
+            if not (s.isascii() and s.isdigit() and (s == "0" or s[0] != "0")) or int(s) >= len(x):
+                return False, None
+            x = x[int(s)]
+        else:
+            return False, None
+    return True, x
+
+
+def declaration(cfg):
+    """The declaration for triel_host.spec_factors of the actions that the
+    configuration maps with arguments, one element for each subject and action in
+    the order of their names; None when no entry of actions has the key args."""
+    found = {}
+    for a in cfg["actions"]:
+        if "args" in a:
+            found[(a["subject"], a["action"])] = [x["type"] for x in a["args"]]
+    if not found:
+        return None
+    return [{"subject": s, "action": n, "args": found[(s, n)]} for s, n in sorted(found)]
+
+
+def input_arguments(args, tool_input):
+    """(the values of the input of a call at the pointers of args, the key args of
+    an entry of actions, None), or (None, J) when the input has no value at the
+    pointer of the argument J. The values are those of the input as the gate reads
+    it; the library types them by the declaration, and never coerces them."""
+    values = []
+    for j, x in enumerate(args, 1):
+        ok, v = pointed(tool_input, pointer_steps(x["pointer"]))
+        if not ok:
+            return None, j
+        values.append(v)
+    return values, None
+
+
+def call_arguments(m, tool_input):
+    """The arguments of the call being decided, for triel_host.decide: the values of
+    its input of PreToolUse at the pointers of the mapping of its tool. An input
+    without one of them holds the call."""
+    import json
+    values, j = input_arguments(m["args"], tool_input)
+    if j is not None:
+        raise Held([f"argument {j} of {m['subject']} {m['action']}: the input of the call has no "
+                    f"value at the pointer {json.dumps(m['args'][j - 1]['pointer'])}"])
+    return values
+
+
+def history_arguments(cfg, factors, history):
+    """The history for triel_host.decide when the configuration maps an action with
+    arguments. The history keeps the input of each executed call, not its
+    arguments: each record of a mapped action gets "args", the values of the trace
+    of the arguments that the mapping of its tool reads in that input (the mapping
+    of the activation: pre holds every call of a mapped tool under another). A
+    record whose input is not known (null), has no value at a pointer or has a
+    value of another type, or whose tool the configuration does not map to its
+    action with arguments, has unknown arguments, which is not "no arguments":
+    every action is held, for as long as the record is in the history."""
+    import json
+    import triel_host
+    declared = {(d["subject"], d["action"]) for d in declaration(cfg)}
+    out = []
+    for x in history:
+        if (x["subject"], x["action"]) not in declared:
+            out.append(x)
+            continue
+        maps = [a["args"] for a in cfg["actions"] if "args" in a and (
+            a["tool_name"], a["subject"], a["action"]) == (x["tool_name"], x["subject"], x["action"])]
+        why = None
+        if not maps:
+            why = f"no entry of actions maps its tool, {x['tool_name']}, to the action with arguments"
+        elif any(m != maps[0] for m in maps):
+            why = f"the entries of actions of its tool, {x['tool_name']}, have other pointers"
+        elif x["tool_input"] is None:
+            why = "its input is not known"
+        else:
+            raw, j = input_arguments(maps[0], x["tool_input"])
+            if j is not None:
+                why = ("its input has no value at the pointer "
+                       f"{json.dumps(maps[0][j - 1]['pointer'])}")
+            else:
+                values, reasons = triel_host.arguments(factors, x["subject"], x["action"], raw)
+                if reasons or values is None:
+                    why = "; ".join(reasons) or "the library gives it no arguments"
+        if why is not None:
+            raise Held([f"the call {x['tool_use_id']} in the history ({x['subject']} {x['action']}) "
+                         f"has unknown arguments: {why}; every action is held"])
+        out.append(dict(x, args=values))
+    return out
+
+
+# --- One mapping for one mandate ------------------------------------------------------
+
+MAPPING_KEYS = ("server", "tool_name", "subject", "action", "args")
+
+
+def mapping(cfg, with_args=True):
+    """The mapping of the configuration written out: one object for each entry of
+    actions, in its order, with the keys server, tool_name, subject, action and
+    args (null for an entry without it; with with_args false, null for every
+    entry). atomic is not part of it."""
+    return [{"server": a["server"], "tool_name": a["tool_name"], "subject": a["subject"],
+             "action": a["action"], "args": a.get("args") if with_args else None}
+            for a in cfg["actions"]]
+
+
+def state_mapping(cfg, st):
+    """The mapping of the activation of the mandate: the one the state keeps, or,
+    for a state that gate.py wrote before it kept one, the mapping of the
+    configuration with every args removed (that gate wrote every action without
+    arguments)."""
+    return st["mapping"] if "mapping" in st else mapping(cfg, with_args=False)
+
+
+def mapping_differs(cfg, st):
+    """The tool_name of the first entry by which the mapping of the configuration
+    differs from that of the activation, or None when they are the same. The
+    entries are compared by their server and tool_name: first those of the
+    configuration in its order (an entry that the activation does not have, or has
+    with another subject, action or args), then those of the activation in its
+    order that the configuration does not have."""
+    now = mapping(cfg)
+    was = state_mapping(cfg, st)
+    by = {(x["server"], x["tool_name"]): x for x in was}
+    keys = {(x["server"], x["tool_name"]) for x in now}
+    for x in now:
+        if by.get((x["server"], x["tool_name"])) != x:
+            return x["tool_name"]
+    for x in was:
+        if (x["server"], x["tool_name"]) not in keys:
+            return x["tool_name"]
+    return None
+
+
+def mapping_reason(tool) -> str:
+    return (f"the mapping of the configuration differs from the mapping of the activation of the "
+            f"mandate, first at the entry of actions of {tool}; every call of a mapped tool is "
+            "held: put the mapping of the activation back, or begin a new mandate (a new state_dir "
+            "and gate.py activate)")
 
 
 def classify(cfg, hook):
@@ -493,14 +712,25 @@ def empty_state():
 
 
 def load_state(cfg):
+    """The state, or None when there is none. A state has the keys of empty_state
+    and, when it was activated by a gate that keeps the mapping of the activation,
+    the key mapping: a list of objects with the keys of MAPPING_KEYS."""
     import json
     p = state_dir(cfg) / "state.json"
     if not p.exists():
         return None
     st = json.loads(p.read_text(encoding="utf-8"))
-    if not (isinstance(st, dict) and set(st) == set(empty_state())):
+    keys = set(empty_state())
+    if not (isinstance(st, dict) and set(st) in (keys, keys | {"mapping"})
+            and ("mapping" not in st or mapping_ok(st["mapping"]))):
         raise Held([f"the state {p} is not a state of the gate"])
     return st
+
+
+def mapping_ok(x) -> bool:
+    return isinstance(x, list) and all(
+        isinstance(e, dict) and set(e) == set(MAPPING_KEYS)
+        and all(isinstance(e[k], str) for k in MAPPING_KEYS if k != "args") for e in x)
 
 
 def save_state(cfg, st, then=None):
@@ -828,19 +1058,28 @@ def child(cfg, args):
 def spec_info(cfg, st):
     """The factors of the specification (triel_host.spec_factors) and the output
     of triel_to_core.py --actions, kept in the state by the sha256 of the
-    specification and of the programs that read it."""
+    specification and of the programs that read it. When the configuration maps
+    an action with arguments, the factors carry the declaration of these actions,
+    the output is that of --actions --values, and the declaration is part of what
+    the sha256 is taken of."""
     import json
     from pathlib import Path
     import lark
     import triel_host
     parser = Path(cfg["repo"]) / "parser"
     text = Path(cfg["spec"]).read_bytes()
-    key = cache_key(text, [(parser / f).read_bytes() for f in (
-        "triel_to_core.py", "triel.lark", "triel_host.py", "triel.py", "triel_eval.py")],
-        lark.__version__)
+    declare = declaration(cfg)
+    files = [(parser / f).read_bytes() for f in (
+        "triel_to_core.py", "triel.lark", "triel_host.py", "triel.py", "triel_eval.py")]
+    values = []
+    if declare is not None:
+        files.append(canonical(declare).encode("utf-8"))
+        values = ["--values"]
+    key = cache_key(text, files, lark.__version__)
     if st["cache"] and st["cache"]["key"] == key:
         return st["cache"]["factors"], st["cache"]["actions"]
-    code, out, err = child(cfg, [str(parser / "triel_to_core.py"), "--actions", cfg["spec"]])
+    code, out, err = child(cfg, [str(parser / "triel_to_core.py"), "--actions"] + values
+                           + [cfg["spec"]])
     if code is None:
         raise Held([f"triel_to_core.py --actions did not answer within "
                     f"{cfg['check_timeout_seconds']} s"])
@@ -852,7 +1091,10 @@ def spec_info(cfg, st):
         raise Held([f"triel_to_core.py --actions exit {code}: "
                     + (err.strip().splitlines() or ["no message"])[-1]])
     actions = json.loads(out)
-    factors = triel_host.spec_factors(text.decode("utf-8"))
+    if declare is None:
+        factors = triel_host.spec_factors(text.decode("utf-8"))
+    else:
+        factors = triel_host.spec_factors(text.decode("utf-8"), declare=declare)
     st["cache"] = {"key": key, "factors": factors, "actions": actions}
     return factors, actions
 
@@ -915,6 +1157,9 @@ def pre(cfg, hook, h, now) -> int:
             raise Held(reasons)
         try:
             expire(cfg, st, h)
+            differs = mapping_differs(cfg, st)
+            if differs is not None:  # one mapping for one mandate
+                raise Held([mapping_reason(differs)])
             ks = marks(cfg)
             if ks:
                 raise Held([mark_reason(ks[0])])
@@ -939,14 +1184,19 @@ def pre(cfg, hook, h, now) -> int:
             factors, actions = spec_info(cfg, st)
             pair = next((a for a in actions if a["subject"] == m["subject"]
                          and a["action"] == m["action"]), None)
+            history, written = st["history"], {}
+            if declaration(cfg) is not None:  # actions with arguments
+                if "args" in m:
+                    written["args"] = call_arguments(m, hook.get("tool_input"))
+                history = history_arguments(cfg, factors, st["history"])
             call = {"tool_use_id": tid, "tool_name": tool, "tool_input": hook.get("tool_input"),
                     "subject": m["subject"], "action": m["action"], "mcp_server": hook["mcp_server"]}
             with quiet():
                 answers = host_module(cfg).answers(call, moment(h), factors, cfg["host_options"])
             h = now()  # after the answers: a reading stamped while they were made is not later
             trace, st["readings"], reasons, data = triel_host.decide(
-                factors, cfg["spec"], st["activation"], st["history"], st["readings"], answers,
-                m["subject"], m["action"], h)
+                factors, cfg["spec"], st["activation"], history, st["readings"], answers,
+                m["subject"], m["action"], h, **written)
             if reasons:
                 raise Held(reasons)
             trace_path = write_trace(cfg, tid, trace)
@@ -966,8 +1216,10 @@ def pre(cfg, hook, h, now) -> int:
                               "subject": m["subject"], "action": m["action"],
                               "decided": triel_host.exact(h), "data": data}
         save_state(cfg, st)  # the pending record, then the line of the journal, then exit 0
+        if written:  # the arguments of the action as the trace has them
+            written = {"args": trace["entries"][-1]["event"]["action"]["args"]}
         log(cfg, h, event="allowed", tool_use_id=tid, tool_name=tool, subject=m["subject"],
-            action=m["action"], T=iso(triel_host.decision_time(h)))
+            action=m["action"], T=iso(triel_host.decision_time(h)), **written)
     return 0
 
 
@@ -1156,6 +1408,7 @@ def activate(cfg, now) -> int:
             raise Held(["the mandate already has a state; a second activation is refused and "
                         "the history is kept"])
         st = empty_state()
+        st["mapping"] = mapping(cfg)  # one mapping for one mandate: pre compares every call with it
         factors, _ = spec_info(cfg, st)
         h = now()  # the time of the activation, given to the host module
         with quiet():
@@ -1174,7 +1427,10 @@ def activate(cfg, now) -> int:
 def resolve(cfg, args, h) -> int:
     """The outcome of the call ID that the operator gives, also for a call with
     marks of events that were not recorded (README.md, "Commands of the
-    operator")."""
+    operator"). With --executed, --input FILE gives the input of the call for the
+    history, exactly where resolve --executed would give it null (a call known
+    only by a mark without input, or a pending or unknown call whose input the
+    gate does not have); everywhere else it is refused and nothing changes."""
     from decimal import Decimal
     import triel_host
     tid = args.id
@@ -1182,6 +1438,23 @@ def resolve(cfg, args, h) -> int:
         raise Held(["resolve ID takes --executed --at TIME, --not-executed or --drop-mark"])
     if args.executed != (args.at is not None):
         raise Held(["--at TIME goes with --executed, and only with it"])
+    if args.input is not None and not args.executed:
+        raise Held(["--input FILE goes with --executed, and only with it"])
+    given = None if args.input is None else operator_input(args.input)
+
+    def with_input(known):
+        """The input that the history gets: known, the input that resolve --executed
+        gives it, or the input of --input FILE, which is taken only when known is
+        null (the gate does not have the input of the call)."""
+        if args.input is None:
+            return known
+        if known is not None:
+            raise Held([f"the gate has the input of the call {tid}; --input FILE is only for a call "
+                        "whose input it does not have, which resolve --executed would give the "
+                        "history as null"])
+        later(h, event="input given by the operator", tool_use_id=tid, tool_input=given)
+        return given
+
     with locked(cfg):
         st = load_state(cfg)
         ks = marks(cfg, tid)
@@ -1234,6 +1507,9 @@ def resolve(cfg, args, h) -> int:
                 raise Held([f"the call {tid} is in the history as executed; end the conflict "
                             "with --executed --at TIME"])
             x = next(x for x in st["history"] if x["tool_use_id"] == tid)
+            if args.input is not None:  # its input is in the history, null or not
+                raise Held([f"the call {tid} is in the history with its input; --input FILE is "
+                            "only for a call that resolve --executed puts into the history"])
             x["executed"] = triel_host.exact(at_time(x["decided"]))
             # The host module takes the fact again: the conflict may be that it did not take it.
             e = triel_host.execution_time(Decimal(x["decided"]), Decimal(x["executed"]))
@@ -1256,6 +1532,9 @@ def resolve(cfg, args, h) -> int:
         if ks and executed is not None:  # in the history, without a conflict
             if not args.executed:
                 raise Held([f"the call {tid} is in the history as executed"])
+            if args.input is not None:
+                raise Held([f"the call {tid} is in the history with its input; --input FILE is "
+                            "only for a call that resolve --executed puts into the history"])
             at_time(executed["decided"])
             done()
             return 0
@@ -1268,9 +1547,10 @@ def resolve(cfg, args, h) -> int:
                                 f"operator decides, and may run gate.py resolve {tid} --drop-mark"])
                 at = at_time(None)
                 f = k["fields"]
+                tool_input = with_input(history_input(ks, None))
                 rec = {"tool_name": f["tool_name"], "tool_input": None, "subject": f["subject"],
                        "action": f["action"], "decided": triel_host.exact(at), "data": {}}
-                execute(cfg, st, tid, rec, at, history_input(ks, None), h)
+                execute(cfg, st, tid, rec, at, tool_input, h)
                 if tid in st["conflicts"]:  # the host module did not take the fact
                     done()
                     raise refused_by_the_module()
@@ -1280,9 +1560,10 @@ def resolve(cfg, args, h) -> int:
             raise Held([f"no pending or unknown call {tid}"])
         if args.executed:
             at = at_time(rec["decided"])
+            tool_input = with_input(history_input(ks, rec) if ks
+                                    else rec.get("post_input", rec["tool_input"]))
             del st[where][tid]
-            execute(cfg, st, tid, rec, at, history_input(ks, rec) if ks
-                    else rec.get("post_input", rec["tool_input"]), h)
+            execute(cfg, st, tid, rec, at, tool_input, h)
             if tid in st["conflicts"]:  # the host module did not take the fact
                 done()
                 raise refused_by_the_module()
@@ -1292,6 +1573,27 @@ def resolve(cfg, args, h) -> int:
             later(h, event="not executed", tool_use_id=tid, why="resolve --not-executed")
         done()
     return 0
+
+
+def operator_input(path):
+    """The input of a call that the operator gives with resolve --input FILE: the
+    JSON object in the file, read as the input of a hook is read; one with a value
+    that the gate cannot write is refused, as in PreToolUse."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError as e:
+        raise Held([f"--input: cannot read {path}: {e}"]) from None
+    try:
+        x = read_hook(data)
+    except (ValueError, RecursionError) as e:
+        raise Held([f"--input: {path} is not JSON: {e}"]) from None
+    if not isinstance(x, dict):
+        raise Held([f"--input: {path} is not a JSON object, as the input of a tool is"])
+    bad = unwritable(x)
+    if bad:
+        raise Held([f"--input: {input_reason(bad)}"])
+    return x
 
 
 def history_input(ks, rec):
@@ -1340,8 +1642,10 @@ def state_missing(cfg) -> bool:
 def status(cfg, h) -> int:
     """The state at the host clock h, without changing it: the age of each
     pending call and the seconds until its outcome becomes unknown; a pending
-    call whose time is over is shown as unknown; and the marks of the events
-    that were not recorded, read under the same lock as the state."""
+    call whose time is over is shown as unknown; the marks of the events that
+    were not recorded, read under the same lock as the state; and, with a state,
+    the mapping of the activation of the mandate (state_mapping) and whether the
+    configuration has the same (mapping_same)."""
     import json
     from decimal import Decimal
     if state_missing(cfg):  # nothing to read, and nothing is created
@@ -1385,7 +1689,9 @@ def status(cfg, h) -> int:
             pending[tid] = dict(p, age_seconds=number(age), unknown_in_seconds=number(limit - age))
     print(json.dumps({"activation": st["activation"], "pending": pending, "unknown": unknown,
                       "conflicts": st["conflicts"], "executed": len(st["history"]),
-                      "not_executed": sorted(st["not_executed"]), "unrecorded": unrecorded},
+                      "not_executed": sorted(st["not_executed"]), "unrecorded": unrecorded,
+                      "mapping": state_mapping(cfg, st),
+                      "mapping_same": mapping_differs(cfg, st) is None},
                      ensure_ascii=False, indent=1))
     return 0
 

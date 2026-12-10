@@ -1,0 +1,4 @@
+# An action with two arguments is never the action with one (q1_arity). The first reason is of the
+# declaration and holds every action; the second is of this decision.
+TERM 2: the prohibition of agent transfer(1, 2) is not of the action that the host declares, agent transfer(Integer): it has 2 arguments; the host never writes it, so the prohibition would never apply
+the action agent transfer: 2 arguments, and the host declares agent transfer(Integer)

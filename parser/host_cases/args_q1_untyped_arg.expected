@@ -1,0 +1,6 @@
+# An argument of an action in the JSON trace is {"name": X} or a value of the trace
+# (evaluator/README.md, "The trace in JSON"): {"bool": b}, {"int": n}, {"dec": "D"},
+# {"str": s} or {"time": T}; a record is not an argument. The JSON number 1 is none of these:
+# triel check does not read the trace (exit 1), and nothing is decided. The value of a host
+# must be given its type before it is written.
+TRACE: not a value: 1

@@ -1,0 +1,8 @@
+# Trace: 0 activate; 1 tick, 2 act transfer(1) at 09:00:10; flag is false.
+# No top-level prohibition names transfer(1): monitor 1 (withdraw) has no action in the trace,
+# and no MONITOR line has a decision at the last entry: NO DECISION (exit code 5), which is not a
+# permission. The obligation of TERM 2 is matched by subject and action too: transfer(1) at
+# 09:00:10, before the deadline 2026-12-01T10:00:00Z = 1796119200, fulfils it.
+MONITOR 1 : NO ACTION
+TERM 2 MUST agent transfer(1) DEADLINE 1796119200 : FULFILLED
+LAST ENTRY 2 : NO DECISION

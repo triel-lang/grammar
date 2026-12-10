@@ -1,0 +1,6 @@
+{"comment": "Six prohibitions of the name transfer: bare, (1), (2), (1.0), (1, 2) and (\"1\"). One act: transfer(1).",
+ "trace": {"scenario": "q1_last_line", "spec": "research/host26g/q1_last_line.triel", "entries": [
+   {"time": "2026-12-01T09:00:00Z", "event": {"kind": "activate"}, "data": {"flag": {"bool": false}}},
+   {"time": "2026-12-01T09:00:10Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": false}}},
+   {"time": "2026-12-01T09:00:10Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "transfer", "args": [{"int": 1}]}, "polarity": "must_not"}, "data": {"flag": {"bool": false}}}
+ ]}}

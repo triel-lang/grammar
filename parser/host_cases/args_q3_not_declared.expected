@@ -1,0 +1,7 @@
+# Trace: 0 activate; 1 tick 09:00:10; 2 act transfer 09:00:10, without arguments.
+# No prohibition names the bare transfer: no monitor decides entry 2 (q1_bare_act_under_args), the
+# exit code is 5 and judge holds the action. This case runs with the library of the base too.
+triel check exit 5: NO DECISION: no monitor decides this action
+MONITOR 1 : NO ACTION
+MONITOR 2 : NO ACTION
+LAST ENTRY 2 : NO DECISION

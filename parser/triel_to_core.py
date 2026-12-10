@@ -12,6 +12,9 @@ Usage:
     python3 triel_to_core.py FILE.triel            # header lines and the core AST
     python3 triel_to_core.py --classify PATH ...   # ACCEPTED / REJECTED per file
     python3 triel_to_core.py --actions FILE.triel  # the actions of the prohibitions, as JSON
+    python3 triel_to_core.py --actions --values FILE.triel
+                                                   # the same, and the actions of the prohibitions in the
+                                                   # JSON form of a trace (monitor_values, composite_values)
 
 Exit codes: 0 accepted; 2 rejected, or an argparse usage error (a usage message, no REJECTED: line);
 1 a file that cannot be read or parsed, or --actions misused. With --classify, 0 if every file parses.
@@ -116,7 +119,7 @@ import calendar
 import json
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
 
@@ -1527,15 +1530,57 @@ def show_action(a) -> str:
     return a[1] + ("(" + ", ".join(arg(x) for x in a[2:]) + ")" if a[2:] else "")
 
 
-def monitored_actions(core):
-    """The objects that --actions prints for an accepted specification."""
+def trace_action(a):
+    """An action of the core in the JSON form of a trace (evaluator/README.md,
+    "The trace in JSON"), as the evaluator reads it there: the name for an
+    action without arguments, pay or pay(), and {"name": NAME, "args": [ARG,
+    ...]} otherwise. An argument that is a name (a subject, a factor, a field
+    of a record, a hidden factor) is {"name": "a.b"}: the evaluator matches it
+    as a name and never reads a value for it. A literal is the value as the
+    specification writes it, 1 as {"int": 1} and 1.50 as {"dec": "1.50"}, which
+    the evaluator compares by their value; a string is {"str": S}, a Boolean
+    {"bool": B}, a DATETIME {"time": T}, T in ISO-8601 UTC."""
+    if isinstance(a, str) or not a[2:]:
+        return str(a if isinstance(a, str) else a[1])
+
+    def arg(x):
+        if x[0] == "path":
+            return {"name": ".".join(str(n) for n in x[1:])}
+        if x[0] == "bool":
+            return {"bool": str(x[1]) == "true"}
+        if x[0] == "int":
+            return {"int": int(x[1])}
+        if x[0] == "dec":  # (dec M K): M / 10^K, with K >= 1 as the translator writes it
+            m, k = int(x[1]), int(x[2])
+            if k < 1:
+                return {"dec": f"{m * 10 ** -k}.0"}
+            digits = str(abs(m)).rjust(k + 1, "0")
+            return {"dec": ("-" if m < 0 else "") + digits[:-k] + "." + digits[-k:]}
+        if x[0] == "str":
+            return {"str": str(x[1])}
+        t = datetime(1970, 1, 1) + timedelta(seconds=x[1])  # (time T): the seconds since the epoch
+        return {"time": f"{t.year:04d}-{t.month:02d}-{t.day:02d}T{t.hour:02d}:{t.minute:02d}:{t.second:02d}Z"}
+
+    return {"name": str(a[1]), "args": [arg(x) for x in a[2:]]}
+
+
+def monitored_actions(core, values: bool = False):
+    """The objects that --actions prints for an accepted specification; with
+    values, those of --actions --values: every object has one more key,
+    monitor_values, the action of each of its monitors in the JSON form of a
+    trace (trace_action), and an object whose composite_prohibitions is not
+    empty one more, composite_values: for each term I of composite_prohibitions
+    the actions of the prohibitions of that subject and name inside term I,
+    found as composite_prohibitions finds them (through REF), in that form and
+    in the order of the text."""
     terms = next(x for x in core[1:] if x[0] == "terms")[1:]
     out = {}
 
     def pair(s, a):
         name = a if isinstance(a, str) else a[1]
         return out.setdefault((s, name), {"subject": s, "action": name, "monitors": [],
-                                          "monitor_actions": {}, "composite_prohibitions": []})
+                                          "monitor_actions": {}, "composite_prohibitions": [],
+                                          **({"monitor_values": {}} if values else {})})
 
     def inside(t, seen):
         """The prohibitions inside a composite term, through REF."""
@@ -1558,11 +1603,15 @@ def monitored_actions(core):
             p = pair(t[1], t[2])
             p["monitors"].append(i)
             p["monitor_actions"][str(i)] = show_action(t[2])
+            if values:
+                p["monitor_values"][str(i)] = trace_action(t[2])
         elif t[0] not in ("must", "may", "must_else", "on_breach"):
             for x in inside(t, {i - 1}):
                 p = pair(x[1], x[2])
                 if i not in p["composite_prohibitions"]:
                     p["composite_prohibitions"].append(i)
+                if values:
+                    p.setdefault("composite_values", {}).setdefault(str(i), []).append(trace_action(x[2]))
     return list(out.values())
 
 
@@ -1594,7 +1643,18 @@ def classify(paths):
 def actions_command(args) -> int:
     """--actions FILE: exit code 0 and the JSON array; 2 and the line REJECTED:
     as without flags, if the translator rejects the specification; 1 for a file
-    that cannot be read or does not parse, with the message on standard error."""
+    that cannot be read or does not parse, with the message on standard error.
+    With --values every element has one more key, monitor_values: for each
+    monitor I of monitors, under the key "I", the action of that prohibition in
+    the JSON form of a trace (trace_action); and an element whose
+    composite_prohibitions is not empty has composite_values: for each term I of
+    composite_prohibitions, under the key "I", the list of the actions of the
+    prohibitions of its subject and name inside that term, in the same form and
+    in the order of the text. A host compares them with the action it is about
+    to write as the evaluator does (formal/core/CORE.md, section 10.6, rule 14):
+    the same name, the same number of arguments, a name with the same name and
+    a value with a value of its kind, a number by its value, so that {"int": 1}
+    and {"dec": "1.0"} are equal."""
     if args.classify or len(args.paths) != 1:
         print("--actions takes one file and no other option", file=sys.stderr)
         return 1
@@ -1613,7 +1673,8 @@ def actions_command(args) -> int:
     if tr.rejected:
         print("\n".join(header(tr) + ["REJECTED: " + "; ".join(sorted(tr.rejected))]))
         return 2
-    objs = monitored_actions(tr.core)
+    objs = monitored_actions(tr.core, values=True) if getattr(args, "values", False) \
+        else monitored_actions(tr.core)
     print("[\n" + ",\n".join(json.dumps(o, ensure_ascii=False) for o in objs) + "\n]" if objs else "[]")
     return 0
 
@@ -1627,8 +1688,13 @@ def main() -> int:
     ap.add_argument("--actions", action="store_true",
                     help="print as JSON, for every action of a prohibition, the monitors that "
                          "decide it and the composite terms that hold a prohibition of it")
+    ap.add_argument("--values", action="store_true",
+                    help="with --actions: also the actions of the prohibitions in the JSON form of "
+                         "a trace, under the keys monitor_values and composite_values")
     ap.add_argument("paths", nargs="+")
     args = ap.parse_args()
+    if args.values and not args.actions:
+        ap.error("--values is an option of --actions")
     if args.actions:
         return actions_command(args)
     if args.classify:

@@ -3651,3 +3651,892 @@ def test_times_activation_holds_a_clock_or_a_reading_that_a_trace_cannot_print(t
         trace, _, reasons, _ = th.decide(fs, str(spec), record, [], store, no, "agent", "pay", h)
         assert reasons == [] and [x["time"] for x in trace["entries"]] == [text] * 4
         assert [x["event"]["kind"] for x in trace["entries"]] == ["activate", "arrive", "tick", "act"]
+
+
+# --- Stage 2.6k: actions with arguments -------------------------------------------
+#
+# The tests of the study 2.6g (research/host26g/REPORT.md on the branch research26g),
+# then the tests of stage 2.6k. A host declares, for each action it writes with
+# arguments, how many and of which types (spec_factors, declare). Without a
+# declaration the library is the library of the base: the tests above pass
+# unchanged, and the tests of this section whose names do not contain "args" pass
+# with the library of the base too.
+
+from triel_to_core import monitored_actions  # noqa: E402
+
+TRANSFER = [{"subject": "agent", "action": "transfer", "args": ["Integer"]}]
+ONE = [{"int": 1}]
+NOT_DECLARED = ("is not of the action that the host declares, agent {}: {}; ")
+CONTRADICTS = ("TERM {}: the prohibition of agent {} " + NOT_DECLARED
+               + "the host never writes it, so the prohibition would never apply")
+NOT_WRITTEN = "derived factor n: the event agent {} " + NOT_DECLARED + "the trace never has the event"
+NO_VALUES = ("the action has arguments, and the element of --actions has no monitor_values "
+             "(triel_to_core.py --actions --values): the monitors that decide it are not known")
+UNKNOWN = ("record {} of the history (agent transfer) has no arguments, and the host declares agent "
+           "transfer(Integer): its arguments are unknown, which is not an action without arguments")
+NOT_FLOAT = ("argument 1 of agent transfer: {} is a float, which is not exact: the host gives an int, a "
+             "Decimal or a decimal string")
+ANOTHER_TYPE = "argument 1 of agent transfer: {} is not a value of the declared type {}"
+
+
+def declared_factors(tmp_path, terms, factors="f : Boolean METADATA", derived=None, declare=TRANSFER,
+                     name="host_declared"):
+    """The file of a specification and its factors, read with the declaration."""
+    spec = (write_derived(tmp_path, terms, factors, derived, name) if derived
+            else write_spec(tmp_path, terms, factors, name))
+    return spec, th.spec_factors(spec.read_text(encoding="utf-8"), declare=declare)
+
+
+def values_pair(spec, action="transfer", subject="agent"):
+    """The element of triel_to_core.py --actions --values for the action."""
+    pairs = monitored_actions(translate(spec.read_text(encoding="utf-8")).core, values=True)
+    return next((p for p in pairs if (p["subject"], p["action"]) == (subject, action)), None)
+
+
+def A(name, *args):
+    """An action with arguments in the JSON form of a trace."""
+    return {"name": name, "args": list(args)}
+
+
+def act_trace(action, n=3, subject="agent"):
+    """A trace of n entries whose last entry is the act of action."""
+    trace = trace_of(n)
+    trace["entries"][-1] = entry(n - 1, {"kind": "act", "subject": subject, "action": action,
+                                        "polarity": "must_not"}, {})
+    return trace
+
+
+def values_of(actions, composite=(), name="transfer"):
+    """The element of --actions --values for agent NAME whose monitors 1, 2, ...
+    have these actions, in the JSON form of a trace."""
+    ms = list(range(1, len(actions) + 1))
+    return {"subject": "agent", "action": name, "monitors": ms,
+            "monitor_actions": {str(m): th.action_text(a) for m, a in zip(ms, actions)},
+            "composite_prohibitions": list(composite),
+            "monitor_values": {str(m): a for m, a in zip(ms, actions)}}
+
+
+def decided_not(i, action):
+    return (f"monitor TERM {i} did not decide on the action, and its action, {action}, is the action "
+            "of the trace")
+
+
+def unmatched(i, action):
+    return f"monitor TERM {i} did not decide on the action: arguments not matched (its action is {action})"
+
+
+def test_without_a_declaration_spec_factors_and_unwritten_are_those_of_the_base(tmp_path):
+    """Without a declaration a factor has no key "declared".
+
+    stage 2.6k: since stage 2.6e every factor also keeps the monitors (the key
+    "monitors"), which the base of the study did not have."""
+    spec = write_derived(tmp_path, f"agent MUST_NOT transfer(1) WHEN f == true;\n  {GUARD}",
+                         "f : Boolean METADATA", "n := COUNT ON agent transfer(1) WITHIN 1 HOUR")
+    fs = th.spec_factors(spec.read_text(encoding="utf-8"))
+    assert {k: sorted(f) for k, f in fs.items()} == {"f": ["derived", "max_age", "monitors", "stale", "type"]}
+    assert th.unwritten(fs) == [UNWRITTEN_ARGS.format("transfer(1)")]
+    record = {"time": th.exact(H0), "data": F_DATA}
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, [], {}, {"f": False}, "agent", "transfer",
+                                     H0 + 30)
+    assert trace is None and reasons == [UNWRITTEN_ARGS.format("transfer(1)")]
+
+
+def test_without_a_declaration_the_act_is_written_without_arguments(tmp_path):
+    spec = write_spec(tmp_path, "agent MUST_NOT transfer(1) WHEN f == true;\n  agent MUST_NOT pay WHEN f == true",
+                      "f : Boolean METADATA")
+    fs = th.spec_factors(spec.read_text(encoding="utf-8"))
+    record = {"time": th.exact(H0), "data": F_DATA}
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, [done(10, 10, action="transfer")], {},
+                                     {"f": False}, "agent", "transfer", H0 + 30)
+    assert reasons == []
+    assert [x["event"]["action"] for x in trace["entries"] if x["event"]["kind"] == "act"] == ["transfer"] * 2
+    code, lines = run_trace(tmp_path, spec, trace["entries"])
+    assert code == 5 and lines[-1] == "LAST ENTRY 4 : NO DECISION"
+
+
+def test_without_a_declaration_judge_holds_a_monitor_with_arguments_as_before():
+    # the act of a host that declares nothing has no arguments: monitor_values, if the element has
+    # them, are not read, and a monitor that did not decide holds the action
+    pair = dict(pair_of(1, 2), monitor_values={"1": "pay", "2": {"name": "pay", "args": [{"int": 1}]}})
+    assert judged(0, full(3, 1, 2), pair=pair) == []
+    assert judged(0, full(3, 1), pair=pair) == [missing(2)]
+    assert judged(0, full(3, 1, 2, 3), pair=pair) == [extra([3])]
+
+
+def test_judge_args_the_monitors_of_an_action_are_those_of_the_same_arguments():
+    one, two = A("transfer", {"int": 1}), A("transfer", {"int": 2})
+    pair = values_of([one, two, A("transfer", {"dec": "1.00"})])
+    last = lambda *terms: report(last_line(2, *allow(*terms)))  # noqa: E731
+    # transfer(1): exactly the monitors of the number 1, however it is written; TERM 2 is of
+    # another action and neither is asked for nor may be named
+    assert th.judge(0, last(1, 3), "", act_trace(one), pair, 10) == []
+    assert th.judge(0, last(1, 3), "", act_trace(A("transfer", {"dec": "1.0"})), pair, 10) == []
+    assert th.judge(0, last(1), "", act_trace(one), pair, 10) == [decided_not(3, "transfer(1.00)")]
+    assert th.judge(0, last(1, 2, 3), "", act_trace(one), pair, 10) == [extra([2])]
+    # transfer(2): TERM 2 alone
+    assert th.judge(0, last(2), "", act_trace(two), pair, 10) == []
+    assert th.judge(0, last(1, 3), "", act_trace(two), pair, 10) == [decided_not(2, "transfer(2)"),
+                                                                    extra([1, 3])]
+    # transfer(3): no monitor decides it
+    three = act_trace(A("transfer", {"int": 3}))
+    assert th.judge(5, report(last_line(2)), "", three, pair, 10) == [
+        "triel check exit 5: NO DECISION: no monitor decides this action"]
+    assert th.judge(0, last(1), "", three, pair, 10) == [extra([1])]
+    assert th.judge(0, report(last_line(2)), "", three, pair, 10) == [C0 + "no monitor decided on the action"]
+    # a BLOCK of a monitor of the action
+    assert th.judge(3, report(last_line(2, (1, "ALLOW"), (3, "BLOCK"))), "", act_trace(one), pair, 10) == [
+        "triel check exit 3: BLOCK: monitor TERM 3 blocks the action"]
+    # a composite term that prohibits the name holds every action of the name, as before
+    assert th.judge(0, last(1), "", act_trace(one), values_of([one, two], composite=[5]), 10) == [
+        "the action is named in a prohibition inside the composite term TERM 5, which no monitor decides"]
+
+
+def test_judge_args_holds_on_a_monitor_of_another_shape():
+    one = A("transfer", {"int": 1})
+    out = report(last_line(2, *allow(1)))
+    # a monitor with other values in the same places is the monitor of another action
+    for same in (A("transfer", {"int": 2}), A("transfer", {"dec": "2.5"}), A("transfer", {"int": -1})):
+        assert th.judge(0, out, "", act_trace(one), values_of([one, same]), 10) == []
+    # a monitor of the name without arguments, with another number of arguments, or with an
+    # argument of another kind, would never decide what this host writes: held
+    for other in ("transfer", A("transfer", {"int": 1}, {"int": 2}), A("transfer", {"str": "1"}),
+                  A("transfer", {"name": "supplier"}), A("transfer", {"bool": True}),
+                  A("transfer", {"time": "2027-01-01T00:00:00Z"})):
+        pair = values_of([one, A("transfer", {"int": 2}), other])
+        assert th.judge(0, out, "", act_trace(one), pair, 10) == [unmatched(3, th.action_text(other))]
+    assert th.action_text("transfer") == "transfer"
+    assert th.action_text(A("pay", {"name": "supplier"}, {"str": 'a"b'}, {"bool": True},
+                            {"dec": "-1.50"})) == 'pay(supplier, "a\\"b", true, -1.50)'
+
+
+def test_judge_args_needs_the_element_of_actions_values():
+    one = A("transfer", {"int": 1})
+    out = report(last_line(2, *allow(1)))
+    plain = {k: v for k, v in values_of([one]).items() if k != "monitor_values"}
+    assert th.judge(0, out, "", act_trace(one), plain, 10) == [extra([1]), NO_VALUES]
+    short = dict(values_of([one, one]), monitor_values={"1": one})
+    assert th.judge(0, out, "", act_trace(one), short, 10) == [extra([1]), NO_VALUES]
+    other = values_of([A("pay", {"int": 1})], name="pay")
+    assert th.judge(0, out, "", act_trace(one), other, 10) == [
+        extra([1]), "the element of --actions is for agent pay, not for the action of the trace, agent transfer(1)"]
+    assert th.judge(0, out, "", act_trace(one, subject="supplier"), values_of([one]), 10) == [
+        extra([1]), "the element of --actions is for agent transfer, not for the action of the trace, "
+                    "supplier transfer(1)"]
+    assert th.judge(0, out, "", act_trace(one), None, 10) == [extra([1])]
+    # an action that is not an action of a trace is the same as nothing
+    for bad in ({"name": "transfer"}, {"name": "transfer", "args": [1]}, {"name": "transfer", "args": [{}]}):
+        assert not th.same_action(bad, bad)
+    assert th.judge(0, out, "", act_trace({"name": "transfer", "args": [1]}), values_of([one]), 10) == [
+        unmatched(1, "transfer(1)"), extra([1])]
+
+
+def test_args_same_action_agrees_with_the_evaluator(tmp_path):
+    """For every act of a trace, the monitors that the evaluator has decide it
+    are those whose action in --actions --values is the same action by
+    same_action: the rule of judge is the rule of the evaluator."""
+    terms = ["pay", "transfer(1)", "transfer(1.0)", "transfer(2)", "transfer(-1.50, 2)", 'refund("x")',
+             'refund("caf\\u00E9")', "pay(supplier)", "pay(f)", "ship(r.q)", "set(true)",
+             'plan(DATETIME("2027-01-01T00:00:00Z"))', 'transfer("1")', 'pay("supplier")', "transfer(1, 2)",
+             "pay()", 'refund("cafe\\u0301")']
+    spec = write_spec(tmp_path, ";\n  ".join(f"agent MUST_NOT {a} WHEN f == true" for a in terms),
+                      "f : Boolean METADATA,\n  r : Record { q : Integer } METADATA")
+    pairs = monitored_actions(translate(spec.read_text(encoding="utf-8")).core, values=True)
+    values = {int(i): v for p in pairs for i, v in p["monitor_values"].items()}
+    assert sorted(values) == list(range(1, len(terms) + 1))
+    acts = ["pay", A("pay"), A("transfer", {"int": 1}), A("transfer", {"dec": "1.0"}),
+            A("transfer", {"dec": "1.00"}), A("transfer", {"int": 2}), A("transfer", {"int": 3}),
+            A("transfer", {"dec": "-1.5"}, {"dec": "2.0"}), A("transfer", {"int": 2}, {"dec": "-1.5"}),
+            A("refund", {"str": "x"}), A("refund", {"str": "X"}), A("refund", {"str": "café"}),
+            A("refund", {"str": "cafe\u0301"}), A("pay", {"name": "supplier"}), A("pay", {"str": "supplier"}),
+            A("pay", {"name": "f"}), A("pay", {"bool": False}), A("ship", {"name": "r.q"}),
+            A("ship", {"int": 7}), A("set", {"bool": True}), A("set", {"bool": False}),
+            A("plan", {"time": "2027-01-01T00:00:00Z"}), A("plan", {"time": "2027-01-01T00:00:01Z"}),
+            A("transfer", {"str": "1"}), A("transfer", {"int": 1}, {"int": 2}), A("transfer", {"name": "f"})]
+    data = {"f": {"bool": False}, "r": {"record": {"q": {"int": 7}}}}
+    entries = [entry(ACT, {"kind": "activate"}, data)]
+    for a in acts:
+        entries += [entry("2026-11-13T09:00:10Z", TICK, data),
+                    entry("2026-11-13T09:00:10Z", {"kind": "act", "subject": "agent", "action": a,
+                                                   "polarity": "must_not"}, data)]
+    p = tmp_path / "acts.json"
+    p.write_text(json.dumps({"scenario": "acts", "spec": str(spec), "entries": entries}), encoding="utf-8")
+    code, lines = triel.check(str(spec), str(p))
+    assert code == 0, lines
+    deciding = {2 * k: set() for k in range(1, len(acts) + 1)}
+    for o in map(triel.report_json, lines):
+        if o["line"] == "MONITOR":
+            for d in o["decisions"]:
+                deciding[d["entry"]].add(o["term"])
+    for k, a in enumerate(acts, 1):
+        assert deciding[2 * k] == {i for i, v in values.items() if th.same_action(v, a)}, a
+    # and the rule is not empty: some acts are decided by two monitors, some by none
+    assert deciding[2] == deciding[4] == {1, 16} and deciding[6] == deciding[8] == deciding[10] == {2, 3}
+    undecided = [k for k in range(1, len(acts) + 1) if not deciding[2 * k]]
+    assert [acts[k - 1] for k in undecided] == [
+        A("transfer", {"int": 3}), A("transfer", {"int": 2}, {"dec": "-1.5"}), A("refund", {"str": "X"}),
+        A("pay", {"bool": False}), A("ship", {"int": 7}), A("set", {"bool": False}),
+        A("plan", {"time": "2027-01-01T00:00:01Z"}), A("transfer", {"name": "f"})]
+
+
+def test_decide_args_writes_the_acts_with_their_arguments(tmp_path):
+    """The acts of the history and of the decision are written with their
+    arguments, and judge allows the action by the monitor of its arguments.
+
+    stage 2.6k: since stage 2.6e an act of a record without "placed" is written
+    at its execution rounded down: the second act, executed 22.5 s after the
+    activation, stands at 22, not at 23, after a second tick at 22."""
+    spec, fs = declared_factors(tmp_path, "agent MUST_NOT transfer(1) WHEN f == true;\n"
+                                          "  agent MUST_NOT transfer(2) WHEN f == true")
+    assert th.declared(fs) == {"signatures": {"agent": {"transfer": ["Integer"]}}, "reasons": [],
+                               "actions": [["agent", A("transfer", {"int": 1})],
+                                           ["agent", A("transfer", {"int": 2})]]}
+    assert json.loads(json.dumps(fs)) == fs  # a host keeps the dict as JSON
+    record, store, reasons = th.activation(fs, {"f": False}, H0)
+    assert reasons == []
+    history = [done(10, 10, action="transfer", args=ONE),
+               done(20, "22.5", action="transfer", args=[{"int": 2}])]
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, history, store, {"f": False}, "agent",
+                                     "transfer", H0 + 30, args=[1])
+    assert reasons == []
+    assert [(x["time"][-3:-1], x["event"]["action"]) for x in trace["entries"] if x["event"]["kind"] == "act"] \
+        == [("10", A("transfer", {"int": 1})), ("22", A("transfer", {"int": 2})), ("30", A("transfer", {"int": 1}))]
+    assert _host_ticks(trace) == [] and len(trace["entries"]) == 8  # with the second tick of the second act
+    code, lines = run_trace(tmp_path, spec, trace["entries"])
+    assert code == 0 and lines[-1] == "LAST ENTRY 7 : MONITOR 1 ALLOW", lines
+    out = json.dumps([triel.report_json(x) for x in lines])
+    assert th.judge(code, out, "", trace, values_pair(spec), 10) == []
+    # the element of --actions without the values does not allow an action with arguments
+    plain = {k: v for k, v in values_pair(spec).items() if k != "monitor_values"}
+    assert th.judge(code, out, "", trace, plain, 10) == [extra([1]), NO_VALUES]
+
+
+@pytest.mark.parametrize("types, args, values", [
+    (["Integer"], [7], [{"int": 7}]),
+    (["Integer"], [-7], [{"int": -7}]),
+    (["Decimal"], [7], [{"dec": "7.0"}]),
+    (["Decimal"], ["-1.50"], [{"dec": "-1.50"}]),
+    (["Decimal"], [Decimal("2.5")], [{"dec": "2.5"}]),
+    (["String"], ['café "x"'], [{"str": 'café "x"'}]),
+    (["Boolean"], [True], [{"bool": True}]),
+    (["DateTime"], ["2027-01-01T00:00:00Z"], [{"time": "2027-01-01T00:00:00Z"}]),
+    (["DateTime"], [datetime(2027, 1, 1, tzinfo=timezone.utc)], [{"time": "2027-01-01T00:00:00Z"}]),
+    (["Name"], ["supplier"], [{"name": "supplier"}]),
+    (["Name"], ["r.q"], [{"name": "r.q"}]),
+    (["Integer", "String", "Name"], (1, "x", "f"), [{"int": 1}, {"str": "x"}, {"name": "f"}]),
+], ids=["an int", "a negative int", "an int for a Decimal", "a decimal string", "a Decimal", "a string",
+        "a bool", "an ISO time", "a datetime", "a name", "a path", "three arguments"])
+def test_decide_args_types_the_values_of_the_host_by_the_declaration(tmp_path, types, args, values):
+    declare = [{"subject": "agent", "action": "transfer", "args": types}]
+    spec, fs = declared_factors(tmp_path, "agent MUST_NOT pay WHEN f == true", declare=declare)
+    record = {"time": th.exact(H0), "data": F_DATA}
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, [], {}, {"f": False}, "agent", "transfer",
+                                     H0 + 30, args=args)
+    assert reasons == [] and trace["entries"][-1]["event"]["action"] == A("transfer", *values)
+    assert th.arguments(fs, "agent", "transfer", args) == (values, [])
+    assert th.history_arguments(fs, [done(10, 11, action="transfer", args=values)]) == []
+
+
+@pytest.mark.parametrize("types, args, reason", [
+    (["Integer"], ["1"], ANOTHER_TYPE.format("'1'", "Integer")),
+    (["Integer"], [True], ANOTHER_TYPE.format("True", "Integer")),
+    (["Integer"], [1.0], NOT_FLOAT.format("1.0")),
+    (["Decimal"], [1.5], NOT_FLOAT.format("1.5")),
+    (["Decimal"], ["1e3"], ANOTHER_TYPE.format("'1e3'", "Decimal")),
+    (["String"], [1], ANOTHER_TYPE.format("1", "String")),
+    (["String"], ["cafe\u0301"],
+     "argument 1 of agent transfer: a string that is not in Unicode NFC, and it is never normalised"),
+    (["String"], ["\ud800"], "argument 1 of agent transfer: a string with a surrogate"),
+    (["Boolean"], [1], ANOTHER_TYPE.format("1", "Boolean")),
+    (["DateTime"], ["2027-01-01"], ANOTHER_TYPE.format("'2027-01-01'", "DateTime")),
+    (["DateTime"], ["2027-01-01T00:00:00.5Z"], ANOTHER_TYPE.format("'2027-01-01T00:00:00.5Z'", "DateTime")),
+    (["Name"], ["a b"], "argument 1 of agent transfer: 'a b' is not a name"),
+    (["Name"], [1], "argument 1 of agent transfer: 1 is not a name"),
+    (["Integer"], [None], "argument 1 of agent transfer: no value"),
+    (["Integer"], [], "the action agent transfer: 0 arguments, and the host declares agent transfer(Integer)"),
+    (["Integer"], [1, 2], "the action agent transfer: 2 arguments, and the host declares agent transfer(Integer)"),
+    (["Integer", "String"], [1],
+     "the action agent transfer: 1 argument, and the host declares agent transfer(Integer, String)"),
+    (["Integer"], None, "the action agent transfer: no arguments, and the host declares agent "
+                        "transfer(Integer): unknown arguments are not no arguments"),
+    (["Integer"], 1, "the action agent transfer: its arguments are not a list: 1"),
+], ids=["a string for an Integer", "a bool for an Integer", "a float for an Integer", "a float for a Decimal",
+        "an exponent", "an int for a String", "a string not in NFC", "a surrogate", "an int for a Boolean",
+        "a date", "a fraction of a second", "not a name", "an int for a Name", "None", "no argument",
+        "two for one", "one for two", "no arguments at all", "not a list"])
+def test_decide_args_holds_arguments_that_are_not_those_of_the_declaration(tmp_path, types, args, reason):
+    declare = [{"subject": "agent", "action": "transfer", "args": types}]
+    spec, fs = declared_factors(tmp_path, "agent MUST_NOT pay WHEN f == true", declare=declare)
+    record = {"time": th.exact(H0), "data": F_DATA}
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, [], {}, {"f": False}, "agent", "transfer",
+                                     H0 + 30, args=args)
+    assert trace is None and reasons == [reason]
+    ticket, _, reasons = th.decide_next({}, fs, str(spec), record, [], {}, {"f": False}, "agent",
+                                        "transfer", H0 + 30, args=args)
+    assert ticket is None and reasons == [reason]
+    # arguments for an action that the host does not declare are held too
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, [], {}, {"f": False}, "agent", "pay",
+                                     H0 + 30, args=[1])
+    assert trace is None and reasons == [
+        "the action agent pay: the host gives arguments for it and does not declare it with arguments"]
+
+
+@pytest.mark.parametrize("terms, declare, reasons", [
+    ("agent MUST_NOT transfer WHEN f == true", TRANSFER,
+     [CONTRADICTS.format(1, "transfer", "transfer(Integer)", "it has no arguments")]),
+    ("agent MUST_NOT transfer(1) WHEN f == true;\n  agent MUST_NOT transfer(1, 2) WHEN f == true", TRANSFER,
+     [CONTRADICTS.format(2, "transfer(1, 2)", "transfer(Integer)", "it has 2 arguments")]),
+    ('agent MUST_NOT transfer("1") WHEN f == true;\n  agent MUST_NOT transfer(1.5) WHEN f == true', TRANSFER,
+     [CONTRADICTS.format(1, 'transfer("1")', "transfer(Integer)", "its argument 1 is not an Integer"),
+      CONTRADICTS.format(2, "transfer(1.5)", "transfer(Integer)", "its argument 1 is not an Integer")]),
+    ('agent MUST_NOT pay("supplier") WHEN f == true;\n  agent MUST_NOT pay(supplier) WHEN f == true',
+     [{"subject": "agent", "action": "pay", "args": ["Name"]}],
+     [CONTRADICTS.format(1, 'pay("supplier")', "pay(Name)", "its argument 1 is not a name")]),
+    ("agent MUST_NOT refund(supplier, true) WHEN f == true",
+     [{"subject": "agent", "action": "refund", "args": ["String", "DateTime"]}],
+     [CONTRADICTS.format(1, "refund(supplier, true)", "refund(String, DateTime)", "its argument 1 is not a String")]),
+    ('agent MUST_NOT refund("cafe\\u0301") WHEN f == true',
+     [{"subject": "agent", "action": "refund", "args": ["String"]}],
+     [CONTRADICTS.format(1, 'refund("cafe\\769")', "refund(String)",
+                         "its argument 1 is a string that is not in Unicode NFC")]),
+    ("agent MUST_NOT pay WHEN f == true;\n  (agent MUST_NOT transfer WHEN f == true) THEN (agent MAY pay)",
+     TRANSFER, [CONTRADICTS.format(2, "transfer", "transfer(Integer)", "it has no arguments")]),
+    ("agent MUST_NOT pay WHEN f == true", {"agent": {"transfer": ["Integer"]}},
+     ["the declaration of the host is not a list: {'agent': {'transfer': ['Integer']}}"]),
+    ("agent MUST_NOT pay WHEN f == true",
+     ["transfer", {"subject": "agent", "action": "transfer"},
+      {"subject": "agent", "action": "transfer(1)", "args": ["Integer"]},
+      {"subject": "agent", "action": "transfer", "args": []},
+      {"subject": "agent", "action": "transfer", "args": ["Float"]},
+      {"subject": "agent", "action": "transfer", "args": "Integer"},
+      {"subject": "agent", "action": "transfer", "args": ["Integer"]},
+      {"subject": "agent", "action": "transfer", "args": ["Decimal"]}],
+     ["the declaration of the host, element 0: not an object with the keys subject, action and args: 'transfer'",
+      "the declaration of the host, element 1: not an object with the keys subject, action and args: "
+      "{'subject': 'agent', 'action': 'transfer'}",
+      "the declaration of the host, element 2: subject and action are names: 'agent', 'transfer(1)'",
+      "the declaration of the host, element 3: args is a list, not empty, of the types Integer, Decimal, "
+      "String, Boolean, DateTime, Name: []",
+      "the declaration of the host, element 4: args is a list, not empty, of the types Integer, Decimal, "
+      "String, Boolean, DateTime, Name: ['Float']",
+      "the declaration of the host, element 5: args is a list, not empty, of the types Integer, Decimal, "
+      "String, Boolean, DateTime, Name: 'Integer'",
+      "the declaration of the host, element 7: the action agent transfer is declared twice"]),
+], ids=["without arguments", "another number", "another type", "a string for a name", "a name for a string",
+        "a string not in NFC", "inside a composite term", "not a list", "elements that cannot be read"])
+def test_args_a_declaration_that_the_specification_contradicts_holds_every_action(tmp_path, terms, declare,
+                                                                                  reasons):
+    spec, fs = declared_factors(tmp_path, terms, declare=declare)  # never an exception of spec_factors
+    assert th.declaration(fs) == reasons
+    record, store, got = th.activation(fs, {"f": False}, H0)
+    assert got == reasons
+    for action in ("open", "withdraw"):  # every action, also one that the specification does not name
+        trace, _, got, _ = th.decide(fs, str(spec), record, [], store, {"f": False}, "agent", action,
+                                     H0 + 30)
+        assert trace is None and got == reasons
+        ticket, _, got = th.decide_next({}, fs, str(spec), record, [], store, {"f": False}, "agent",
+                                        action, H0 + 30)
+        assert ticket is None and got == reasons
+
+
+def test_args_what_the_declaration_does_not_refuse(tmp_path):
+    """Another subject, other values and a number written otherwise are not
+    refused.
+
+    stage 2.6k: by decision 5 of the stage an obligation or a permission that
+    names the declared action otherwise than the host writes it holds every
+    action, as a prohibition does: the specification of the study, with MUST
+    transfer and MAY transfer("x"), is now refused by its terms 5 and 6, and the
+    rest of the test is that specification without them, and with an obligation
+    and a permission that name the action as the host writes it."""
+    terms = ("agent MUST_NOT transfer(1) WHEN f == true;\n  agent MUST_NOT transfer(1.0) WHEN f == true;\n"
+             "  agent MUST_NOT transfer(-7) WHEN f == true;\n  supplier MUST_NOT transfer WHEN f == true;\n"
+             '  agent MUST transfer BY DATETIME("2026-11-14T09:00:00Z");\n  agent MAY transfer("x")')
+    spec, fs = declared_factors(tmp_path, terms)
+    assert th.declaration(fs) == [
+        "TERM 5: the obligation of agent transfer is not of the action that the host declares, agent "
+        "transfer(Integer): it has no arguments; the host never writes it, so the obligation would never be "
+        "fulfilled",
+        'TERM 6: the permission of agent transfer("x") is not of the action that the host declares, agent '
+        "transfer(Integer): its argument 1 is not an Integer; the host never writes it, so the permission "
+        "would never apply"]
+    terms = ("agent MUST_NOT transfer(1) WHEN f == true;\n  agent MUST_NOT transfer(1.0) WHEN f == true;\n"
+             "  agent MUST_NOT transfer(-7) WHEN f == true;\n  supplier MUST_NOT transfer WHEN f == true;\n"
+             '  agent MUST transfer(2) BY DATETIME("2026-11-14T09:00:00Z");\n  agent MAY transfer(3.0)')
+    spec, fs = declared_factors(tmp_path, terms)
+    assert th.declaration(fs) == []
+    assert th.declared(fs)["actions"] == [["agent", A("transfer", {"int": 1})],
+                                          ["agent", A("transfer", {"int": -7})]]
+    assert th.signature(fs, "agent", "transfer") == ["Integer"]
+    assert th.signature(fs, "supplier", "transfer") is None and th.signature(fs, "agent", "pay") is None
+    record = {"time": th.exact(H0), "data": F_DATA}
+    # the other subject writes its action without arguments, as before
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, [], {}, {"f": False}, "supplier", "transfer",
+                                     H0 + 30)
+    assert reasons == [] and trace["entries"][-1]["event"]["action"] == "transfer"
+    code, lines = run_trace(tmp_path, spec, trace["entries"])
+    assert code == 0 and lines[-1] == "LAST ENTRY 2 : MONITOR 4 ALLOW"
+    out = json.dumps([triel.report_json(x) for x in lines])
+    assert th.judge(code, out, "", trace, values_pair(spec, subject="supplier"), 10) == []
+
+
+@pytest.mark.parametrize("terms, derived, reasons", [
+    (f"agent MUST_NOT transfer(1) WHEN 2 <= n;\n  {GUARD}", "n := COUNT ON agent transfer(1) WITHIN 1 HOUR", []),
+    (f"agent MUST_NOT transfer(1) WHEN 2 <= n;\n  {GUARD}", "n := COUNT ON agent transfer(1.0) WITHIN 1 HOUR", []),
+    (f"agent MUST_NOT transfer(1) WHEN 2 <= n;\n  {GUARD}", "n := COUNT ON agent transfer WITHIN 1 HOUR",
+     [NOT_WRITTEN.format("transfer", "transfer(Integer)", "it has no arguments")]),
+    (f"agent MUST_NOT transfer(1) WHEN 2 <= n;\n  {GUARD}", "n := COUNT ON agent transfer(1, 2) WITHIN 1 HOUR",
+     [NOT_WRITTEN.format("transfer(1, 2)", "transfer(Integer)", "it has 2 arguments")]),
+    (f"agent MUST_NOT transfer(1) WHEN 2 <= n;\n  {GUARD}", 'n := COUNT ON agent transfer("1") WITHIN 1 HOUR',
+     [NOT_WRITTEN.format('transfer("1")', "transfer(Integer)", "its argument 1 is not an Integer")]),
+    ("agent MUST_NOT transfer(1) WHEN n == true;\n  agent MUST_NOT withdraw WHEN n == true",
+     "n := RUNNING ON agent transfer(1) WITHIN 1 HOUR RESET ON agent transfer",
+     [NOT_WRITTEN.format("transfer", "transfer(Integer)", "it has no arguments")]),
+    ("agent MUST_NOT transfer(1) WHEN n == true;\n  agent MUST_NOT withdraw WHEN n == true",
+     "n := RUNNING ON agent transfer(1) WITHIN 1 HOUR RESET ON agent transfer(2, 3)",
+     [NOT_WRITTEN.format("transfer(2, 3)", "transfer(Integer)", "it has 2 arguments")]),
+    (f"agent MUST_NOT transfer(1) WHEN 2 <= n;\n  {GUARD}", "n := COUNT ON agent transfer(3) WITHIN 1 HOUR",
+     [UNWRITTEN_ACTION.format("transfer(3)")]),
+    (f"agent MUST_NOT transfer(1) WHEN 2 <= n;\n  (agent MUST_NOT transfer(1) WHEN f == true) THEN (agent MAY pay);"
+     f"\n  {GUARD}", "n := COUNT ON agent transfer(1) WITHIN 1 HOUR", [UNWRITTEN_ACTION.format("transfer(1)")]),
+    ("agent MUST_NOT transfer(1) WHEN n == true;\n  agent MUST_NOT withdraw WHEN n == true",
+     "n := RECENT ON ARRIVAL f WITHIN 60 SECONDS", [UNWRITTEN_ARRIVAL]),
+    (f"agent MUST_NOT transfer(1) WHEN 2 <= n;\n  agent MUST_NOT pay(1) WHEN f == true;\n  {GUARD}",
+     "n := COUNT ON agent pay(1) WITHIN 1 HOUR", [UNWRITTEN_ARGS.format("pay(1)")]),
+], ids=["written", "written, the number by its value", "the event without arguments", "another number",
+        "another type", "a reset without arguments", "a reset with another number", "no monitor",
+        "named in a composite term", "an arrival without MAX_AGE", "an action that is not declared"])
+def test_args_unwritten_refuses_the_events_that_the_library_does_not_write(tmp_path, terms, derived, reasons):
+    spec, fs = declared_factors(tmp_path, terms, derived=derived)
+    assert th.declaration(fs) == [] and th.unwritten(fs) == reasons
+    record, store, got = th.activation(fs, {"f": False}, H0)
+    assert got == reasons
+    trace, _, got, _ = th.decide(fs, str(spec), record, [], store, {"f": False}, "agent", "withdraw", H0 + 30)
+    assert (trace is None, got) == (bool(reasons), reasons)
+
+
+def test_args_a_history_that_does_not_say_which_action_was_executed_holds_every_action(tmp_path):
+    spec, fs = declared_factors(tmp_path, "agent MUST_NOT transfer(1) WHEN f == true;\n"
+                                          "  agent MUST_NOT pay WHEN f == true")
+    record = {"time": th.exact(H0), "data": F_DATA}
+
+    def held(history, factors=fs):
+        trace, _, reasons, _ = th.decide(factors, str(spec), record, history, {}, {"f": False}, "agent",
+                                         "pay", H0 + 100)
+        assert (trace is None) == bool(reasons)
+        return reasons
+    assert held([done(10, 11, action="transfer", args=ONE), done(20, 21)]) == []
+    # recorded before the host declared the action: unknown arguments are not "no arguments"
+    assert held([done(10, 11, action="transfer")]) == [UNKNOWN.format(0)]
+    assert held([done(10, 11), done(20, 21, action="transfer"), done(30, 31, action="transfer")]) == [
+        UNKNOWN.format(1)]
+    assert th.history_arguments(fs, [done(10, 11, action="transfer")]) == [UNKNOWN.format(0)]
+    # arguments that are not values of the trace of the declared types
+    for bad in ([], [1], [{"int": 1}, {"int": 2}], [{"dec": "1.0"}], [{"str": "1"}], [{"int": True}], "1", None,
+                [{"int": 1, "dec": "1.0"}]):
+        assert held([done(10, 11, action="transfer", args=bad)]) == [
+            "record 0 of the history (agent transfer): its arguments are not values of the trace for agent "
+            f"transfer(Integer): {bad!r}"]
+    # arguments of an action that the host does not declare, or no longer declares
+    undeclared = ("record 0 of the history (agent pay) has arguments, and the host does not declare the "
+                  "action with arguments: the trace cannot say which action was executed")
+    assert held([done(10, 11, args=ONE)]) == [undeclared]
+    plain = th.spec_factors(spec.read_text(encoding="utf-8"))
+    assert held([done(10, 11, args=ONE)], plain) == [undeclared]
+    assert held([done(10, 11)], plain) == []
+
+
+def test_decide_next_args_the_ticket_and_the_records_carry_the_arguments(tmp_path):
+    """The ticket, the action that waits and the record of the history carry
+    the arguments, and the next decision has the act with them.
+
+    stage 2.6k: since stage 2.6e (third part) the record of settle carries
+    "placed", the time of the tick of its decision, and a later trace writes its
+    act right after that tick: the act of the first record, executed a second
+    after its decision, has no second tick, and the second trace has 5 entries,
+    not 6."""
+    spec, fs = declared_factors(tmp_path, "agent MUST_NOT transfer(1) WHEN f == true;\n"
+                                          "  agent MUST_NOT transfer(2) WHEN f == true")
+    pair = values_pair(spec)
+    record = {"time": th.exact(H0), "data": F_DATA}
+    ticket, store, reasons = th.decide_next({}, fs, str(spec), record, [], {}, {"f": False}, "agent",
+                                            "transfer", H0 + 10, args=[1])
+    assert reasons == [] and ticket["args"] == ONE and ticket["action"] == "transfer"
+    reasons, seq = th.admit({}, ticket, 0, report(last_line(2, *allow(1))), "", pair, 10)
+    assert reasons == [] and seq == {"pending": dict(pending(ticket), args=ONE), "turn": 0}
+    # the outcome of the same name with other arguments, or without them, is not that of the action that waits
+    for other in (dict(ticket, args=[{"int": 2}]), {k: v for k, v in ticket.items() if k != "args"}):
+        with pytest.raises(th.HostError, match=NOT_THIS):
+            th.settle(seq, [], other, H0 + 11)
+    seq, history = th.settle(seq, [], ticket, H0 + 11)
+    assert history == [dict(done(10, 11, action="transfer"), placed=ticket["placed"], args=ONE)] and \
+        seq == {"pending": None, "turn": 1}
+    # the next decision has the act of the history with its arguments; all of it is JSON
+    seq, history = json.loads(json.dumps([seq, history]))
+    ticket2, store, reasons = th.decide_next(seq, fs, str(spec), record, history, store, {"f": False},
+                                             "agent", "transfer", H0 + 20, args=[2])
+    assert reasons == [] and json.loads(json.dumps(ticket2)) == ticket2
+    assert [x["event"]["action"] for x in ticket2["trace"]["entries"] if x["event"]["kind"] == "act"] == [
+        A("transfer", {"int": 1}), A("transfer", {"int": 2})]
+    # admit judges the action of the ticket with its arguments: transfer(2) is decided by TERM 2
+    assert len(ticket2["trace"]["entries"]) == 5  # the first act stands right after its tick, at its "placed"
+    assert th.admit(seq, ticket2, 0, report(last_line(4, *allow(1))), "", pair, 10) == (
+        [decided_not(2, "transfer(2)"), extra([1])], seq)
+    reasons, seq = th.admit(seq, ticket2, 0, report(last_line(4, *allow(2))), "", pair, 10)
+    assert reasons == [] and seq["pending"]["args"] == [{"int": 2}]
+    # an action not executed never enters the history
+    assert th.settle(seq, history, ticket2, None) == ({"pending": None, "turn": 2}, history)
+    # an action without arguments of the same host has a ticket and records as before
+    spec2, fs2 = declared_factors(tmp_path, "agent MUST_NOT pay WHEN f == true", name="bare")
+    ticket3, _, reasons = th.decide_next({}, fs2, str(spec2), record, [], {}, {"f": False}, "agent", "pay", H0 + 10)
+    assert reasons == [] and "args" not in ticket3
+    reasons, seq3 = th.admit({}, ticket3, 0, report(last_line(2, *allow(1))), "", pair_of(1), 10)
+    assert reasons == [] and seq3 == {"pending": pending(ticket3), "turn": 0}
+    assert th.settle(seq3, [], ticket3, H0 + 11)[1] == [dict(done(10, 11), placed=ticket3["placed"])]
+
+
+def test_args_one_action_at_a_time_and_whole_seconds_hold_with_arguments(tmp_path):
+    """One action at a time and the whole seconds of the trace hold with
+    arguments as without.
+
+    stage 2.6k: since stage 2.6e an act is written at its execution rounded
+    down, and a derived factor is held by its value: the act of transfer(1)
+    executed at 10.2 s stands at 10, and n is 0 at 70.6 s by the exact times and
+    in the trace, so the study's reason "... is more than 60 s before the host
+    clock ..." is gone; two acts at 10.9 s and 10.95 s, both written at 10, give
+    n the value 1 by the exact times and 0 or 2 in every trace, and the reason is
+    "derived factor n: A by the exact times, B in the trace: decide again
+    later". And since stage 2.6e decide holds a decision on a history executed
+    later than the host clock for a specification with a block DERIVED
+    (out_of_contract), with the reason that decide_next gives: decide_next gives
+    it twice."""
+    spec, fs = declared_factors(
+        tmp_path, f"agent MUST_NOT transfer(1) WHEN 2 <= n;\n  agent MUST_NOT transfer(2) WHEN 2 <= n;\n  {GUARD}",
+        derived="n := COUNT ON agent transfer(1) WITHIN 60 SECONDS")
+    record = {"time": th.exact(H0), "data": F_DATA}
+
+    def decide(history, s, action="withdraw", **kw):
+        return th.decide(fs, str(spec), record, history, {}, {"f": False}, "agent", action,
+                         H0 + Decimal(str(s)), **kw)
+
+    def one(d, e):
+        return done(d, e, action="transfer", args=ONE)
+
+    def two(d, e):
+        return done(d, e, action="transfer", args=[{"int": 2}])
+    # a history out of turn
+    assert decide([one(10, 20), one(15, 16)], 100)[2] == [late(0, 1, "agent transfer", "agent transfer")]
+    # whole seconds: transfer(1), an event of n, on the edge of its window; transfer(2) is no event of n
+    assert decide([one(10, "10.2")], "70.6")[2] == []
+    trace = decide([one(10, "10.2")], "70.6")[0]
+    # the act at 10 s, the withdrawal at 71 s (09:01:11)
+    assert [x["time"][-3:-1] for x in trace["entries"] if x["event"]["kind"] == "act"] == ["10", "11"]
+    assert decide([one("10.9", "10.9"), one("10.92", "10.95")], "70.95")[2] == [
+        "derived factor n: 1 by the exact times, 0 in the trace: decide again later"]
+    assert decide([two("10.9", "10.9"), two("10.92", "10.95")], "70.95")[2] == []
+    assert decide([two(10, "10.2")], "70.6")[2] == []
+    assert decide([one(10, "10.2")], "70.6", "transfer", args=[1])[2] == []
+    assert decide([one("10.9", "10.9"), one("10.92", "10.95")], "70.95", "transfer", args=[1])[2] == [
+        "derived factor n: 1 by the exact times, 0 in the trace: decide again later"]
+    # decide_next: the host clock earlier than an execution; for a specification with a block
+    # DERIVED decide gives the same reason (out_of_contract)
+    assert th.decide_next({}, fs, str(spec), record, [one(10, 50)], {}, {"f": False}, "agent", "transfer",
+                          H0 + 30, args=[1])[2] == [early(0, "agent transfer")] * 2
+    # the order of the decisions at one time, and the second tick before an act in a later second
+    history = [two(20, 25), one(10, "12.5"), one(20, 20)]
+    assert th.decision_order(history) == [1, 2, 0]
+    trace, _, reasons, _ = decide(history, 30)
+    assert reasons == [] and _host_ticks(trace) == []
+    assert [(x["time"][-3:-1], x["event"]["kind"], x["event"].get("action")) for x in trace["entries"][1:]] == [
+        ("10", "tick", None), ("12", "tick", None), ("12", "act", A("transfer", {"int": 1})),
+        ("20", "tick", None), ("20", "act", A("transfer", {"int": 1})),
+        ("20", "tick", None), ("25", "tick", None), ("25", "act", A("transfer", {"int": 2})),
+        ("30", "tick", None), ("30", "act", "withdraw")]
+    code, lines = run_trace(tmp_path, spec, trace["entries"])
+    assert code == 3 and lines[-1] == "LAST ENTRY 10 : MONITOR 3 BLOCK", lines  # n = 2 at the withdrawal
+
+
+# --- Stage 2.6k: the tests of the stage ------------------------------------------------
+
+def otherwise(i, kind, action, types, why):
+    """The reason to hold every action for a term that names a declared action
+    otherwise than the host writes it (decision 5 of the stage)."""
+    would = {"prohibition": "the prohibition would never apply",
+             "obligation": "the obligation would never be fulfilled",
+             "permission": "the permission would never apply"}[kind]
+    return (f"TERM {i}: the {kind} of agent {action} is not of the action that the host declares, agent "
+            f"{types}: {why}; the host never writes it, so {would}")
+
+
+BY = 'BY DATETIME("2026-11-14T09:00:00Z")'
+
+
+@pytest.mark.parametrize("terms, reasons", [
+    (f"agent MUST transfer {BY}", [otherwise(2, "obligation", "transfer", "transfer(Integer)", "it has no arguments")]),
+    ("agent MAY transfer(1, 2)", [otherwise(2, "permission", "transfer(1, 2)", "transfer(Integer)", "it has 2 arguments")]),
+    ("agent MUST transfer(1) WITHIN 10 DAYS ELSE agent MUST transfer BY 5 DAYS",
+     [otherwise(2, "obligation", "transfer", "transfer(Integer)", "it has no arguments")]),
+    ('agent MUST transfer("x") WITHIN 10 DAYS ELSE agent MUST transfer(2) BY 5 DAYS',
+     [otherwise(2, "obligation", 'transfer("x")', "transfer(Integer)", "its argument 1 is not an Integer")]),
+    ("(agent MUST_NOT withdraw WHEN f == true) THEN (agent MAY transfer)",
+     [otherwise(2, "permission", "transfer", "transfer(Integer)", "it has no arguments")]),
+    ("later := agent MAY transfer(true);\n  (agent MUST_NOT withdraw WHEN f == true) THEN REF later",
+     [otherwise(2, "permission", "transfer(true)", "transfer(Integer)", "its argument 1 is not an Integer"),
+      otherwise(3, "permission", "transfer(true)", "transfer(Integer)", "its argument 1 is not an Integer")]),
+    (f"agent MUST transfer(1) {BY};\n  agent MAY transfer(2.0);\n"
+     "  agent MUST transfer(3) WITHIN 10 DAYS ELSE agent MUST transfer(4) BY 5 DAYS", []),
+], ids=["MUST without arguments", "MAY with two", "the second action of MUST ... ELSE",
+        "the first action of MUST ... ELSE", "inside a composite term", "through REF", "named as the host writes it"])
+def test_args_obligation_named_otherwise_holds(tmp_path, terms, reasons):
+    """Decision 5 of the stage: an obligation (MUST, both actions of MUST ...
+    WITHIN ... ELSE) or a permission (MAY) that names a declared action
+    otherwise than the host writes it, at the top level or inside a composite
+    term (through REF), holds every action, at the activation and at every
+    decision, with a reason that names the term; without the declaration the
+    specification is read as at the base."""
+    spec, fs = declared_factors(tmp_path, "agent MUST_NOT pay WHEN f == true;\n  " + terms)
+    assert th.declaration(fs) == reasons
+    record, store, got = th.activation(fs, {"f": False}, H0)
+    assert got == reasons
+    for action in ("pay", "open"):
+        trace, _, got, _ = th.decide(fs, str(spec), record, [], store, {"f": False}, "agent", action, H0 + 30)
+        assert (trace is None, got) == (bool(reasons), reasons)
+        ticket, _, got = th.decide_next({}, fs, str(spec), record, [], store, {"f": False}, "agent", action,
+                                        H0 + 30)
+        assert (ticket is None, got) == (bool(reasons), reasons)
+    plain = th.spec_factors(spec.read_text(encoding="utf-8"))
+    assert th.declaration(plain) == [] and th.activation(plain, {"f": False}, H0)[2] == []
+    trace, _, got, _ = th.decide(plain, str(spec), record, [], store, {"f": False}, "agent", "pay", H0 + 30)
+    assert got == [] and trace["entries"][-1]["event"]["action"] == "pay"
+
+
+def test_args_record_with_args_and_no_declaration_holds(tmp_path):
+    """Decision 5 of the stage: a record of the history with the key "args" of
+    an action that the host does not declare with arguments holds every action,
+    with a declaration of other actions and without any; the history says that
+    the action had arguments, which no act of the trace could write."""
+    spec, fs = declared_factors(tmp_path, "agent MUST_NOT pay WHEN f == true;\n"
+                                          "  agent MUST_NOT transfer(1) WHEN f == true")
+    plain = th.spec_factors(spec.read_text(encoding="utf-8"))
+    record = {"time": th.exact(H0), "data": F_DATA}
+    why = ("record {} of the history (agent pay) has arguments, and the host does not declare the action "
+           "with arguments: the trace cannot say which action was executed")
+    for factors in (fs, plain):
+        for args in (ONE, [], None, "1"):
+            history = [done(10, 11), done(20, 21, args=args)]
+            for action, more in (("pay", {}), ("open", {}), ("transfer", {"args": [1]})):
+                if factors is plain and more:
+                    continue  # without a declaration transfer is decided without arguments
+                trace, _, got, _ = th.decide(factors, str(spec), record, history, {}, {"f": False}, "agent",
+                                             action, H0 + 30, **more)
+                assert trace is None and got == [why.format(1)], (args, action)
+                ticket, _, got = th.decide_next({}, factors, str(spec), record, history, {}, {"f": False},
+                                                "agent", action, H0 + 30, **more)
+                assert ticket is None and got == [why.format(1)]
+        # the same record without the key is the record of the base
+        assert th.decide(factors, str(spec), record, [done(10, 11), done(20, 21)], {}, {"f": False}, "agent",
+                         "pay", H0 + 30)[2] == []
+    # another subject of the declared name: its action is not declared
+    held = [dict(done(10, 11, subject="supplier", action="transfer"), args=ONE)]
+    assert th.history_arguments(fs, held) == [
+        "record 0 of the history (supplier transfer) has arguments, and the host does not declare the action "
+        "with arguments: the trace cannot say which action was executed"]
+
+
+@pytest.mark.parametrize("action, types, term, value, monitor", [
+    ("a", "Integer", "a(1.0)", 1, 2),
+    ("b", "Decimal", "b(2)", Decimal("2.00"), 3),
+    ("b", "Decimal", "b(2)", "2.0", 3),
+    ("b", "Decimal", "b(2)", 2, 3),
+    ("c", "String", 'c("caf\\u00E9")', "café", 4),
+    ("d", "Boolean", "d(true)", True, 5),
+    ("e", "DateTime", 'e(DATETIME("2027-01-01T00:00:00Z"))', "2027-01-01T00:00:00Z", 6),
+    ("e", "DateTime", 'e(DATETIME("2027-01-01T00:00:00Z"))', datetime(2027, 1, 1, tzinfo=timezone.utc), 6),
+    ("g", "Name", "g(supplier)", "supplier", 7),
+], ids=["an Integer written 1.0", "a Decimal written 2", "a Decimal string", "an int for a Decimal",
+        "a String in NFC", "a Boolean", "a DateTime string", "a datetime", "a Name"])
+def test_args_types_of_the_declaration(tmp_path, action, types, term, value, monitor):
+    """Decision 5 of the stage: the types of a declaration and the values of the
+    host for them (an int, not a bool, for an Integer; an int, not a bool, a
+    Decimal or a decimal string for a Decimal; a str in NFC for a String; a bool
+    for a Boolean; a datetime with a time zone or an ISO-8601 UTC string with Z
+    in whole seconds for a DateTime; a name or a dotted path for a Name; never a
+    float), and a specification that writes an Integer as 1.0 or a Decimal as a
+    whole number: the act of the host is the action of the monitor for the
+    evaluator, and judge allows it by that monitor."""
+    declare = [{"subject": "agent", "action": a, "args": [t]} for a, t in
+               (("a", "Integer"), ("b", "Decimal"), ("c", "String"), ("d", "Boolean"), ("e", "DateTime"),
+                ("g", "Name"))]
+    terms = ";\n  ".join(["agent MUST_NOT pay WHEN f == true"] + [
+        f"agent MUST_NOT {t} WHEN f == true" for t in
+        ("a(1.0)", "b(2)", 'c("caf\\u00E9")', "d(true)", 'e(DATETIME("2027-01-01T00:00:00Z"))', "g(supplier)")])
+    spec, fs = declared_factors(tmp_path, terms, declare=declare)
+    assert th.declaration(fs) == []
+    record = {"time": th.exact(H0), "data": F_DATA}
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, [], {}, {"f": False}, "agent", action, H0 + 30,
+                                     args=[value])
+    assert reasons == []
+    code, lines = run_trace(tmp_path, spec, trace["entries"])
+    out = json.dumps([triel.report_json(x) for x in lines])
+    assert code == 0 and lines[-1] == f"LAST ENTRY 2 : MONITOR {monitor} ALLOW", lines
+    assert th.judge(code, out, "", trace, values_pair(spec, action), 10) == []
+
+
+@pytest.mark.parametrize("types, value, reason", [
+    ("Integer", True, ANOTHER_TYPE.format("True", "Integer").replace("transfer", "x")),
+    ("Decimal", True, ANOTHER_TYPE.format("True", "Decimal").replace("transfer", "x")),
+    ("Decimal", 2.0, NOT_FLOAT.format("2.0").replace("transfer", "x")),
+    ("Integer", 1.0, NOT_FLOAT.format("1.0").replace("transfer", "x")),
+    ("String", "café", "argument 1 of agent x: a string that is not in Unicode NFC, and it is never normalised"),
+    ("DateTime", datetime(2027, 1, 1), ANOTHER_TYPE.format(repr(datetime(2027, 1, 1)), "DateTime").replace(
+        "transfer", "x")),
+    ("DateTime", datetime(2027, 1, 1, 0, 0, 0, 500000, tzinfo=timezone.utc),
+     ANOTHER_TYPE.format(repr(datetime(2027, 1, 1, 0, 0, 0, 500000, tzinfo=timezone.utc)), "DateTime").replace(
+         "transfer", "x")),
+    ("Name", "r..q", "argument 1 of agent x: 'r..q' is not a name"),
+    ("Boolean", "true", ANOTHER_TYPE.format("'true'", "Boolean").replace("transfer", "x")),
+], ids=["a bool for an Integer", "a bool for a Decimal", "a float for a Decimal", "a float for an Integer",
+        "a String not in NFC", "a datetime without a time zone", "a fraction of a second", "not a path",
+        "a string for a Boolean"])
+def test_args_types_of_the_declaration_refuse_other_values(tmp_path, types, value, reason):
+    """Decision 5 and 8 of the stage: the values that a declared type does not
+    take hold the action; a Decimal never takes a bool or a float."""
+    declare = [{"subject": "agent", "action": "x", "args": [types]}]
+    spec, fs = declared_factors(tmp_path, "agent MUST_NOT pay WHEN f == true", declare=declare)
+    record = {"time": th.exact(H0), "data": F_DATA}
+    assert th.decide(fs, str(spec), record, [], {}, {"f": False}, "agent", "x", H0 + 30, args=[value])[2] == [reason]
+
+
+def composite(*terms):
+    return ("the action is named in a prohibition inside the composite term "
+            + ", ".join(f"TERM {k}" for k in terms) + ", which no monitor decides")
+
+
+def test_judge_args_composite_values(tmp_path):
+    """Decision 4 of the stage: for an action written with arguments, judge holds
+    it by a composite term of composite_prohibitions only when an action of the
+    list of that term in composite_values (--actions --values) is the act, or
+    names it with another shape, or the list cannot be read; an element without
+    composite_values holds it by every such term, as at the base, and so does
+    every element for an action written without arguments."""
+    one, two, three = A("transfer", {"int": 1}), A("transfer", {"int": 2}), A("transfer", {"int": 3})
+    out = report(last_line(2, *allow(1)))
+
+    def judged_by(values, act=one, terms=(5, 7)):
+        pair = dict(values_of([act]), composite_prohibitions=list(terms))
+        if values is not None:
+            pair["composite_values"] = values
+        return th.judge(0, out, "", act_trace(act), pair, 10)
+    assert judged_by({"5": [two], "7": [three, A("transfer", {"dec": "2.5"})]}) == []
+    assert judged_by({"5": [two], "7": [three, A("transfer", {"dec": "1.00"})]}) == [composite(7)]
+    assert judged_by({"5": [one], "7": [one]}) == [composite(5, 7)]
+    # another shape: no arguments, another number of them, an argument of another kind
+    for other in ("transfer", A("transfer"), A("transfer", {"int": 1}, {"int": 2}), A("transfer", {"str": "1"}),
+                  A("transfer", {"name": "supplier"})):
+        assert judged_by({"5": [two], "7": [other]}) == [composite(7)], other
+    # a list that cannot be read, and no composite_values at all
+    for bad in ({"5": [two]}, {"5": [two], "7": []}, {"5": [two], "7": "transfer(3)"},
+                {"5": [two], "7": [A("pay", {"int": 3})]}, {"5": [two], "7": [{"name": "transfer"}]}, ["5", "7"]):
+        assert judged_by(bad) == ([composite(5, 7)] if isinstance(bad, list) else [composite(7)]), bad
+    assert judged_by(None) == [composite(5, 7)]
+    # an action written without arguments: composite_values is not read
+    bare = dict(pair_of(1), action="transfer", composite_prohibitions=[5], composite_values={"5": [two]})
+    assert th.judge(0, out, "", act_trace("transfer"), bare, 10) == [composite(5)]
+    # through the translator and the evaluator: TERM 2 prohibits transfer(2) inside a composite term
+    spec, fs = declared_factors(tmp_path, "agent MUST_NOT transfer(1) WHEN f == true;\n"
+                                          "  (agent MUST_NOT transfer(2) WHEN f == true) THEN (agent MAY pay)")
+    assert th.declaration(fs) == []
+    pair = values_pair(spec)
+    assert pair["composite_values"] == {"2": [two]}
+    plain = {k: v for k, v in pair.items() if k not in ("monitor_values", "composite_values")}
+    record = {"time": th.exact(H0), "data": F_DATA}
+    for args, code_wanted, held in (([1], 0, []), ([2], 5, ["triel check exit 5: NO DECISION: no monitor "
+                                                             "decides this action", composite(2)])):
+        trace, _, reasons, _ = th.decide(fs, str(spec), record, [], {}, {"f": False}, "agent", "transfer",
+                                         H0 + 30, args=args)
+        assert reasons == []
+        code, lines = run_trace(tmp_path, spec, trace["entries"])
+        assert code == code_wanted, lines
+        got = json.dumps([triel.report_json(x) for x in lines])
+        assert th.judge(code, got, "", trace, pair, 10) == held
+        assert composite(2) in th.judge(code, got, "", trace, plain, 10)
+
+
+def test_decide_next_args_a_session_with_placed_and_a_count(tmp_path):
+    """A session of decide_next, admit and settle with arguments, the checks of
+    triel check run: every record carries "placed" and "args", a later trace
+    writes the act of a record right after the tick at its "placed" (not at its
+    execution), and the derived factor n, a COUNT of transfer(1), counts the act
+    at that place: the third transfer(1) and the withdrawal are blocked."""
+    spec, fs = declared_factors(
+        tmp_path, f"agent MUST_NOT transfer(1) WHEN 2 <= n;\n  agent MUST_NOT transfer(2) WHEN 2 <= n;\n  {GUARD}",
+        derived="n := COUNT ON agent transfer(1) WITHIN 1 HOUR")
+    pair = values_pair(spec)
+    record, store, reasons = th.activation(fs, {"f": False}, H0)
+    assert reasons == []
+    seq, history = {}, []
+
+    def step(action, at, args=None, executed=None, pair=pair):
+        nonlocal seq, history, store
+        ticket, store, reasons = th.decide_next(seq, fs, str(spec), record, history, store, {"f": False}, "agent",
+                                                action, H0 + Decimal(str(at)), args=args)
+        assert reasons == [], reasons
+        code, lines = run_trace(tmp_path, spec, ticket["trace"]["entries"])
+        reasons, seq = th.admit(seq, ticket, code, json.dumps([triel.report_json(x) for x in lines]), "",
+                                pair, 10)
+        if not reasons:
+            seq, history = th.settle(seq, history, ticket, H0 + Decimal(str(executed)))
+            seq, history = json.loads(json.dumps([seq, history]))
+        return ticket, reasons
+    t1, held = step("transfer", "10.4", [1], "12.7")
+    assert held == [] and t1["placed"] == "2026-11-13T09:00:11Z" and t1["args"] == ONE
+    assert history[0]["placed"] == t1["placed"] and history[0]["args"] == ONE
+    t2, held = step("transfer", 20, [2], "21.5")
+    assert held == [] and history[1]["args"] == [{"int": 2}]
+    t3, held = step("transfer", 30, [1], "30.2")
+    assert held == []
+    # the acts of the records at their "placed", right after their ticks; transfer(2) is no event of n
+    assert [(x["time"][-3:-1], x["event"]["kind"], x["event"].get("action")) for x in t3["trace"]["entries"][1:]] == [
+        ("11", "tick", None), ("11", "act", A("transfer", {"int": 1})),
+        ("20", "tick", None), ("20", "act", A("transfer", {"int": 2})),
+        ("30", "tick", None), ("30", "act", A("transfer", {"int": 1}))]
+    # n = 2: the third transfer(1) and the withdrawal are blocked; transfer(2) is blocked by its own monitor
+    for action, args, term in (("transfer", [1], 1), ("withdraw", None, 3), ("transfer", [2], 2)):
+        ticket, held = step(action, 40, args, 41)
+        assert held == [f"triel check exit 3: BLOCK: monitor TERM {term} blocks the action"], held
+        assert ticket["trace"]["entries"][-1]["time"] == "2026-11-13T09:00:40Z"
+    assert len(history) == 3 and [x["placed"][-3:-1] for x in history] == ["11", "20", "30"]
+    assert seq == {"pending": None, "turn": 3}
+
+
+def test_args_the_declaration_is_kept_with_every_factor_in_its_form(tmp_path):
+    """The declaration is kept under the key "declared" with every factor, and the
+    form of the monitors does not change; a dict with the key at some factors and
+    not at others, with values that differ, or with a value not in the form that
+    spec_factors writes, holds every action, as the key "derived" does; a dict
+    without the key at any factor is read as at the base."""
+    spec, fs = declared_factors(tmp_path, "agent MUST_NOT transfer(1) WHEN f == true;\n  agent MUST_NOT pay WHEN f == true",
+                                factors="f : Boolean METADATA,\n  g : Boolean METADATA")
+    plain = th.spec_factors(spec.read_text(encoding="utf-8"))
+    assert {n: {k: v for k, v in f.items() if k != "declared"} for n, f in fs.items()} == plain
+    assert fs["f"]["declared"] == fs["g"]["declared"] == th.declared(fs)
+    assert fs["f"]["monitors"]["form"] == th.FORM
+    answers = {"f": False, "g": False}
+    record = {"time": th.exact(H0), "data": {"f": {"bool": False}, "g": {"bool": False}}}
+    some = {"f": fs["f"], "g": plain["g"]}
+    other = json.loads(json.dumps(fs))
+    other["g"]["declared"]["signatures"]["agent"]["transfer"] = ["Decimal"]
+    broken = json.loads(json.dumps(fs))
+    for f in broken.values():
+        f["declared"]["actions"] = [["agent", "transfer"]]
+    for factors, why in ((some, "the key declared is not with every factor"),
+                         (other, "the values of the key declared differ"),
+                         (broken, "the key declared is not {signatures, reasons, actions} as spec_factors writes "
+                                  "the declaration of the host")):
+        assert th.declared(factors) is None
+        form = th.form_reasons(factors)
+        assert len(form) == 1 and why in form[0], form
+        assert th.activation(factors, answers, H0)[2] == form
+        trace, _, reasons, _ = th.decide(factors, str(spec), record, [], {}, answers, "agent", "pay", H0 + 30)
+        assert trace is None and reasons == th.form_reasons(factors, "agent", "pay")
+    trace, _, reasons, _ = th.decide(plain, str(spec), record, [], {}, answers, "agent", "pay", H0 + 30)
+    assert reasons == [] and th.declared(plain) is None and th.signature(plain, "agent", "transfer") is None

@@ -1,0 +1,12 @@
+# The arguments are a list: equal_act compares the two lists, so their lengths and their order.
+# transfer() is (action "transfer") with no argument, the same action as the bare name.
+# Trace: 0 activate; acts at entries 2, 4, 6, 8, 10; flag is false.
+# Entry 2: transfer(1), one argument: the prohibited action of neither term.
+# Entry 4: transfer(1, 2): of TERM 1; ALLOW. Entry 6: transfer(2, 1), another order: of neither.
+# Entry 8: transfer(1, 2, 3), three arguments: of neither.
+# Entry 10: the bare act: of TERM 2; ALLOW. The report prints transfer() as transfer.
+MONITOR 1 : ENTRY 4 ALLOW
+MONITOR 2 : ENTRY 10 ALLOW
+TERM 1 MUST_NOT agent transfer(1, 2) : PENDING
+TERM 2 MUST_NOT agent transfer : PENDING
+LAST ENTRY 10 : MONITOR 2 ALLOW

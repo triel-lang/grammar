@@ -1,0 +1,7 @@
+# A name and a string are never the same argument (q1_subject_arg), nor a number and a string
+# (q1_string_arg): the host writes pay(supplier) and transfer(1), which TERM 1 and TERM 3 never
+# decide. A prohibition that silently stops applying is what the library must not let pass, so it
+# holds every action of such a specification, here withdraw, with one reason for each such term.
+# TERM 2, pay(supplier), is of the declared action.
+TERM 1: the prohibition of agent pay("supplier") is not of the action that the host declares, agent pay(Name): its argument 1 is not a name; the host never writes it, so the prohibition would never apply
+TERM 3: the prohibition of agent transfer("1") is not of the action that the host declares, agent transfer(Integer): its argument 1 is not an Integer; the host never writes it, so the prohibition would never apply

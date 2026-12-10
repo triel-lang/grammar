@@ -1,0 +1,21 @@
+-- Q3, without a declaration the library writes the action without arguments (REPORT.md of this folder, section 3).
+
+SPECIFICATION q3_not_declared VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT transfer(1) WHEN frozen;
+  agent MUST_NOT transfer(2) WHEN flag
+}
+
+FACTORS {
+  frozen : Boolean METADATA,
+  flag : Boolean METADATA
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

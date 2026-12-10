@@ -1,0 +1,22 @@
+-- Q1, the same number written otherwise (REPORT.md of this folder, section 1).
+
+SPECIFICATION q1_number_value VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT transfer(1) WHEN flag == true;
+  agent MUST_NOT transfer(1.0) WHEN flag == true;
+  agent MUST_NOT transfer(1.5) WHEN flag == true;
+  agent MUST_NOT transfer(1.50) WHEN flag == true
+}
+
+FACTORS {
+  flag : Boolean METADATA
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

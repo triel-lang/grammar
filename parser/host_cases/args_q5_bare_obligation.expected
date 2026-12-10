@@ -1,0 +1,12 @@
+# Trace: 0 activate; 1 tick 09:00:10; 2 act transfer(1) 09:00:10; 3 tick 09:00:30; 4 act transfer(2)
+# 09:00:30.
+# TERM 3: the bare transfer is another action than transfer(1) and transfer(2): PENDING, and
+# BREACHED 1796119200 CLOSED at the first entry after the deadline (q1_obligation_args), though the
+# host made transfers. The library does not refuse an obligation that names the declared action
+# otherwise than the host writes it: no monitor reads an obligation, so no action is allowed by
+# it; the report says a breach that its author did not mean (REPORT.md, sections 5 and 7).
+# stage 2.6k: by decision 5 of the stage the declaration refuses an obligation that names the
+# stage 2.6k: declared action otherwise than the host writes it: TERM 3, MUST transfer without
+# stage 2.6k: arguments, holds every action, at the activation and at every decision, and no trace is
+# stage 2.6k: written, so triel check does not run.
+TERM 3: the obligation of agent transfer is not of the action that the host declares, agent transfer(Integer): it has no arguments; the host never writes it, so the obligation would never be fulfilled

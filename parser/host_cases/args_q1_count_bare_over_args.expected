@@ -1,0 +1,12 @@
+# The event of n is EvAct agent (Act "transfer" []), matched as does matches it (CORE.md 12.1):
+# by the subject, the name and the list of arguments.
+# Trace: 0 activate; 1 tick, 2 act transfer(1); 3 tick, 4 act transfer(1); 5 tick, 6 act
+# withdraw; all within the hour; flag is false.
+# Entries 2 and 4: the prohibited action of TERM 1; flag false: ALLOW.
+# Entry 6: withdraw, TERM 2, read in the state of entry 5: the window of n has no entry whose
+# event is the bare transfer (entries 2 and 4 are transfer(1)), so n = 0; 1 <= 0 is false: ALLOW.
+# A count over the bare name does not count an act with arguments: after two transfers the
+# limit 1 <= n has not been reached.
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW
+MONITOR 2 : ENTRY 6 ALLOW
+LAST ENTRY 6 : MONITOR 2 ALLOW

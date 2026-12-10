@@ -1,0 +1,21 @@
+-- Q5, an obligation without arguments, and the declared action executed with one (REPORT.md of this folder, section 5).
+
+SPECIFICATION q5_bare_obligation VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT transfer(1) WHEN frozen;
+  agent MUST_NOT transfer(2) WHEN frozen;
+  agent MUST transfer BY DATETIME("2026-12-01T10:00:00Z")
+}
+
+FACTORS {
+  frozen : Boolean METADATA
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

@@ -1,0 +1,9 @@
+# The translator writes (path order amount), ArgName ["order", "amount"]; the trace writes the
+# name with its dots, {"name": "order.amount"}, which is read as the same path.
+# Trace: 0 activate; acts at entries 2, 4, 6; flag is false.
+# Entry 2: the path order.amount: the prohibited action; ALLOW.
+# Entry 4: the path order is another list of names: not it.
+# Entry 6: the value 8.00 of the field: a value is never equal to a name: not it.
+MONITOR 1 : ENTRY 2 ALLOW
+TERM 1 MUST_NOT agent ship(order.amount) : PENDING
+LAST ENTRY 6 : NO DECISION

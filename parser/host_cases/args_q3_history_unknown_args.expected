@@ -1,0 +1,4 @@
+# The record does not say which transfer was executed. Written without arguments it would be the
+# bare transfer, an action that this host never executes; no act written for it would be true.
+# The library holds every action while the record is in the history.
+record 0 of the history (agent transfer) has no arguments, and the host declares agent transfer(Integer): its arguments are unknown, which is not an action without arguments

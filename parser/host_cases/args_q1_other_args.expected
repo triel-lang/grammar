@@ -1,0 +1,6 @@
+# Trace: 0 activate; 1 tick, 2 act transfer(2); 3 tick, 4 act transfer(1); flag is true.
+# Entry 2: transfer(2) is the prohibited action; flag == true at entry 1: BLOCK.
+# Entry 4: transfer(1): the argument 1 is not 2 (equal_atom on numbers, equal_rat): not the
+# prohibited action. No monitor has a decision at the last entry.
+MONITOR 1 : ENTRY 2 BLOCK
+LAST ENTRY 4 : NO DECISION

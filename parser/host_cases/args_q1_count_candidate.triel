@@ -1,0 +1,25 @@
+-- Q1, whether a count counts the action being decided (REPORT.md of this folder, section 1).
+
+SPECIFICATION q1_count_candidate VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT transfer(1) WHEN 1 <= n;
+  agent MUST_NOT pay(1) WHEN 1 <= spent
+}
+
+FACTORS {
+  amount : Integer METADATA
+}
+
+DERIVED {
+  n     := COUNT ON agent transfer(1) WITHIN 1 HOUR,
+  spent := TOTAL amount ON agent pay(1) WITHIN 1 HOUR
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

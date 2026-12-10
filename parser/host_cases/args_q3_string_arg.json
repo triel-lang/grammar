@@ -1,0 +1,10 @@
+{"comment": "The host declares refund with one String and gives the text in NFC, as the specification has it; frozen is true.",
+ "declare": [
+   {"subject": "agent", "action": "refund", "args": ["String"]}],
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"frozen": {"bool": true}}}},
+ "history": [],
+ "answers": {"frozen": true},
+ "subject": "agent",
+ "action": "refund",
+ "args": ["caf\u00e9"],
+ "clock": "2026-12-01T09:00:10Z"}

@@ -1,0 +1,10 @@
+{"comment": "The host declares transfer with one Integer. The specification also prohibits transfer(1, 2); the host gives two arguments.",
+ "declare": [
+   {"subject": "agent", "action": "transfer", "args": ["Integer"]}],
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"frozen": {"bool": false}}}},
+ "history": [],
+ "answers": {"frozen": false},
+ "subject": "agent",
+ "action": "transfer",
+ "args": [1, 2],
+ "clock": "2026-12-01T09:00:10Z"}

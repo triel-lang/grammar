@@ -1,0 +1,9 @@
+# TERM 1 prohibits Act "refund" [ArgVal (AStr "x")].
+# Trace: 0 activate; acts at entries 2, 4, 6; flag is true.
+# Entry 2: the string "x": the prohibited action; BLOCK, breached at 1796115610.
+# Entry 4: the string "X" is another list of characters: not the prohibited action.
+# Entry 6: the name x is ArgName ["x"], and a name is never equal to a value (equal_arg): not
+# the prohibited action.
+MONITOR 1 : ENTRY 2 BLOCK
+TERM 1 MUST_NOT agent refund("x") : BREACHED 1796115610
+LAST ENTRY 6 : NO DECISION

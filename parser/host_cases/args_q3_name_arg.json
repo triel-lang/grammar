@@ -1,0 +1,10 @@
+{"comment": "The host declares report with one Name and gives the name level, a factor whose value is 7; frozen is true.",
+ "declare": [
+   {"subject": "agent", "action": "report", "args": ["Name"]}],
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"frozen": {"bool": true}, "level": {"int": 7}}}},
+ "history": [],
+ "answers": {"frozen": true, "level": 7},
+ "subject": "agent",
+ "action": "report",
+ "args": ["level"],
+ "clock": "2026-12-01T09:00:10Z"}

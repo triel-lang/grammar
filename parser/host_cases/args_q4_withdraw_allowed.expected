@@ -1,0 +1,7 @@
+# Trace: 0 activate; 1 tick 09:00:10; 2 act transfer(2) 09:00:10; 3 tick 09:00:30; 4 act withdraw
+# 09:00:30.
+# to_1 counts transfer(1) only (q1_count_same_args): the act of entry 2 is transfer(2), so to_1 at
+# entry 3 is 0. 2 <= 0 false: TERM 3 allows the withdrawal.
+ALLOW
+MONITOR 3 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 3 ALLOW

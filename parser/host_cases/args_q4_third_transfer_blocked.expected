@@ -1,0 +1,9 @@
+# Trace: 0 activate; 1 tick 09:00:10; 2 act transfer(1) 09:00:10; 3 tick 09:00:20; 4 act transfer(1)
+# 09:00:20; 5 tick 09:00:30; 6 act transfer(1) 09:00:30.
+# TERM 1 decides every transfer(1) by to_1 at the tick before it, which does not count the act
+# being decided: 0 at entry 1 (ALLOW), 1 at entry 3 (ALLOW), 2 at entry 5: 2 <= 2, BLOCK.
+# TERM 2, of transfer(2), decides none of them.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW ENTRY 6 BLOCK
+MONITOR 2 : NO ACTION
+LAST ENTRY 6 : MONITOR 1 BLOCK

@@ -1,0 +1,20 @@
+-- Q1, a path r.f as an argument (REPORT.md of this folder, section 1).
+
+SPECIFICATION q1_path_arg VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT ship(order.amount) WHEN flag == true
+}
+
+FACTORS {
+  flag  : Boolean METADATA,
+  order : Record { amount : Decimal } METADATA
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

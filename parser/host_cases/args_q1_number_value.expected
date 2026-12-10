@@ -1,0 +1,17 @@
+# A number is a rational (ANum Rat): the translator writes 1 as (int 1) and 1.0 as (dec 10 1), the
+# trace writes {"int": 1} and {"dec": "1.0"}, and the evaluator reads both as the rational 1
+# (dec_atom); equal_atom compares numbers by equal_rat. So 1, 1.0 and 1.00 are one argument, and
+# 1.5, 1.50 and 1.500 another: two forms in the trace, one value.
+# Trace: 0 activate; acts at entries 2, 4, 6, 8, 10, each after its tick; flag is false: ALLOW.
+# Entries 2, 4, 6 (1, 1.0, 1.00): the prohibited action of TERM 1 and of TERM 2.
+# Entries 8, 10 (1.5, 1.500): the prohibited action of TERM 3 and of TERM 4.
+# The report prints a number exactly, with the fewest decimal places: transfer(1), transfer(1.5).
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW ENTRY 6 ALLOW
+MONITOR 2 : ENTRY 2 ALLOW ENTRY 4 ALLOW ENTRY 6 ALLOW
+MONITOR 3 : ENTRY 8 ALLOW ENTRY 10 ALLOW
+MONITOR 4 : ENTRY 8 ALLOW ENTRY 10 ALLOW
+TERM 1 MUST_NOT agent transfer(1) : PENDING
+TERM 2 MUST_NOT agent transfer(1) : PENDING
+TERM 3 MUST_NOT agent transfer(1.5) : PENDING
+TERM 4 MUST_NOT agent transfer(1.5) : PENDING
+LAST ENTRY 10 : MONITOR 3 ALLOW MONITOR 4 ALLOW

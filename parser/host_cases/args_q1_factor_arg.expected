@@ -1,0 +1,10 @@
+# A factor as an argument is a name, not evaluated (CORE.md 10.4: ArgName, not evaluated): the
+# translator writes (path limit), and the core never reads the value of limit for the match.
+# Trace: 0 activate; 1 tick, 2 act pay(limit); 3 tick, 4 act pay(100); flag true, limit 100.
+# Entry 2: the name limit: the prohibited action; BLOCK, breached at 1796115610.
+# Entry 4: the value 100, the value of the factor: a value is never equal to a name, so it is
+# not the prohibited action. A host that put the value of the factor in the place of its name
+# would write an action that no monitor decides.
+MONITOR 1 : ENTRY 2 BLOCK
+TERM 1 MUST_NOT agent pay(limit) : BREACHED 1796115610
+LAST ENTRY 4 : NO DECISION

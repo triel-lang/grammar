@@ -1,0 +1,12 @@
+# A string of the core is a list of characters (AStr String), compared by equal_atom with ==,
+# code point by code point; nothing normalises it (CORE.md 10.6: strings that differ only in
+# their normalisation are not rejected). So the two prohibitions name two actions.
+# Trace: 0 activate; 1 tick, 2 act refund(NFC); 3 tick, 4 act refund(NFD); flag is true.
+# Entry 2: the prohibited action of TERM 1 only: BLOCK, breached at 1796115610.
+# Entry 4: the prohibited action of TERM 2 only: BLOCK, breached at 1796115620.
+# The report prints a string as Haskell's show does: U+00E9 is \233, U+0301 is \769.
+MONITOR 1 : ENTRY 2 BLOCK
+MONITOR 2 : ENTRY 4 BLOCK
+TERM 1 MUST_NOT agent refund("caf\233") : BREACHED 1796115610
+TERM 2 MUST_NOT agent refund("cafe\769") : BREACHED 1796115620
+LAST ENTRY 4 : MONITOR 2 BLOCK

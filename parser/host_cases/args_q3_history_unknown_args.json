@@ -1,0 +1,11 @@
+{"comment": "The host declares transfer with one Integer. Its history has a transfer recorded before the declaration, without arguments.",
+ "declare": [
+   {"subject": "agent", "action": "transfer", "args": ["Integer"]}],
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"frozen": {"bool": false}}}},
+ "history": [
+   {"subject": "agent", "action": "transfer", "decided": "2026-12-01T09:00:10Z", "executed": "2026-12-01T09:00:10Z", "data": {"frozen": {"bool": false}}}],
+ "answers": {"frozen": false},
+ "subject": "agent",
+ "action": "transfer",
+ "args": [1],
+ "clock": "2026-12-01T09:00:20Z"}

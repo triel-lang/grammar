@@ -1,0 +1,5 @@
+# unwritten, as at the base (parser/host_cases/q3_args_withdraw): the library would write the bare
+# transfer, which to_1 and to_2 never count, so it holds every action, here the withdrawal. This
+# case runs with the library of the base too.
+derived factor to_1: the event agent transfer(1) has arguments, and this library writes an action without its arguments: the trace never has the event
+derived factor to_2: the event agent transfer(2) has arguments, and this library writes an action without its arguments: the trace never has the event

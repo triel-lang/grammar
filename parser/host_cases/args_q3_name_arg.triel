@@ -1,0 +1,20 @@
+-- Q3, an argument that is a name is written as a name (REPORT.md of this folder, section 3).
+
+SPECIFICATION q3_name_arg VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT report(level) WHEN frozen
+}
+
+FACTORS {
+  frozen : Boolean METADATA,
+  level : Integer METADATA
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

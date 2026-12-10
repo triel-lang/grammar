@@ -1,0 +1,15 @@
+{"comment": "transfer is declared with one Integer. A host that calls decide_next, admit and settle under one lock: two transfers of 1, a withdrawal, a third transfer of 1, two transfers of 2, a withdrawal.",
+ "declare": [
+   {"subject": "agent", "action": "transfer", "args": ["Integer"]}],
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"placeholder": {"bool": false}}}},
+ "steps": [
+   {"call": "decide_next", "clock": "2026-12-01T09:00:10Z", "answers": {"placeholder": false}, "subject": "agent", "action": "transfer", "args": [1]},
+   {"call": "settle", "ticket": 1, "executed": "2026-12-01T09:00:10Z"},
+   {"call": "decide_next", "clock": "2026-12-01T09:00:20Z", "answers": {"placeholder": false}, "subject": "agent", "action": "transfer", "args": [1]},
+   {"call": "settle", "ticket": 2, "executed": "2026-12-01T09:00:20Z"},
+   {"call": "decide_next", "clock": "2026-12-01T09:00:30Z", "answers": {"placeholder": false}, "subject": "agent", "action": "withdraw"},
+   {"call": "decide_next", "clock": "2026-12-01T09:00:40Z", "answers": {"placeholder": false}, "subject": "agent", "action": "transfer", "args": [1]},
+   {"call": "decide_next", "clock": "2026-12-01T09:00:50Z", "answers": {"placeholder": false}, "subject": "agent", "action": "transfer", "args": [2]},
+   {"call": "settle", "ticket": 5, "executed": "2026-12-01T09:00:50Z"},
+   {"call": "decide_next", "clock": "2026-12-01T09:01:00Z", "answers": {"placeholder": false}, "subject": "agent", "action": "transfer", "args": [2]},
+   {"call": "decide_next", "clock": "2026-12-01T09:01:10Z", "answers": {"placeholder": false}, "subject": "agent", "action": "withdraw"}]}

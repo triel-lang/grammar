@@ -1,0 +1,11 @@
+{"comment": "transfer is declared with one Integer. One transfer of 2; then a second.",
+ "declare": [
+   {"subject": "agent", "action": "transfer", "args": ["Integer"]}],
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"placeholder": {"bool": false}}}},
+ "history": [
+   {"subject": "agent", "action": "transfer", "decided": "2026-12-01T09:00:10Z", "executed": "2026-12-01T09:00:10Z", "data": {"placeholder": {"bool": false}}, "args": [{"int": 2}]}],
+ "answers": {"placeholder": false},
+ "subject": "agent",
+ "action": "transfer",
+ "args": [2],
+ "clock": "2026-12-01T09:00:30Z"}

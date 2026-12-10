@@ -1538,3 +1538,184 @@ def test_a_derived_factor_reaches_the_evaluator(tmp_path):
                                      "TERM 1 MUST_NOT a pay : BREACHED 1793618400",
                                      "INVARIANT i : U",
                                      "MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW ENTRY 6 BLOCK"]
+
+
+# --- Stage 2.6k: --actions --values ----------------------------------------------
+#
+# --actions --values prints the elements of --actions with one more key,
+# monitor_values: the action of each monitor in the JSON form of a trace, as the
+# evaluator compares it, and, for an element whose composite_prohibitions is not
+# empty, composite_values: the actions of the prohibitions of its name inside each
+# of those terms. The tests of the study 2.6g (research/host26g/REPORT.md, section 2,
+# on the branch research26g) and the tests of composite_values.
+
+VALUES_FACTORS = ("f : Boolean METADATA, r : Record { q : Integer } METADATA, "
+                  "h : ZK<Integer> PROVES(self >= 1) WITHOUT REVEALING self METADATA")
+VALUES_TERMS = ('a MUST_NOT pay WHEN f; a MUST_NOT pay() WHEN f; a MUST_NOT transfer(1) WHEN f; '
+                'a MUST_NOT transfer(1.0) WHEN f; a MUST_NOT transfer(-1.50, 2) WHEN f; '
+                'a MUST_NOT refund("x\\u00E9\\"") WHEN f; a MUST_NOT pay(b2) WHEN f; '
+                'a MUST_NOT pay(f) WHEN f; a MUST_NOT ship(r.q) WHEN f; a MUST_NOT set(true, false) WHEN f; '
+                'a MUST_NOT plan(DATETIME("2027-01-01T00:00:00Z")) WHEN f; a MUST_NOT show(h) WHEN f')
+VALUES = {1: "pay", 2: "pay",
+          3: {"name": "transfer", "args": [{"int": 1}]},
+          4: {"name": "transfer", "args": [{"dec": "1.0"}]},
+          5: {"name": "transfer", "args": [{"dec": "-1.50"}, {"int": 2}]},
+          6: {"name": "refund", "args": [{"str": 'xé"'}]},
+          7: {"name": "pay", "args": [{"name": "b2"}]},
+          8: {"name": "pay", "args": [{"name": "f"}]},
+          9: {"name": "ship", "args": [{"name": "r.q"}]},
+          10: {"name": "set", "args": [{"bool": True}, {"bool": False}]},
+          11: {"name": "plan", "args": [{"time": "2027-01-01T00:00:00Z"}]},
+          12: {"name": "show", "args": [{"name": "h"}]}}
+
+
+def values_spec(tmp_path, terms=VALUES_TERMS):
+    f = tmp_path / "v.triel"
+    f.write_text(spec(terms=terms, factors=VALUES_FACTORS, invariants="i : ALWAYS(true)",
+                      decl='PROOF_SYSTEM: PLONK CURVE: "BLS12-381"'), encoding="utf-8")
+    return f
+
+
+def actions_json(path, *options):
+    import json
+    r = run([str(PARSER / "triel_to_core.py"), "--actions", *options, str(path)])
+    assert r.returncode == 0, r.stderr
+    return r.stdout, json.loads(r.stdout)
+
+
+def test_actions_values_gives_the_action_of_each_monitor_in_the_form_of_the_trace(tmp_path):
+    """A bare action and pay() are the name; an argument that is a name, of a
+    subject, a factor, a field or a hidden factor, is {"name": ...} and no
+    value is put in its place; a literal is the value as it is written."""
+    _, objs = actions_json(values_spec(tmp_path), "--values")
+    got = {}
+    for o in objs:
+        assert list(o) == ["subject", "action", "monitors", "monitor_actions",
+                           "composite_prohibitions", "monitor_values"]
+        assert list(o["monitor_values"]) == [str(i) for i in o["monitors"]]
+        got.update({int(i): v for i, v in o["monitor_values"].items()})
+    assert got == VALUES
+    assert [(o["subject"], o["action"], o["monitors"]) for o in objs] == [
+        ("a", "pay", [1, 2, 7, 8]), ("a", "transfer", [3, 4, 5]), ("a", "refund", [6]),
+        ("a", "ship", [9]), ("a", "set", [10]), ("a", "plan", [11]), ("a", "show", [12])]
+
+
+def test_actions_values_adds_one_key_and_changes_nothing_else(tmp_path):
+    """Without --values the output is that of --actions as it was, for the
+    translator and for triel actions; with it, the same elements with
+    monitor_values after their keys. A prohibition inside a composite term has
+    no monitor and so no value in monitor_values: its term stays in
+    composite_prohibitions.
+    stage 2.6k: by decision 3 of the stage an element whose composite_prohibitions
+    is not empty has a second key more, composite_values, the actions of the
+    prohibitions of its name inside each of those terms (the study added one key
+    only); so both keys are taken out before the elements are compared with those
+    of --actions, triel actions --values is compared with --actions --values, and
+    the element of pay of the composite specification has composite_values."""
+    import json
+    composite = values_spec(tmp_path, "a MUST_NOT pay(1) WHEN f; (a MUST_NOT pay(2) WHEN f) THEN (a MUST c); "
+                                      "a MUST_NOT c(b2) WHEN f")
+    other = tmp_path / "other"
+    other.mkdir()
+    specs = [REPO / "examples/core/core_hidden.triel", REPO / "examples/core/core_payment.triel",
+             REPO / "hosts/claude-code/mandate.triel", values_spec(other), composite]
+    added = ("monitor_values", "composite_values")
+    for path in specs:
+        plain, objs = actions_json(path)
+        text, with_values = actions_json(path, "--values")
+        assert [{k: v for k, v in o.items() if k not in added} for o in with_values] == objs, path
+        assert all(sorted(o["monitor_values"], key=int) == [str(i) for i in o["monitors"]]
+                   for o in with_values), path
+        assert all(("composite_values" in o) == bool(o["composite_prohibitions"]) for o in with_values), path
+        assert all(sorted(o["composite_values"], key=int) == [str(i) for i in o["composite_prohibitions"]]
+                   for o in with_values if o["composite_prohibitions"]), path
+        assert plain == ("[\n" + ",\n".join(json.dumps(o, ensure_ascii=False) for o in objs) + "\n]\n"
+                         if objs else "[]\n"), path
+        assert all(k not in o for o in objs for k in added), path
+        r = run([str(PARSER / "triel.py"), "actions", str(path)])
+        assert (r.returncode, r.stdout) == (0, plain), path
+        r = run([str(PARSER / "triel.py"), "actions", "--values", str(path)])
+        assert (r.returncode, r.stdout) == (0, text), path
+    _, objs = actions_json(composite, "--values")
+    assert objs == [
+        {"subject": "a", "action": "pay", "monitors": [1], "monitor_actions": {"1": "pay(1)"},
+         "composite_prohibitions": [2], "monitor_values": {"1": {"name": "pay", "args": [{"int": 1}]}},
+         "composite_values": {"2": [{"name": "pay", "args": [{"int": 2}]}]}},
+        {"subject": "a", "action": "c", "monitors": [3], "monitor_actions": {"3": "c(b2)"},
+         "composite_prohibitions": [], "monitor_values": {"3": {"name": "c", "args": [{"name": "b2"}]}}}]
+
+
+def test_values_is_an_option_of_actions(tmp_path):
+    f = values_spec(tmp_path)
+    t2c = str(PARSER / "triel_to_core.py")
+    r = run([t2c, "--values", str(f)])
+    assert r.returncode == 2 and r.stdout == "" and "--values is an option of --actions" in r.stderr
+    r = run([t2c, "--actions", "--values", "--classify", str(f)])
+    assert (r.returncode, r.stdout) == (1, "") and "--actions takes one file" in r.stderr
+    bad = tmp_path / "bad.triel"
+    bad.write_text(spec(terms="a MUST_NOT pay(nobody) WHEN f"), encoding="utf-8")
+    r = run([t2c, "--actions", "--values", str(bad)])
+    assert (r.returncode, r.stdout) == (2, "SPEC t\nREJECTED: action argument (undeclared name)\n")
+
+
+@needs_evaluator
+def test_actions_values_are_the_actions_that_the_evaluator_matches(tmp_path):
+    """Each value of monitor_values, written as it is as the action of an act
+    of a JSON trace, is decided by its monitor, and by the monitors whose
+    action is the same for the evaluator: pay and pay(), transfer(1) and
+    transfer(1.0). The value of a factor in the place of its name, and a
+    string in the place of a subject, are decided by none."""
+    import json
+    f = values_spec(tmp_path)
+    data = {"f": {"bool": False}, "r": {"record": {"q": {"int": 7}}}}
+    acts = [VALUES[i] for i in sorted(VALUES)] + [
+        {"name": "pay", "args": [{"bool": False}]},   # the value of f, not its name
+        {"name": "ship", "args": [{"int": 7}]},       # the value of r.q, not its name
+        {"name": "pay", "args": [{"str": "b2"}]},     # a string, not the subject
+        {"name": "transfer", "args": [{"dec": "1.00"}]}]
+    entries = [{"time": "2026-12-01T09:00:00Z", "event": {"kind": "activate"}, "data": data}]
+    for a in acts:
+        entries += [{"time": "2026-12-01T09:00:10Z", "event": {"kind": "tick"}, "data": data},
+                    {"time": "2026-12-01T09:00:10Z", "data": data,
+                     "event": {"kind": "act", "subject": "a", "action": a, "polarity": "must_not"}}]
+    trace = tmp_path / "t.json"
+    trace.write_text(json.dumps({"scenario": "values", "spec": str(f), "entries": entries}), encoding="utf-8")
+    r = run([str(PARSER / "triel.py"), "check", str(f), str(trace), "--json"], cwd=REPO)
+    assert r.returncode == 0, r.stdout + r.stderr
+    deciding = {}
+    for o in json.loads(r.stdout):
+        if o["line"] == "MONITOR":
+            for d in o["decisions"]:
+                deciding.setdefault(d["entry"], set()).add(o["term"])
+    same = {1: {1, 2}, 2: {1, 2}, 3: {3, 4}, 4: {3, 4}}
+    want = {2 * k: same.get(i, {i}) for k, i in enumerate(sorted(VALUES), 1)}
+    want[2 * 16] = {3, 4}                             # transfer(1.00): the number 1
+    assert deciding == want
+
+
+def test_actions_values_composite_values_through_ref_in_the_order_of_the_text(tmp_path):
+    """composite_values (decision 3 of stage 2.6k): for each term I of
+    composite_prohibitions, under "I", the actions of the prohibitions of the
+    subject and the name of the element inside term I, found as
+    composite_prohibitions finds them, through REF, in the JSON form of a trace
+    and in the order of the text; a bare prohibition is the name. Every term of
+    composite_prohibitions has a list that is not empty, and an element without
+    composite terms has no composite_values."""
+    terms = ("a MUST_NOT pay WHEN f; a MUST c THEN a MUST_NOT pay(1); "
+             "a MUST c THEN a MUST_NOT pay(2.0) THEN a MUST_NOT pay(b2); "
+             "p := a MUST_NOT pay(3) WHEN f; a MUST c THEN REF p; "
+             "a MUST c THEN a MUST_NOT pay; (a MUST_NOT pay(1) WHEN f) OR (a MUST_NOT c WHEN f); "
+             "a MUST_NOT ship(1) WHEN f")
+    _, objs = actions_json(values_spec(tmp_path, terms), "--values")
+    by = {o["action"]: o for o in objs}
+    assert by["pay"]["composite_prohibitions"] == [2, 3, 5, 6, 7]
+    assert by["pay"]["composite_values"] == {
+        "2": [{"name": "pay", "args": [{"int": 1}]}],
+        "3": [{"name": "pay", "args": [{"dec": "2.0"}]}, {"name": "pay", "args": [{"name": "b2"}]}],
+        "5": [{"name": "pay", "args": [{"int": 3}]}],
+        "6": ["pay"],
+        "7": [{"name": "pay", "args": [{"int": 1}]}]}
+    assert by["pay"]["monitor_values"] == {"1": "pay", "4": {"name": "pay", "args": [{"int": 3}]}}
+    assert by["c"] == {"subject": "a", "action": "c", "monitors": [], "monitor_actions": {},
+                       "composite_prohibitions": [7], "monitor_values": {}, "composite_values": {"7": ["c"]}}
+    assert "composite_values" not in by["ship"]

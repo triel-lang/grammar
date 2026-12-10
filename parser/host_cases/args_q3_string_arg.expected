@@ -1,0 +1,5 @@
+# Trace: 0 activate; 1 tick 09:00:10; 2 act refund("caf\u00e9") 09:00:10. The same code points as
+# the string of TERM 1: its action; frozen is true: BLOCK.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 2 BLOCK
+LAST ENTRY 2 : MONITOR 1 BLOCK

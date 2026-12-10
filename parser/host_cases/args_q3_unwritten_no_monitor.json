@@ -1,0 +1,9 @@
+{"comment": "The host declares transfer with one Integer. to_3 counts transfer(3), and the only prohibition of transfer is of transfer(1).",
+ "declare": [
+   {"subject": "agent", "action": "transfer", "args": ["Integer"]}],
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"placeholder": {"bool": false}}}},
+ "history": [],
+ "answers": {"placeholder": false},
+ "subject": "agent",
+ "action": "withdraw",
+ "clock": "2026-12-01T09:00:10Z"}

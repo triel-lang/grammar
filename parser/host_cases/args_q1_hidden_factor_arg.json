@@ -1,0 +1,8 @@
+{"comment": "A prohibition of submit(income), income a hidden ZK factor; the data give it the value 42000, which the evaluator removes. Two acts: submit with the name income, then submit with the value 42000.", "show_terms": [1],
+ "trace": {"scenario": "q1_hidden_factor_arg", "spec": "research/host26g/q1_hidden_factor_arg.triel", "entries": [
+   {"time": "2026-12-01T09:00:00Z", "event": {"kind": "activate"}, "data": {"flag": {"bool": false}, "income": {"int": 42000}}},
+   {"time": "2026-12-01T09:00:10Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": false}, "income": {"int": 42000}}},
+   {"time": "2026-12-01T09:00:10Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "submit", "args": [{"name": "income"}]}, "polarity": "must_not"}, "data": {"flag": {"bool": false}, "income": {"int": 42000}}},
+   {"time": "2026-12-01T09:00:20Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": false}, "income": {"int": 42000}}},
+   {"time": "2026-12-01T09:00:20Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "submit", "args": [{"int": 42000}]}, "polarity": "must_not"}, "data": {"flag": {"bool": false}, "income": {"int": 42000}}}
+ ]}}

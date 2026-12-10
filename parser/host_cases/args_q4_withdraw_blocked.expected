@@ -1,0 +1,7 @@
+# Trace: 0 activate; 1 tick 09:00:10; 2 act transfer(1) 09:00:10; 3 tick 09:00:20; 4 act transfer(1)
+# 09:00:20; 5 tick 09:00:30; 6 act withdraw 09:00:30.
+# to_1 at entry 5 counts the acts of transfer(1) of the last hour, entries 2 and 4: 2. 2 <= 2: TERM 3
+# blocks the withdrawal.
+triel check exit 3: BLOCK: monitor TERM 3 blocks the action
+MONITOR 3 : ENTRY 6 BLOCK
+LAST ENTRY 6 : MONITOR 3 BLOCK

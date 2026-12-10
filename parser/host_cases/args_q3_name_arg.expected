@@ -1,0 +1,7 @@
+# decide writes the argument as {"name": "level"}, not as the value of the factor.
+# Trace: 0 activate; 1 tick 09:00:10; 2 act report(level) 09:00:10. The evaluator matches a name
+# with a name and reads no value for it (q1_factor_arg): entry 2 is the action of TERM 1; frozen is
+# true: BLOCK.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 2 BLOCK
+LAST ENTRY 2 : MONITOR 1 BLOCK

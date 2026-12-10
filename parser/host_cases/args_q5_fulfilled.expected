@@ -1,0 +1,11 @@
+# Trace: 0 activate; 1 tick 09:00:10; 2 act transfer(1) 09:00:10; 3 tick 09:00:30; 4 act transfer(2)
+# 09:00:30. The deadline is 2026-12-01T10:00:00Z = 1796119200.
+# TERM 3: entry 2 is its action, the same name and the same argument, before the deadline:
+# FULFILLED (q1_obligation_args). At the base the act was written without the argument and the
+# obligation was never fulfilled.
+# TERM 1 decides entry 2 and TERM 2 entry 4; frozen is false: ALLOW.
+ALLOW
+MONITOR 1 : ENTRY 2 ALLOW
+MONITOR 2 : ENTRY 4 ALLOW
+TERM 3 MUST agent transfer(1) DEADLINE 1796119200 : FULFILLED
+LAST ENTRY 4 : MONITOR 2 ALLOW

@@ -1,0 +1,14 @@
+# The record of the history has the arguments [{"int": 1}]: it is the event of to_1.
+# By the exact times: 10:00:10.6 - 09:00:10.4 = 3600.2 s > 3600: outside the window.
+# In the trace: the act at ceil(09:00:10.4) = 09:00:11, T = ceil(10:00:10.6) = 10:00:11,
+# 10:00:11 - 09:00:11 = 3600 <= 3600: inside. The rule of whole seconds of stage 2.6e holds the
+# decision, as it does for an action without arguments (parser/host_cases/q5_sliding_in).
+# stage 2.6k: since the third part of stage 2.6e the act of a record without "placed" is written at
+# stage 2.6k: its execution rounded down, 09:00:10, and a decision is held only when the trace gives
+# stage 2.6k: a derived factor that its monitors read another value than the exact times (the hold by
+# stage 2.6k: value). At T = 10:00:11, 10:00:11 - 09:00:10 = 3601 > 3600: outside, to_1 = 0 in the
+# stage 2.6k: trace as by the exact times. Trace: 0 activate 09:00:00; 1 tick 09:00:10; 2 act
+# stage 2.6k: transfer(1) 09:00:10; 3 tick 10:00:11; 4 act withdraw 10:00:11. TERM 2: 2 <= 0 is false.
+ALLOW
+MONITOR 2 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 2 ALLOW

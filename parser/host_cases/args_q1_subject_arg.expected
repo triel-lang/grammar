@@ -1,0 +1,9 @@
+# The translator writes the argument as (path supplier): a name, ArgName ["supplier"]. The trace
+# writes a name as {"name": "supplier"}.
+# Trace: 0 activate; acts at entries 2, 4, 6; flag is false.
+# Entry 2: the name supplier: the prohibited action; ALLOW.
+# Entry 4: the string "supplier" is a value, and a value is never equal to a name: no decision.
+# Entry 6: pay without arguments: no decision.
+MONITOR 1 : ENTRY 2 ALLOW
+TERM 1 MUST_NOT agent pay(supplier) : PENDING
+LAST ENTRY 6 : NO DECISION

@@ -1,0 +1,11 @@
+# The declaration: every prohibition names transfer with one number; 1, 1.0 and 2 are Decimals.
+# decide types the string "1.00" as {"dec": "1.00"}.
+# Trace: 0 activate; 1 tick 09:00:10; 2 act transfer(1.00) 09:00:10.
+# The evaluator compares numbers by their value (q1_number_value): 1.00 is the number of TERM 1
+# (1.0) and of TERM 2 (1), and not that of TERM 3 (2). TERM 1: frozen false, ALLOW. TERM 2: flag
+# true, BLOCK. judge reads the exit code 3 and names the monitor that blocks.
+triel check exit 3: BLOCK: monitor TERM 2 blocks the action
+MONITOR 1 : ENTRY 2 ALLOW
+MONITOR 2 : ENTRY 2 BLOCK
+MONITOR 3 : NO ACTION
+LAST ENTRY 2 : MONITOR 1 ALLOW MONITOR 2 BLOCK

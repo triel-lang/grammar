@@ -1,0 +1,11 @@
+{"comment": "A transfer(1) decided at 09:00:10 and executed at 09:00:12.5; a second transfer(1) is decided at 09:00:20.",
+ "declare": [
+   {"subject": "agent", "action": "transfer", "args": ["Integer"]}],
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"placeholder": {"bool": false}}}},
+ "history": [
+   {"subject": "agent", "action": "transfer", "decided": "2026-12-01T09:00:10Z", "executed": "2026-12-01T09:00:12.5Z", "data": {"placeholder": {"bool": false}}, "args": [{"int": 1}]}],
+ "answers": {"placeholder": false},
+ "subject": "agent",
+ "action": "transfer",
+ "args": [1],
+ "clock": "2026-12-01T09:00:20Z"}

@@ -644,9 +644,13 @@ def main(argv=None) -> int:
     ac = sub.add_parser("actions", help="the actions of the prohibitions and their monitors, "
                                         "as triel_to_core.py --actions prints them")
     ac.add_argument("spec", metavar="SPEC.triel")
+    ac.add_argument("--values", action="store_true",
+                    help="also the actions of the prohibitions in the JSON form of a trace, "
+                         "as triel_to_core.py --actions --values prints them")
     args = ap.parse_args(argv)
     if args.command == "actions":
-        return actions_command(argparse.Namespace(classify=False, actions=True, paths=[args.spec]))
+        return actions_command(argparse.Namespace(classify=False, actions=True, paths=[args.spec],
+                                                  values=args.values))
     code, lines = check(args.spec, args.trace, args.evaluator, args.last)
     if code == ERROR:
         return code

@@ -1,0 +1,7 @@
+{"comment": "The specification of q3_other_args_allowed and a host that declares nothing: the library writes the bare transfer, as at the base.",
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"frozen": {"bool": false}, "flag": {"bool": true}}}},
+ "history": [],
+ "answers": {"frozen": false, "flag": true},
+ "subject": "agent",
+ "action": "transfer",
+ "clock": "2026-12-01T09:00:10Z"}

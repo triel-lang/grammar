@@ -1,0 +1,8 @@
+# Trace: 0 activate; 1 tick 09:00:10; 2 act transfer(2) 09:00:10; 3 tick 09:00:30; 4 act transfer(2)
+# 09:00:30.
+# TERM 2: to_2 is 0 at entry 1 (1 <= 0 false, ALLOW) and 1 at entry 3 (1 <= 1, BLOCK). The blocked
+# transfer is not executed and never enters the history.
+triel check exit 3: BLOCK: monitor TERM 2 blocks the action
+MONITOR 1 : NO ACTION
+MONITOR 2 : ENTRY 2 ALLOW ENTRY 4 BLOCK
+LAST ENTRY 4 : MONITOR 2 BLOCK

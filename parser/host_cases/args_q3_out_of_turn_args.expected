@@ -1,0 +1,4 @@
+# One action at a time holds for actions with arguments as for the others: record 1 was decided
+# while record 0 was not yet executed, so its trace did not have that transfer(1), and to_1 was
+# one less than it should have been. decide holds every action on such a history.
+the history is out of turn: record 0 (agent transfer) was executed after record 1 (agent transfer) was decided

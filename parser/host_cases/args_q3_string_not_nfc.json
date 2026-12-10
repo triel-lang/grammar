@@ -1,0 +1,10 @@
+{"comment": "The host declares refund with one String. The specification names the text in NFC (U+00E9); the host gives it in NFD (e, U+0301).",
+ "declare": [
+   {"subject": "agent", "action": "refund", "args": ["String"]}],
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"frozen": {"bool": false}}}},
+ "history": [],
+ "answers": {"frozen": false},
+ "subject": "agent",
+ "action": "refund",
+ "args": ["cafe\u0301"],
+ "clock": "2026-12-01T09:00:10Z"}

@@ -1,0 +1,10 @@
+# The event of n is EvAct agent (Act "transfer" [ArgVal (ANum 1)]).
+# Trace: 0 activate; 1 tick, 2 act transfer; 3 tick, 4 act transfer; 5 tick, 6 act withdraw;
+# all within the hour; flag is false.
+# Entries 2 and 4: the bare transfer, the prohibited action of TERM 1; flag false: ALLOW.
+# Entry 6: withdraw, TERM 2, read at entry 5: no entry of the window is transfer(1), so n = 0;
+# 1 <= 0 is false: ALLOW. A count over transfer(1) does not count a bare act: this is the trace
+# of the library of stage 2.6d for parser/host_cases/q3_args_withdraw.
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW
+MONITOR 2 : ENTRY 6 ALLOW
+LAST ENTRY 6 : MONITOR 2 ALLOW

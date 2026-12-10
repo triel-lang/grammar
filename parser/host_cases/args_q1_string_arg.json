@@ -1,0 +1,10 @@
+{"comment": "A prohibition of refund(\"x\"). Three acts: refund with the string x, with the string X, and with the name x.", "show_terms": [1],
+ "trace": {"scenario": "q1_string_arg", "spec": "research/host26g/q1_string_arg.triel", "entries": [
+   {"time": "2026-12-01T09:00:00Z", "event": {"kind": "activate"}, "data": {"flag": {"bool": true}}},
+   {"time": "2026-12-01T09:00:10Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": true}}},
+   {"time": "2026-12-01T09:00:10Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "refund", "args": [{"str": "x"}]}, "polarity": "must_not"}, "data": {"flag": {"bool": true}}},
+   {"time": "2026-12-01T09:00:20Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": true}}},
+   {"time": "2026-12-01T09:00:20Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "refund", "args": [{"str": "X"}]}, "polarity": "must_not"}, "data": {"flag": {"bool": true}}},
+   {"time": "2026-12-01T09:00:30Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": true}}},
+   {"time": "2026-12-01T09:00:30Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "refund", "args": [{"name": "x"}]}, "polarity": "must_not"}, "data": {"flag": {"bool": true}}}
+ ]}}

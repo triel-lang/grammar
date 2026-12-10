@@ -1,0 +1,10 @@
+{"comment": "The host declares transfer with one Decimal and gives the argument as the string 1.00; frozen is false and flag is true.",
+ "declare": [
+   {"subject": "agent", "action": "transfer", "args": ["Decimal"]}],
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"frozen": {"bool": false}, "flag": {"bool": true}}}},
+ "history": [],
+ "answers": {"frozen": false, "flag": true},
+ "subject": "agent",
+ "action": "transfer",
+ "args": ["1.00"],
+ "clock": "2026-12-01T09:00:10Z"}

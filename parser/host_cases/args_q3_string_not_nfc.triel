@@ -1,0 +1,19 @@
+-- Q3, a string argument that is not in Unicode NFC (REPORT.md of this folder, section 3).
+
+SPECIFICATION q3_string_not_nfc VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT refund("caf\u00E9") WHEN frozen
+}
+
+FACTORS {
+  frozen : Boolean METADATA
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

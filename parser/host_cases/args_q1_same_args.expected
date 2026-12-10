@@ -1,0 +1,8 @@
+# TERM 1 prohibits Act "transfer" [ArgVal (ANum 1)].
+# Trace: 0 activate; 1 tick, 2 act transfer; 3 tick, 4 act transfer(1); flag is false.
+# Entry 2: the bare act has no arguments: not the prohibited action, no decision.
+# Entry 4: the same name and the same list of arguments: the prohibited action; flag == true is
+# false at entry 3: ALLOW. The prohibition is not breached: PENDING.
+MONITOR 1 : ENTRY 4 ALLOW
+TERM 1 MUST_NOT agent transfer(1) : PENDING
+LAST ENTRY 4 : MONITOR 1 ALLOW

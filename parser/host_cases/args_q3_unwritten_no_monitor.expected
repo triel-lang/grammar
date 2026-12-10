@@ -1,0 +1,4 @@
+# The event is of the declared action, so the first reason of unwritten no longer applies. The
+# second one is kept: transfer(3) gets NO DECISION, judge never allows it, it never enters the
+# history, and to_3 would be 0 whatever happened. Every action is held.
+derived factor to_3: no monitor decides the action agent transfer(3) as this library writes it, so the library never allows it: the trace never has the event

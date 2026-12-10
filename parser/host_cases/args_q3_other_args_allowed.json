@@ -1,0 +1,10 @@
+{"comment": "The host declares transfer with one Integer and decides transfer(1); frozen is false, and flag, the condition of the prohibition of transfer(2), is true.",
+ "declare": [
+   {"subject": "agent", "action": "transfer", "args": ["Integer"]}],
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"frozen": {"bool": false}, "flag": {"bool": true}}}},
+ "history": [],
+ "answers": {"frozen": false, "flag": true},
+ "subject": "agent",
+ "action": "transfer",
+ "args": [1],
+ "clock": "2026-12-01T09:00:10Z"}

@@ -1,0 +1,9 @@
+# Trace: 0 activate; 1 tick, 2 act transfer; flag is true.
+# The bare act has no arguments, the prohibited action one: not the prohibited action, although
+# flag == true. Monitor 1 has no action in the trace, the prohibition is not breached, and the
+# last entry has no decision. This is the trace of the library at the base of the study for a transfer under
+# this specification (its judge then holds: "arguments not matched").
+# stage 2.6k: the hash of a commit replaced by words
+MONITOR 1 : NO ACTION
+TERM 1 MUST_NOT agent transfer(1) : PENDING
+LAST ENTRY 2 : NO DECISION

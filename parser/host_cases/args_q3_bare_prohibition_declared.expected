@@ -1,0 +1,8 @@
+# For the evaluator the bare transfer is another action than transfer(1) (q1_bare_prohibition): TERM 1
+# never decides an act that this host writes, whatever frozen is. Its author meant every transfer.
+# The library refuses the pair of this specification and this declaration, for every action, in
+# activation and in decide: no trace is built.
+# Without the refusal the trace would be 0 activate; 1 tick; 2 act transfer(1), and the report
+# LAST ENTRY 2 : MONITOR 2 ALLOW; judge would hold it too, since TERM 1 has another shape than the
+# act ("arguments not matched"; parser/test_host.py, test_judge_args_holds_on_a_monitor_of_another_shape).
+TERM 1: the prohibition of agent transfer is not of the action that the host declares, agent transfer(Integer): it has no arguments; the host never writes it, so the prohibition would never apply

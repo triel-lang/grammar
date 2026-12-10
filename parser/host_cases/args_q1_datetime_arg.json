@@ -1,0 +1,12 @@
+{"comment": "A prohibition of schedule(DATETIME(\"2027-01-01T00:00:00Z\")). Four acts: schedule with that time, with the time one second later, with the integer 1798761600 (the seconds of that time), and with the string of that time.", "show_terms": [1],
+ "trace": {"scenario": "q1_datetime_arg", "spec": "research/host26g/q1_datetime_arg.triel", "entries": [
+   {"time": "2026-12-01T09:00:00Z", "event": {"kind": "activate"}, "data": {"flag": {"bool": false}}},
+   {"time": "2026-12-01T09:00:10Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": false}}},
+   {"time": "2026-12-01T09:00:10Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "schedule", "args": [{"time": "2027-01-01T00:00:00Z"}]}, "polarity": "must_not"}, "data": {"flag": {"bool": false}}},
+   {"time": "2026-12-01T09:00:20Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": false}}},
+   {"time": "2026-12-01T09:00:20Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "schedule", "args": [{"time": "2027-01-01T00:00:01Z"}]}, "polarity": "must_not"}, "data": {"flag": {"bool": false}}},
+   {"time": "2026-12-01T09:00:30Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": false}}},
+   {"time": "2026-12-01T09:00:30Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "schedule", "args": [{"int": 1798761600}]}, "polarity": "must_not"}, "data": {"flag": {"bool": false}}},
+   {"time": "2026-12-01T09:00:40Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": false}}},
+   {"time": "2026-12-01T09:00:40Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "schedule", "args": [{"str": "2027-01-01T00:00:00Z"}]}, "polarity": "must_not"}, "data": {"flag": {"bool": false}}}
+ ]}}

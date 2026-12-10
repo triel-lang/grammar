@@ -31,6 +31,38 @@ prints, for each call of decide_next and of admit, a line CALL k and then such
 a block; a call of decide_next with "admit": false that gets a ticket prints
 TICKET as its decision, and a later step {"call": "admit", "ticket": k} admits
 the ticket of CALL k. settle prints nothing.
+
+The cases args_NAME are those of the study 2.6g of actions with arguments
+(research/host26g/REPORT.md on the branch research26g, which their comments
+cite). Their NAME.json has the wider form of the study, these keys more:
+
+  "trace"       a trace written by hand, in the JSON form of evaluator/README.md
+                ("The trace in JSON"). The library is not called: the trace is
+                given to triel check --last with its "spec" replaced by the path
+                of the case's own .triel, parser/host_cases/NAME.triel (the
+                .json keeps the path of the study, research/host26g/..., which
+                is not on this branch), and the case prints lines of triel
+                check only: the line by which the translator or the evaluator
+                rejects the input, if any, the MONITOR line of every top-level
+                prohibition, the lines of "show_terms" and the line LAST ENTRY.
+                When triel check fails (exit 1) the case prints its message,
+                with TRACE for the path of the trace.
+  "show_terms"  [I, ...]: after the MONITOR lines, the line of the report of
+                each of these terms, as triel check prints it in text form.
+  "declare"     the declaration of the host, given to spec_factors: a list of
+                {"subject": S, "action": A, "args": [TYPE, ...]}
+                (parser/triel_host.py, spec_factors).
+  "args"        the arguments of an action. On the decision, beside "subject"
+                and "action", and on a step decide_next, they are values of the
+                host, as the "answers" are, and the library types them by the
+                declaration: [1], ["1.50"], ["x"], [true], ["supplier"]. On a
+                record of the history they are values of the trace, as its
+                "data" are: [{"int": 1}].
+
+A case that carries "declare" or "args" compares the answer of triel check
+with the elements of triel_to_core.py --actions --values, and shows the
+MONITOR lines of the monitors of the subject and the name of the action;
+every other case reads the elements of --actions.
 """
 import argparse
 import contextlib
@@ -92,7 +124,26 @@ def record(x):
            "executed": triel_host.exact(clock(x["executed"])), "data": x["data"]}
     if "placed" in x:
         out["placed"] = x["placed"]
+    if "args" in x:
+        out["args"] = x["args"]  # values of the trace, as "data"
     return out
+
+
+def carries_arguments(c):
+    """Whether a case carries a declaration or the arguments of an action."""
+    return ("declare" in c or "args" in c
+            or any(isinstance(x, dict) and "args" in x for x in c.get("history", []))
+            or any(isinstance(x, dict) and "args" in x for x in c.get("steps", [])))
+
+
+def with_args(x):
+    """The keyword argument args of decide and decide_next, for a decision or
+    a step that has "args"; nothing otherwise."""
+    return {"args": x["args"]} if "args" in x else {}
+
+
+REJECTIONS = ("REJECTED: ", "TIME ORDER REJECTED", "ACTIVATION REJECTED", "BLOCK REJECTED",
+              "TYPES ILL-TYPED")
 
 
 class Case:
@@ -103,24 +154,54 @@ class Case:
         self.source = self.spec_file.read_bytes().decode("utf-8")
         self.case = json.loads((HERE / f"{name}.json").read_text(encoding="utf-8"))
         tr = translate(self.source)
-        self.pairs = [] if tr.rejected else monitored_actions(tr.core)
+        if tr.rejected:
+            self.pairs = []
+        else:
+            self.pairs = monitored_actions(tr.core, values=carries_arguments(self.case))
         self.tmp = None
         self.n = 0
 
     def pair(self, subject, action):
         return next((p for p in self.pairs if p["subject"] == subject and p["action"] == action), None)
 
-    def answer(self, trace, subject, action):
+    def check(self, trace):
         """triel check SPEC TRACE --last, as parser/triel.py runs it, with the
-        evaluator of --evaluator: its exit code, its report in JSON (as --json
-        prints it) and its standard error, for judge and admit; and the lines
-        of its text report that the case shows."""
+        evaluator of --evaluator: its exit code, the lines of its report and
+        its standard error, with TRACE for the path of the trace."""
         self.n += 1
         path = Path(self.tmp) / f"trace{self.n}.json"
         path.write_text(json.dumps(trace, ensure_ascii=False), encoding="utf-8")
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             code, lines = triel.check(str(self.spec_file), str(path), self.evaluator, last=True)
+        return code, lines, err.getvalue().replace(str(path), "TRACE")
+
+    def terms(self, lines):
+        """The lines of the report of the terms of "show_terms"."""
+        out = []
+        for i in self.case.get("show_terms", []):
+            out += [x for x in lines if x.startswith(f"TERM {i} ")]
+        return out
+
+    def trace_lines(self):
+        """A case with a trace written by hand: lines of triel check only. The
+        trace is given with the path of the case's own .triel as its "spec"."""
+        trace = dict(self.case["trace"], spec=self.spec_rel)
+        code, lines, err = self.check(trace)
+        if code == 1:
+            return [x for x in err.splitlines() if x.strip()] or ["triel check exit 1, no message"]
+        return ([x for x in lines if x.startswith(REJECTIONS)]
+                + [x for x in lines if x.startswith("MONITOR ")] + self.terms(lines)
+                + [x for x in lines if x.startswith("LAST ENTRY ")])
+
+    def answer(self, trace, subject, action):
+        """The answer of triel check on a trace of the library: its exit code,
+        its report in JSON (as --json prints it) and its standard error, for
+        judge and admit; and the lines of its text report that the case
+        shows."""
+        code, lines, text = self.check(trace)
+        err = io.StringIO()
+        err.write(text)
         out = ""
         if code != 1:
             try:
@@ -133,6 +214,7 @@ class Case:
         shown = []
         for i in (pair["monitors"] if pair else []):
             shown += [x for x in lines if x.startswith(f"MONITOR {i} :")]
+        shown += self.terms(lines)
         shown += [x for x in lines if x.startswith("LAST ENTRY ")]
         return (code, out, err.getvalue()), pair, shown
 
@@ -143,8 +225,13 @@ class Case:
 
     def lines(self):
         c = self.case
+        if "trace" in c:
+            return self.trace_lines()
         try:
-            factors = triel_host.spec_factors(self.source)
+            if "declare" in c:
+                factors = triel_host.spec_factors(self.source, declare=c["declare"])
+            else:
+                factors = triel_host.spec_factors(self.source)
         except triel_host.HostError as e:
             return [str(e)]
         store = {f: {"accepted": [[triel_host.exact(clock(t)), v] for t, v in s["accepted"]],
@@ -168,7 +255,7 @@ class Case:
             return self.steps(factors, act, history, store)
         trace, store, reasons, _ = triel_host.decide(
             factors, self.spec_rel, act, history, store, answers(c["answers"]),
-            c["subject"], c["action"], clock(c["clock"]))
+            c["subject"], c["action"], clock(c["clock"]), **with_args(c))
         if reasons:
             return reasons
         res, pair, shown = self.answer(trace, c["subject"], c["action"])
@@ -183,7 +270,7 @@ class Case:
                 out.append(f"CALL {k}")
                 ticket, store, reasons = triel_host.decide_next(
                     seq, factors, self.spec_rel, act, history, store, answers(s["answers"]),
-                    s["subject"], s["action"], clock(s["clock"]))
+                    s["subject"], s["action"], clock(s["clock"]), **with_args(s))
                 if reasons:
                     out += reasons
                     continue

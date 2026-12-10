@@ -1,0 +1,10 @@
+# The translator writes (time 1798761600), ArgVal (ATime 1798761600): the seconds since the
+# epoch of 2027-01-01T00:00:00Z. The trace writes {"time": "2027-01-01T00:00:00Z"}.
+# Trace: 0 activate; acts at entries 2, 4, 6, 8; flag is false.
+# Entry 2: the same time: the prohibited action; ALLOW. Entry 4: another second: not it.
+# Entry 6: the integer 1798761600 is a number, never equal to a time: not it.
+# Entry 8: a string, never equal to a time: not it.
+# The report prints a time as its seconds.
+MONITOR 1 : ENTRY 2 ALLOW
+TERM 1 MUST_NOT agent schedule(1798761600) : PENDING
+LAST ENTRY 8 : NO DECISION

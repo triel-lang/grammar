@@ -1,0 +1,22 @@
+-- Q1, an obligation and the arguments of the act (REPORT.md of this folder, section 1).
+
+SPECIFICATION q1_obligation_args VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST transfer(1) BY DATETIME("2026-12-01T10:00:00Z");
+  agent MUST transfer BY DATETIME("2026-12-01T10:00:00Z");
+  agent MUST transfer(2) BY DATETIME("2026-12-01T10:00:00Z");
+  agent MUST_NOT transfer(1) WHEN flag == true
+}
+
+FACTORS {
+  flag : Boolean METADATA
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

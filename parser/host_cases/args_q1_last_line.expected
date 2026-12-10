@@ -1,0 +1,13 @@
+# Trace: 0 activate; 1 tick, 2 act transfer(1); flag is false.
+# The act is the prohibited action of the terms whose action has the same name and the same
+# list of arguments: TERM 2, transfer(1), and TERM 4, transfer(1.0), the same number. It is not
+# the prohibited action of TERM 1 (no argument), TERM 3 (the number 2), TERM 5 (two arguments)
+# or TERM 6 (the string "1", a value of another kind).
+# The LAST line names exactly the monitors that decide the act: 2 and 4.
+MONITOR 1 : NO ACTION
+MONITOR 2 : ENTRY 2 ALLOW
+MONITOR 3 : NO ACTION
+MONITOR 4 : ENTRY 2 ALLOW
+MONITOR 5 : NO ACTION
+MONITOR 6 : NO ACTION
+LAST ENTRY 2 : MONITOR 2 ALLOW MONITOR 4 ALLOW

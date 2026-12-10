@@ -1,0 +1,19 @@
+-- Q1, an argument that is not a value of the trace (REPORT.md of this folder, section 1).
+
+SPECIFICATION q1_untyped_arg VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT transfer(1) WHEN flag == true
+}
+
+FACTORS {
+  flag : Boolean METADATA
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

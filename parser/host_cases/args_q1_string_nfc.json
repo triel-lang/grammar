@@ -1,0 +1,8 @@
+{"comment": "Two prohibitions of refund with the text 'cafe' with an acute accent on the e: TERM 1 in NFC (U+00E9), TERM 2 in NFD (e, U+0301). Two acts: the string in NFC, then the string in NFD.", "show_terms": [1, 2],
+ "trace": {"scenario": "q1_string_nfc", "spec": "research/host26g/q1_string_nfc.triel", "entries": [
+   {"time": "2026-12-01T09:00:00Z", "event": {"kind": "activate"}, "data": {"flag": {"bool": true}}},
+   {"time": "2026-12-01T09:00:10Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": true}}},
+   {"time": "2026-12-01T09:00:10Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "refund", "args": [{"str": "caf\u00e9"}]}, "polarity": "must_not"}, "data": {"flag": {"bool": true}}},
+   {"time": "2026-12-01T09:00:20Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": true}}},
+   {"time": "2026-12-01T09:00:20Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "refund", "args": [{"str": "cafe\u0301"}]}, "polarity": "must_not"}, "data": {"flag": {"bool": true}}}
+ ]}}

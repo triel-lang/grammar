@@ -1,0 +1,20 @@
+-- Q3, another number of arguments, in the specification and at the decision (REPORT.md of this folder, section 3).
+
+SPECIFICATION q3_arity VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT transfer(1) WHEN frozen;
+  agent MUST_NOT transfer(1, 2) WHEN frozen
+}
+
+FACTORS {
+  frozen : Boolean METADATA
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

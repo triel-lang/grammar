@@ -1,0 +1,8 @@
+# Trace: 0 activate; 1 tick 09:00:10; 2 act transfer(2) 09:00:10; 3 tick 09:00:30; 4 act transfer(2)
+# 09:00:30.
+# TERM 3: transfer(2) is not its action; the last entry is before the deadline: PENDING.
+ALLOW
+MONITOR 1 : NO ACTION
+MONITOR 2 : ENTRY 2 ALLOW ENTRY 4 ALLOW
+TERM 3 MUST agent transfer(1) DEADLINE 1796119200 : PENDING
+LAST ENTRY 4 : MONITOR 2 ALLOW

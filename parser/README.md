@@ -30,7 +30,8 @@ A reference parser for TRIEL v2.5, built from the published grammar
 - `triel.py`: the command `triel check`, which runs the translator and the
   evaluator on a specification and a trace, a scenario or the same scenario in
   JSON, and prints the report as text or JSON (`evaluator/README.md`); and
-  `triel actions`, the output of `triel_to_core.py --actions`.
+  `triel actions`, the output of `triel_to_core.py --actions`, and with
+  `--values` that of `--actions --values`.
 - `test_triel_check.py`: the tests of `triel check` and `triel actions`, and
   of the reading of a relative spec path in the installed package.
 - `triel_host.py`: the trace that a host, the system that runs an agent, builds
@@ -81,10 +82,17 @@ A reference parser for TRIEL v2.5, built from the published grammar
   header of the file says what stays open: a host that keeps no `placed`, a
   reading accepted later with a time not later than the decision of a record,
   an action executed in the next period of a calendar window, and a dict of
-  factors changed by hand.
-- `host_cases/`: the cases of `triel_host.py` on derived factors, each a
-  specification, what the host knows and the expected decision written by
-  hand, with `run.py` (`host_cases/README.md`).
+  factors changed by hand. A host that declares an action
+  (`spec_factors(source, declare=[...])`) writes it with its arguments, typed
+  by the declaration and never coerced (`decide(..., args=...)`, and `"args"`
+  in each record of the history); arguments enumerate, and `judge` matches
+  them by `monitor_values` and `composite_values` of `--actions --values`. The
+  header says the rule: `same_action`, the types, unknown arguments of the
+  history, and a term that names a declared action otherwise.
+- `host_cases/`: the cases of `triel_host.py` on derived factors and, in the
+  cases `args_*`, on actions with arguments, each a specification, what the
+  host knows and the expected decision written by hand, with `run.py`
+  (`host_cases/README.md`).
 - `test_host.py`: the tests of `triel_host.py` and of `triel_to_core.py --actions`,
   and the run of `host_cases/`.
 
@@ -147,6 +155,7 @@ python3 parser/triel_to_core.py examples/core/core_deadline_cure.triel   # core 
 python3 parser/triel_to_core.py examples/core/derived/phases.triel       # with (derived ...)
 python3 parser/triel_to_core.py --classify examples                      # ACCEPTED / REJECTED
 python3 parser/triel_to_core.py --actions examples/core/merchant_mandate.triel   # actions, JSON
+python3 parser/triel_to_core.py --actions --values examples/core/merchant_mandate.triel   # with the values
 python3 parser/triel_eval.py examples/core/scenarios/deadline_cure_ok.scn
 python3 -m pytest parser/test_triel_to_core.py
 ```
@@ -157,8 +166,15 @@ appearance: `monitors`, the numbers of the `TERM` lines of the top-level
 prohibitions of that action, whose monitors decide it; `monitor_actions`, the
 action of each of them as its `TERM` line prints it, with its arguments; and
 `composite_prohibitions`, the numbers of the `TERM` lines of the composite
-terms that hold a prohibition of that action, which no monitor decides. The
-exit code is 2, with the line `REJECTED: ...`, for a rejected specification,
+terms that hold a prohibition of that action, which no monitor decides.
+`--actions --values` adds to each object `monitor_values`, the action of each
+monitor of `monitors` as a trace in JSON writes it (`{"name": ..., "args":
+[...]}`, or the name alone without arguments), keyed by the number of its
+`TERM` line, and, when `composite_prohibitions` is not empty,
+`composite_values`, for each of those terms, keyed by its number, the actions of its prohibitions
+of that action in the order of the text, also through `REF`; it changes
+nothing else, and `--actions` alone prints what it printed before. `--values`
+without `--actions` exits 2. The exit code is 2, with the line `REJECTED: ...`, for a rejected specification,
 and 1 for a file that cannot be read or does not parse.
 
 `triel_eval.py` runs a scenario through the evaluator built from
@@ -193,7 +209,8 @@ See [`evaluator/README.md`](../evaluator/README.md#triel-check).
 
 `triel.py actions SPEC.triel` prints the actions of the prohibitions of the
 specification and their monitors: byte for byte the standard output, the
-standard error and the exit code of `triel_to_core.py --actions SPEC.triel`.
+standard error and the exit code of `triel_to_core.py --actions SPEC.triel`;
+`triel.py actions --values SPEC.triel` those of `--actions --values`.
 Installed, the command is `triel actions SPEC.triel`.
 
 ```bash

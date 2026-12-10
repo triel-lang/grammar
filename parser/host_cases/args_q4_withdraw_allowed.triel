@@ -1,0 +1,26 @@
+-- Q4, limits over actions with arguments: the specification of the task (REPORT.md of this folder, section 4).
+
+SPECIFICATION q4_limits VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT transfer(1) WHEN 2 <= to_1;
+  agent MUST_NOT transfer(2) WHEN 1 <= to_2;
+  agent MUST_NOT withdraw WHEN 2 <= to_1
+}
+
+FACTORS {
+  placeholder : Boolean METADATA
+}
+
+DERIVED {
+  to_1 := COUNT ON agent transfer(1) WITHIN 1 HOUR,
+  to_2 := COUNT ON agent transfer(2) WITHIN 1 HOUR
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

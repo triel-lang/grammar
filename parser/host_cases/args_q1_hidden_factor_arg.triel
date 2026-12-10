@@ -1,0 +1,22 @@
+-- Q1, a hidden factor as an argument (REPORT.md of this folder, section 1).
+
+SPECIFICATION q1_hidden_factor_arg VERSION 1.0.0
+    PROOF_SYSTEM: PLONK
+    CURVE: "BLS12-381"
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT submit(income) WHEN flag == true
+}
+
+FACTORS {
+  income : ZK<Integer> PROVES(self >= 30000) WITHOUT REVEALING self METADATA,
+  flag   : Boolean METADATA
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

@@ -1,0 +1,10 @@
+# The act of the record is at ceil(09:00:12.5) = 09:00:13, later than its tick at 09:00:10, so it
+# gets a second tick right before it, as an act without arguments does (parser/host_cases/
+# q2_second_tick). Trace: 0 activate; 1 tick 09:00:10; 2 tick 09:00:13; 3 act transfer(1) 09:00:13;
+# 4 tick 09:00:20; 5 act transfer(1) 09:00:20.
+# Entry 3: to_1 at entry 2 is 0; 2 <= 0 false: ALLOW. Entry 5: to_1 at entry 4 counts the act of
+# entry 3, 7 s before: 1; 2 <= 1 false: ALLOW (a COUNT does not count the action being decided,
+# q1_count_candidate).
+ALLOW
+MONITOR 1 : ENTRY 3 ALLOW ENTRY 5 ALLOW
+LAST ENTRY 5 : MONITOR 1 ALLOW

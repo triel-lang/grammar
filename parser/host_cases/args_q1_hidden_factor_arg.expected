@@ -1,0 +1,8 @@
+# A hidden factor may be named as an argument, never read (CORE.md 10.6; decision 24 of the
+# report): the translator writes (path income).
+# Trace: 0 activate; 1 tick, 2 act submit(income); 3 tick, 4 act submit(42000); flag is false.
+# Entry 2: the name income: the prohibited action; ALLOW.
+# Entry 4: the value 42000: not the prohibited action.
+MONITOR 1 : ENTRY 2 ALLOW
+TERM 1 MUST_NOT agent submit(income) : PENDING
+LAST ENTRY 4 : NO DECISION

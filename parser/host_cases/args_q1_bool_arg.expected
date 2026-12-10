@@ -1,0 +1,7 @@
+# The translator writes (bool true), ArgVal (ABool True); the trace writes {"bool": true}.
+# Trace: 0 activate; acts at entries 2, 4, 6; flag is false.
+# Entry 2: true: the prohibited action; ALLOW. Entry 4: false: not it. Entry 6: the string
+# "true" is a value of another kind, never equal to a Boolean (equal_atom): not it.
+MONITOR 1 : ENTRY 2 ALLOW
+TERM 1 MUST_NOT agent set_alarm(true) : PENDING
+LAST ENTRY 6 : NO DECISION

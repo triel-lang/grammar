@@ -1,0 +1,5 @@
+# The arguments are typed as the answers of the host are, never coerced: a string is not an
+# Integer, and a float is not an exact number (0.1 + 0.2 is not 0.3). One reason for each argument;
+# no trace is built.
+argument 1 of agent transfer: '1' is not a value of the declared type Integer
+argument 2 of agent transfer: 2.5 is a float, which is not exact: the host gives an int, a Decimal or a decimal string

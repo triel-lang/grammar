@@ -1,0 +1,14 @@
+# TERM 1 prohibits the action transfer with no arguments, Act "transfer" [] (CORE.md 10.4: an
+# action is a name with a list of arguments). does matches the subject and the action, and
+# equal_act compares the name and the list of arguments.
+# Trace: 0 activate; 1 tick, 2 act transfer; 3 tick, 4 act transfer(1); 5 tick, 6 act
+# {"name": "transfer", "args": []}; flag is true in every entry.
+# Entry 2: the bare act is the prohibited action; flag == true at entry 1: BLOCK, and the
+# prohibition is breached at entry 2, 2026-12-01T09:00:10Z = 1796115610.
+# Entry 4: transfer(1) has one argument, the prohibited action none: not the prohibited action,
+# no decision of monitor 1 at entry 4.
+# Entry 6: an object with no arguments is read as (action "transfer"), Act "transfer" []: the
+# same action as the bare name; flag == true at entry 5: BLOCK.
+MONITOR 1 : ENTRY 2 BLOCK ENTRY 6 BLOCK
+TERM 1 MUST_NOT agent transfer : BREACHED 1796115610
+LAST ENTRY 6 : MONITOR 1 BLOCK

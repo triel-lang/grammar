@@ -1,0 +1,11 @@
+{"comment": "transfer is declared with one Integer. transfers counts the bare transfer. Two transfers of 1 within the hour; then a withdrawal.",
+ "declare": [
+   {"subject": "agent", "action": "transfer", "args": ["Integer"]}],
+ "activation": {"record": {"time": "2026-12-01T09:00:00Z", "data": {"placeholder": {"bool": false}}}},
+ "history": [
+   {"subject": "agent", "action": "transfer", "decided": "2026-12-01T09:00:10Z", "executed": "2026-12-01T09:00:10Z", "data": {"placeholder": {"bool": false}}, "args": [{"int": 1}]},
+   {"subject": "agent", "action": "transfer", "decided": "2026-12-01T09:00:20Z", "executed": "2026-12-01T09:00:20Z", "data": {"placeholder": {"bool": false}}, "args": [{"int": 1}]}],
+ "answers": {"placeholder": false},
+ "subject": "agent",
+ "action": "withdraw",
+ "clock": "2026-12-01T09:00:30Z"}

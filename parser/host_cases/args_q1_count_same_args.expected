@@ -1,0 +1,9 @@
+# Trace: 0 activate; acts at entries 2 (transfer(1)), 4 (transfer(1.0)), 6 (transfer(2)),
+# 8 (withdraw), 10 (deposit), each after its tick; all within the hour.
+# The event of n is transfer(1): entry 2 is it, entry 4 is it too (1.0 is the number 1),
+# entry 6 (the number 2) is not. From entry 4 on n = 2.
+# Entry 8: withdraw, read at entry 7: n = 2; 2 <= 2 is true: BLOCK.
+# Entry 10: deposit, read at entry 9: n = 2; 3 <= 2 is false: ALLOW. So n is 2, not 3.
+MONITOR 1 : ENTRY 8 BLOCK
+MONITOR 2 : ENTRY 10 ALLOW
+LAST ENTRY 10 : MONITOR 2 ALLOW

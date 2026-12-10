@@ -1,0 +1,10 @@
+# The translator accepts a minus sign before a numeric literal as an argument and writes
+# (int -1) and (dec -150 2). The trace writes {"int": -1} and {"dec": "-1.5"}.
+# Trace: 0 activate; acts at entries 2, 4, 6, 8; flag is false: ALLOW.
+# Entry 2 (-1) and entry 4 (-1.0): the prohibited action of TERM 1, by the value.
+# Entry 6 (1): of neither. Entry 8 (-1.5): of TERM 2, -1.50 = -1.5.
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW
+MONITOR 2 : ENTRY 8 ALLOW
+TERM 1 MUST_NOT agent adjust(-1) : PENDING
+TERM 2 MUST_NOT agent adjust(-1.5) : PENDING
+LAST ENTRY 8 : MONITOR 2 ALLOW

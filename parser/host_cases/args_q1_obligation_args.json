@@ -1,0 +1,7 @@
+{"comment": "Three obligations before 10:00:00: transfer(1), transfer and transfer(2); and a prohibition of transfer(1). One act, transfer(1), at 09:00:10; then a tick at 10:00:01, after the deadline.", "show_terms": [1, 2, 3],
+ "trace": {"scenario": "q1_obligation_args", "spec": "research/host26g/q1_obligation_args.triel", "entries": [
+   {"time": "2026-12-01T09:00:00Z", "event": {"kind": "activate"}, "data": {"flag": {"bool": false}}},
+   {"time": "2026-12-01T09:00:10Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": false}}},
+   {"time": "2026-12-01T09:00:10Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "transfer", "args": [{"int": 1}]}, "polarity": "must_not"}, "data": {"flag": {"bool": false}}},
+   {"time": "2026-12-01T10:00:01Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": false}}}
+ ]}}

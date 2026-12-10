@@ -252,34 +252,97 @@ so these lines are exact to two seconds at best: an execution rounded down
 can show before a deadline it missed by less than a second, a decision
 written at h rounded up can show a deadline as passed that has not passed
 yet, and the act of a record with "placed" shows at the time of its decision,
-however long its execution took. An obligation whose action is named with
-arguments is never fulfilled in this trace, which writes actions without
-arguments.
+however long its execution took. An obligation is fulfilled in this trace
+only by an action written as the obligation names it: one that names its
+action with arguments is never fulfilled by an action that the host does not
+declare with arguments, and an obligation or a permission that names a
+declared action without arguments, with another number of arguments or with
+an argument of another type holds every action, at the activation and at
+every decision (declaration, below).
 
 Derived factors (a block DERIVED; the list (derived ...) of the evaluator) are
 computed by the evaluator from the trace, so the trace must have every event
 they read. This library writes two kinds of event: the actions of the history,
-without arguments, which judge allowed and so a monitor decides, and the
-arrivals of the factors under MAX_AGE (ON_STALE BLOCK, or ON_STALE USE_LAST when
-a derived factor reads the arrival). A specification with a derived
-factor over any other event (an action with arguments, an action that no
-monitor decides as it is written, the arrival of a factor without MAX_AGE)
-holds every action, at the activation and at every decision (unwritten): its value would be
-that of an event that never happened, a count or a sum of 0 or a phase not yet
-begun, which allows what a limit on it should block.
+which judge allowed and so a monitor decides, each without arguments unless
+the host declares the action with arguments (below), and the arrivals of the
+factors under MAX_AGE (ON_STALE BLOCK, or ON_STALE USE_LAST when a derived
+factor reads the arrival). A specification with a derived factor over any
+other event holds every action, at the activation and at every decision
+(unwritten): its value would be that of an event that never happened, a count
+or a sum of 0 or a phase not yet begun, which allows what a limit on it should
+block. Such events are an action with arguments that the host does not
+declare; a declared action named without arguments, with another number of
+arguments or with an argument of another type; an action that no monitor
+decides as the library writes it, and an action whose name a composite term
+prohibits, whatever the arguments the composite term names (judge may allow
+some of them, by composite_values, but unwritten does not look at the
+arguments there); and the arrival of a factor without MAX_AGE. An act of the
+history counts in the exact model of the hold by value exactly when it counts
+in the trace: _matches compares it with the event of a derived factor by the
+rule of the evaluator (same_action, below), its arguments included. The
+conditions that the hold by value reads are those of the monitors of the
+subject and the name of the action (monitor_conditions), whatever arguments
+those monitors name: a decision on transfer(1) is held by the value of a
+derived factor that only the monitor of transfer(2) reads.
+
+Actions with arguments. Arguments enumerate; they do not range. The evaluator
+matches an action by its subject, its name and its arguments (CORE.md 10.6,
+rule 14): the same number of arguments and, in their order, the same
+argument, a name (a subject, a factor, a path) being matched as a name and
+never read, a value by its kind and its value, a number by its value (1 and
+1.0), a string code point by code point, never normalised. The action without
+arguments is another action than the action with some, and a term decides,
+counts or is fulfilled by only the arguments it names: a monitor of
+transfer(1) decides no transfer of another amount, which gets NO DECISION and
+is held, and nothing names every transfer. same_action is this rule, and
+parser/test_host.py checks it against the evaluator on 26 acts and 17
+prohibitions. A host writes an action with arguments only if it declares it:
+spec_factors(source, declare=[{"subject": S, "action": A, "args": [TYPE,
+...]}, ...]), TYPE one of Integer, Decimal, String, Boolean, DateTime, Name,
+kept with every factor under the key "declared". For a declared action
+decide and decide_next take args, values of the host typed by the
+declaration (arguments), never coerced: an int, not a bool, for an Integer;
+an int, not a bool, a Decimal or a decimal string for a Decimal; a str in
+Unicode NFC for a String, held when it is not in NFC and never normalised; a
+bool for a Boolean; a datetime with a time zone or an ISO-8601 UTC string
+with Z, in whole seconds, for a DateTime; the text of a name or a dotted path
+for a Name, written as a name; a float is never taken, since it is not exact.
+The specification may write an Integer as 1.0 and a Decimal as a whole
+number. Arguments for an action that the host does not declare are held. The
+ticket of decide_next, the action that waits (admit) and the record of
+settle carry "args", the arguments as values of the trace, and every act of
+the trace and of the exact model is written with its arguments. Unknown is
+not none: a record of the history of a declared action without "args", or
+with "args" that are not values of the trace of the declared types, holds
+every action for as long as it is in the history, and so does a record with
+"args" of an action that the host does not declare (history_arguments). The
+declaration and the specification must agree (declaration): a prohibition, an
+obligation (both actions of MUST ... WITHIN ... ELSE ... too) or a permission,
+at the top level or inside a composite term (through REF), that names a
+declared action without arguments, with another number of arguments or with
+an argument of another type would never apply to an action of this host, so
+it holds every action, at the activation and at every decision, with a
+reason that names its term; a string argument that is not in Unicode NFC
+counts as another type. The same form with other values (transfer(2) beside
+transfer(1)) is another action and holds nothing. Without a declaration
+every action is written without arguments, as before, and a record of the
+history with "args" holds every action.
 
 The form of the factors. spec_factors writes with every factor the conditions
 of the monitors, under the key "monitors", as {"actions": [...], "form":
-"triel-host-monitors/1"}, and, for a specification with a block DERIVED, its
-derived factors under the key "derived". decide and activation hold every
-action, with a reason that says to read the specification again with
-spec_factors, for a dict that does not keep the two keys in this form
-(form_reasons), whatever the two keys hold and never with an exception: a key
-that only some factors have or whose values differ, a value of another form,
-an action of "derived" without a monitor with a condition; and decide holds
+"triel-host-monitors/1"}, for a specification with a block DERIVED its
+derived factors under the key "derived", and, with a declaration of the host,
+the declaration under the key "declared" ({"signatures", "reasons",
+"actions"}; a dict without it at any factor has no declaration). decide and
+activation hold every action, with a reason that says to read the
+specification again with spec_factors, for a dict that does not keep these
+keys in this form (form_reasons), whatever they hold and never with an
+exception: a key that only some factors have or whose values differ, a value
+of another form, an action of "derived" without a monitor with a condition;
+and decide holds
 an action whose monitors read a name that is neither a factor nor a derived
 factor of the dict, as the dict of a specification with a block DERIVED does
-once "derived" is taken out of it. "Whatever the two keys hold" is said of the
+once "derived" is taken out of it. "Whatever they hold" is said of the
 values that JSON gives (dicts, lists, strings, numbers, true, false, null) and
 of a list that contains itself; an object with methods of its own for
 comparing or for its length is not such a value. The limit: a dict in this
@@ -307,10 +370,23 @@ time and different values, if any.
 
 judge reads the answer of triel check SPEC TRACE --last --json: from the exit
 code, the standard output and standard error, the trace and the element of
-triel_to_core.py --actions for the subject and the action, it gives the
-reasons to hold the action, an empty list only when the action may go on
-(evaluator/README.md, "Calling from a host"). It reads nothing but its
-arguments.
+triel_to_core.py --actions (--actions --values for an action with arguments)
+for the subject and the name of the action, it gives the reasons to hold the
+action, an empty list only when the action may go on (evaluator/README.md,
+"Calling from a host"). For an action written with arguments, the monitors
+that decide it are those of the element whose action in monitor_values is the
+action of the last entry of the trace, its arguments included, by the rule
+above; the LAST line must name exactly these, each with ALLOW. A monitor of
+the same name whose action has another shape than the action of the trace (no
+arguments, another number of them, a value of another kind) holds it
+("arguments not matched"); one of the same shape with other values does not.
+A composite term of composite_prohibitions holds the action only when an
+action of its list in composite_values is the action of the trace or has
+another shape; an element without monitor_values holds an action with
+arguments, and one without composite_values holds it by every composite term,
+as at the base. For an action written without arguments the element of
+--actions is enough, and nothing of monitor_values and composite_values is
+read. It reads nothing but its arguments.
 
 One action at a time. The history holds executed actions only, so the host
 decides one action at a time: every decision comes after the execution of
@@ -332,6 +408,7 @@ import json
 import math
 import re
 import sys
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from decimal import (ROUND_CEILING, ROUND_FLOOR, Context, Decimal, DivisionByZero, Inexact,
                      InvalidOperation, Overflow)
@@ -339,7 +416,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from triel_to_core import (Translation, ident, monitored_actions, parser, show_action,  # noqa: E402
-                           subtrees, tokens)
+                           subtrees, tokens, trace_action)
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 ISO = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]+)?Z")
@@ -562,7 +639,7 @@ def unprintable(h, activation_record: dict = None, history: list = (), store: di
 FORM = "triel-host-monitors/1"  # the form of the key "monitors" that spec_factors writes
 
 
-def spec_factors(source: str) -> dict:
+def spec_factors(source: str, declare=None) -> dict:
     """The declared factors, read with the translator: name -> {"type": the
     type of the core, "stale": "block" (MAX_AGE ... ON_STALE BLOCK), "use_last"
     (MAX_AGE ... ON_STALE USE_LAST) or "none", "max_age": seconds or None,
@@ -581,7 +658,17 @@ def spec_factors(source: str) -> dict:
     second mark would pass. It is read as translate reads a file: one byte
     order mark at the start is dropped, a hidden character, also by an escape
     in a string of a condition, of an action argument or of DATETIME, rejects
-    it, and CR LF is read as LF."""
+    it, and CR LF is read as LF.
+
+    declare (None: no action is written with arguments, and the dict is that of
+    the library without a declaration) is the declaration of the host: a list of
+    {"subject": S, "action": A, "args": [TYPE, ...]}, one for each action that
+    the host writes with arguments, with at least one TYPE among Integer,
+    Decimal, String, Boolean, DateTime and Name. It is kept with every factor
+    under the key "declared" (declared below), as "derived" is. A declaration
+    that cannot be read, or that the specification contradicts, never raises
+    here: its reasons are kept there, and activation and decide return them for
+    every action (declaration)."""
     if source.startswith("\ufeff"):
         source = source[1:]
     tr = Translation()
@@ -619,6 +706,10 @@ def spec_factors(source: str) -> dict:
         if p["monitors"]), "form": FORM}))
     for f in out.values():
         f["monitors"] = mon
+    if declare is not None:
+        info = json.loads(json.dumps(_declaration(tr.core, declare)))
+        for f in out.values():
+            f["declared"] = info
     return out
 
 
@@ -757,8 +848,11 @@ def form_reasons(factors, subject: str = None, action: str = None) -> list:
     The form: every factor has the key "monitors", with equal values,
     {"actions": a list of [subject, action, conditions], "form": FORM}; the key
     "derived" is with every factor or with none, with equal values, {"table",
-    "actions"} as derived gives them; every action of derived["actions"] has an
-    element of the monitors with a condition; and, for the action that is
+    "actions"} as derived gives them; the key "declared" (the declaration of the
+    host) is with every factor or with none, with equal values, {"signatures",
+    "reasons", "actions"} as declared gives them, and a dict without it at any
+    factor is a dict without a declaration; every action of derived["actions"]
+    has an element of the monitors with a condition; and, for the action that is
     decided, every name that the conditions of its monitors read is a declared
     factor or a derived name of the table. A dict in this form whose conditions
     or table were changed by hand, or that was read from another specification,
@@ -785,6 +879,13 @@ def form_reasons(factors, subject: str = None, action: str = None) -> list:
     if state == "all" and not _derived_ok(d):
         return again("the key derived is not {table, actions} with the derived factors as the "
                      "translator writes them")
+    dstate, dec = _kept(factors, "declared")
+    if dstate in ("some", "differ"):
+        return again("the key declared is not with every factor" if dstate == "some" else
+                     "the values of the key declared differ")
+    if dstate == "all" and not _declared_ok(dec):
+        return again("the key declared is not {signatures, reasons, actions} as spec_factors writes "
+                     "the declaration of the host")
     names = set(factors)
     if state == "all":
         names |= {e[1][1] for e in d["table"]}
@@ -830,19 +931,41 @@ def unwritten(factors: dict) -> list:
     derived factor that this library never writes, so that the derived value
     would be that of an event that never happened (a count or a sum of 0, a
     phase not yet begun), whatever the host did:
-      - an action with arguments: the library writes an action without them;
-      - an action that judge never allows: it never enters the history;
+      - an action with arguments that the host does not declare: the library
+        writes it without them;
+      - an action of a subject and a name that the host declares, named
+        without arguments, with another number of arguments or with an
+        argument that is not of the declared type: the library writes the
+        declared action only with its declared arguments;
+      - an action that judge never allows: no monitor decides it as the library
+        writes it (with its arguments, for a declared action; "decides" by the
+        rule of same_action), or a composite term prohibits its name, whatever
+        the arguments the composite term names: it never enters the history;
       - the arrival of a factor without MAX_AGE: it has no time of its
         source, and the library writes no arrive entry for it."""
     d = derived(factors)
     if d is None:
         return []
     actions = {(s, a) for s, a in d["actions"]}
+    dec = declared(factors)
     reasons = []
     for e in d["table"]:
         name = e[1][1]
         for ev in events(e):
-            if ev[0] == "act" and not isinstance(ev[2], str):
+            types = None
+            if ev[0] == "act" and dec is not None:
+                types = dec["signatures"].get(ev[1], {}).get(ev[2] if isinstance(ev[2], str) else ev[2][1])
+            if types is not None:
+                why = _misfit(ev[2], types)
+                if why:
+                    reasons.append(f"derived factor {name}: the event {ev[1]} {show_action(ev[2])} is not of "
+                                   f"the action that the host declares, {_signature_text(ev[1], types, ev[2])}: "
+                                   f"{why}; the trace never has the event")
+                elif not any(s == ev[1] and same_action(a, trace_action(ev[2])) for s, a in dec["actions"]):
+                    reasons.append(f"derived factor {name}: no monitor decides the action {ev[1]} "
+                                   f"{show_action(ev[2])} as this library writes it, so the library never "
+                                   "allows it: the trace never has the event")
+            elif ev[0] == "act" and not isinstance(ev[2], str):
                 reasons.append(f"derived factor {name}: the event {ev[1]} {show_action(ev[2])} has "
                                "arguments, and this library writes an action without its arguments: "
                                "the trace never has the event")
@@ -859,6 +982,388 @@ def unwritten(factors: dict) -> list:
 
 def with_max_age(f: dict) -> bool:
     return f["stale"] in ("block", "use_last")
+
+
+# --- Actions with arguments ------------------------------------------------------
+#
+# An action is its name and the list of its arguments, and the evaluator matches an
+# act with a prohibition, an obligation, a permission or an event of a derived factor
+# when the subject, the name and the lists are equal (does and equal_act; CORE.md
+# 10.6, rule 14): the same number of arguments, and at each place a name with the
+# same name, never the value of a factor in the place of its name, or a value with a
+# value of its kind: two numbers of one value, {"int": 1} and {"dec": "1.0"}, two
+# strings with the same code points, never normalised, two Booleans, two times. The
+# action without arguments is the name. An act of the exact model and of the trace
+# is ("act", subject, action), the action in the JSON form of a trace: its name, or
+# {"name": NAME, "args": [ARG, ...]}.
+
+ARG_TYPES = {"Integer": "int", "Decimal": "decimal", "String": "string", "Boolean": "bool",
+             "DateTime": "datetime", "Name": None}
+IDENT = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*")
+TRACE_DEC = re.compile(r"-?[0-9]+\.[0-9]+")
+TRACE_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+
+
+def _arg_kind(x):
+    """The kind of an argument in the JSON form of a trace: "name", "bool",
+    "num", "str" or "time"; None for anything else."""
+    if not isinstance(x, dict) or len(x) != 1:
+        return None
+    (k, v), = x.items()
+    if k == "name" and isinstance(v, str):
+        return "name"
+    if k == "bool" and isinstance(v, bool):
+        return "bool"
+    if k == "int" and _int(v):
+        return "num"
+    if k == "dec" and isinstance(v, str) and TRACE_DEC.fullmatch(v):
+        return "num"
+    if k == "str" and isinstance(v, str):
+        return "str"
+    if k == "time" and isinstance(v, str) and TRACE_TIME.fullmatch(v):
+        try:
+            seconds(v)
+        except ValueError:
+            return None
+        return "time"
+    return None
+
+
+def _arg_value(x):
+    """What the evaluator compares of an argument that has a kind: the value of
+    a number, the seconds of a time, and the name, the string or the Boolean as
+    it is."""
+    (k, v), = x.items()
+    if k in ("int", "dec"):
+        return Decimal(v)
+    return seconds(v) if k == "time" else v
+
+
+def _parts(a):
+    """(name, arguments) of an action in the JSON form of a trace, or None."""
+    if isinstance(a, str):
+        return a, []
+    if isinstance(a, dict) and set(a) == {"name", "args"} and isinstance(a["name"], str) \
+            and isinstance(a["args"], list):
+        return a["name"], a["args"]
+    return None
+
+
+def same_action(a, b) -> bool:
+    """Whether a and b, two actions in the JSON form of a trace ("NAME" or
+    {"name": NAME, "args": [ARG, ...]}), are one action for the evaluator: the
+    same name, the same number of arguments, and at each place two names that
+    are the same, or two values of one kind that are equal, a number by its
+    value, a string code point by code point. Anything that is not such an
+    action is the same as nothing."""
+    pa, pb = _parts(a), _parts(b)
+    if pa is None or pb is None or pa[0] != pb[0] or len(pa[1]) != len(pb[1]):
+        return False
+    for x, y in zip(pa[1], pb[1]):
+        k = _arg_kind(x)
+        if k is None or k != _arg_kind(y) or _arg_value(x) != _arg_value(y):
+            return False
+    return True
+
+
+def same_shape(a, b) -> bool:
+    """Whether two actions in the JSON form of a trace have the same number of
+    arguments, and at each place two arguments of one kind: a name, a Boolean,
+    a number, a string or a time."""
+    pa, pb = _parts(a), _parts(b)
+    if pa is None or pb is None or len(pa[1]) != len(pb[1]):
+        return False
+    return all(_arg_kind(x) is not None and _arg_kind(x) == _arg_kind(y) for x, y in zip(pa[1], pb[1]))
+
+
+def action_text(a) -> str:
+    """An action in the JSON form of a trace as a reason shows it."""
+    p = _parts(a)
+    if p is None:
+        return repr(a)
+
+    def arg(x):
+        if _arg_kind(x) is None:
+            return repr(x)
+        (k, v), = x.items()
+        return json.dumps(v, ensure_ascii=False) if k in ("str", "bool") else str(v)
+    return p[0] + ("(" + ", ".join(arg(x) for x in p[1]) + ")" if p[1] else "")
+
+
+def _declared_ok(d) -> bool:
+    """The form of "declared": {"signatures": {subject: {action: [TYPE, ...]}},
+    "reasons": a list of str, "actions": a list of [subject, action] with the
+    action in the JSON form of a trace, with arguments}; whatever d holds, never
+    with an exception."""
+    try:
+        if not (isinstance(d, dict) and set(d) == {"signatures", "reasons", "actions"}):
+            return False
+        sigs, reasons, acts = d["signatures"], d["reasons"], d["actions"]
+        if not (isinstance(sigs, dict) and isinstance(reasons, list) and isinstance(acts, list)):
+            return False
+        for s, m in sigs.items():
+            if not (isinstance(s, str) and isinstance(m, dict)):
+                return False
+            for a, types in m.items():
+                if not (isinstance(a, str) and isinstance(types, list) and types
+                        and all(isinstance(t, str) and t in ARG_TYPES for t in types)):
+                    return False
+        if not all(isinstance(r, str) for r in reasons):
+            return False
+        for x in acts:
+            if not (isinstance(x, list) and len(x) == 2 and isinstance(x[0], str)):
+                return False
+            p = _parts(x[1])
+            if p is None or not p[1] or any(_arg_kind(y) is None for y in p[1]):
+                return False
+        return True
+    except Exception:  # a value that cannot be compared or iterated
+        return False
+
+
+def declared(factors: dict):
+    """The declaration of the host as spec_factors keeps it with every factor,
+    or None without one (and for factors that do not keep it in its form with
+    every factor, which form_reasons holds): {"signatures": {subject: {action:
+    [TYPE, ...]}}, "reasons": the reasons to hold every action because of the
+    declaration (declaration), "actions": the actions [subject, ACTION] with
+    arguments, in the JSON form of a trace, that this library can write and
+    judge can allow: the action of a top-level prohibition of a declared action,
+    of the declared form, whose name no composite term prohibits}."""
+    state, d = _kept(factors, "declared")
+    return d if state == "all" and _declared_ok(d) else None
+
+
+def signature(factors: dict, subject: str, action: str):
+    """The declared types of the arguments of the action, or None for an action
+    that the host writes without arguments."""
+    d = declared(factors)
+    return None if d is None else d["signatures"].get(subject, {}).get(action)
+
+
+def declaration(factors: dict) -> list:
+    """The reasons to hold every action because of the declaration of the host:
+    a declaration that cannot be read; a prohibition, an obligation or a
+    permission of the specification, at the top level or inside a composite term
+    (through REF), that names a declared action otherwise than the host writes it
+    (without arguments, with another number of arguments, or with an argument
+    that is not of the declared type), since such a term would never apply to an
+    action of the host. Both actions of MUST ... WITHIN ... ELSE ... count."""
+    d = declared(factors)
+    return [] if d is None else list(d["reasons"])
+
+
+def _signature_text(subject, types, action) -> str:
+    name = action if isinstance(action, str) else action[1]
+    return f"{subject} {name}({', '.join(types)})"
+
+
+def _signatures(declare, reasons: list) -> dict:
+    """{subject: {action: [TYPE, ...]}} of the declaration of a host; what
+    cannot be read is a reason."""
+    out = {}
+    if not isinstance(declare, list):
+        reasons.append(f"the declaration of the host is not a list: {declare!r}")
+        return out
+    for k, d in enumerate(declare):
+        where = f"the declaration of the host, element {k}"
+        if not isinstance(d, dict) or set(d) != {"subject", "action", "args"}:
+            reasons.append(f"{where}: not an object with the keys subject, action and args: {d!r}")
+            continue
+        s, a, types = d["subject"], d["action"], d["args"]
+        if not (isinstance(s, str) and IDENT.fullmatch(s) and isinstance(a, str) and IDENT.fullmatch(a)):
+            reasons.append(f"{where}: subject and action are names: {s!r}, {a!r}")
+        elif not isinstance(types, list) or not types \
+                or not all(isinstance(t, str) and t in ARG_TYPES for t in types):
+            reasons.append(f"{where}: args is a list, not empty, of the types {', '.join(ARG_TYPES)}: "
+                           f"{types!r}")
+        elif a in out.get(s, {}):
+            reasons.append(f"{where}: the action {s} {a} is declared twice")
+        else:
+            out.setdefault(s, {})[a] = list(types)
+    return out
+
+
+def _misfit(a, types):
+    """Why a, an action of the core that names a declared action, is not an
+    action that the host writes under the declared types; None when it is one.
+    A number without a fraction is an Integer however it is written, 1 or 1.0,
+    since the evaluator compares numbers by their value, and a Decimal may be
+    written as a whole number; a string that is not in Unicode NFC is never
+    written by the host (_argument)."""
+    args = [] if isinstance(a, str) else a[2:]
+    if not args:
+        return "it has no arguments"
+    if len(args) != len(types):
+        return f"it has {len(args)} argument{'' if len(args) == 1 else 's'}"
+    for j, (x, t) in enumerate(zip(args, types), 1):
+        if t == "String" and x[0] == "str":
+            if unicodedata.normalize("NFC", str(x[1])) != str(x[1]):
+                return f"its argument {j} is a string that is not in Unicode NFC"
+            continue
+        if not (t == "Integer" and (x[0] == "int" or (x[0] == "dec" and x[1] % 10 ** x[2] == 0))
+                or t == "Decimal" and x[0] in ("int", "dec")
+                or t == "Boolean" and x[0] == "bool"
+                or t == "DateTime" and x[0] == "time"
+                or t == "Name" and x[0] == "path"):
+            return f"its argument {j} is not {'an' if t == 'Integer' else 'a'} {t.lower() if t == 'Name' else t}"
+    return None
+
+
+KINDS = {"must_not": "prohibition", "must": "obligation", "may": "permission"}
+WOULD = {"prohibition": "the prohibition would never apply",
+         "obligation": "the obligation would never be fulfilled",
+         "permission": "the permission would never apply"}
+
+
+def _term_actions(t, terms, seen):
+    """The actions of a term of the core, as (kind, subject, action): those of a
+    prohibition, an obligation or a permission, both of MUST ... WITHIN ...
+    ELSE ..., and those inside a composite term, through REF (seen: the terms
+    already walked, so that a cycle ends)."""
+    if t[0] in KINDS:
+        yield KINDS[t[0]], t[1], t[2]
+    elif t[0] == "must_else":
+        yield "obligation", t[1], t[2]
+        yield "obligation", t[4], t[5]
+    elif t[0] in ("then", "or", "and"):
+        yield from _term_actions(t[1], terms, seen)
+        yield from _term_actions(t[2], terms, seen)
+    elif t[0] == "unless":
+        yield from _term_actions(t[1], terms, seen)
+        yield from _term_actions(t[3], terms, seen)
+    elif t[0] == "if":
+        yield from _term_actions(t[2], terms, seen)
+        yield from _term_actions(t[3], terms, seen)
+    elif t[0] == "ref" and t[1] not in seen:
+        yield from _term_actions(terms[t[1]], terms, seen | {t[1]})
+
+
+def _declaration(core, declare) -> dict:
+    """What spec_factors keeps under "declared" (declared above)."""
+    reasons = []
+    sigs = _signatures(declare, reasons)
+    terms = next(x for x in core[1:] if x[0] == "terms")[1:]
+    composite = {(p["subject"], p["action"]) for p in monitored_actions(core) if p["composite_prohibitions"]}
+    actions = []
+    for i, t in enumerate(terms, 1):
+        for kind, subject, a in _term_actions(t, terms, {i - 1}):
+            name = a if isinstance(a, str) else a[1]
+            types = sigs.get(subject, {}).get(name)
+            if types is None:
+                continue
+            why = _misfit(a, types)
+            if why:
+                reasons.append(f"TERM {i}: the {kind} of {subject} {show_action(a)} is not of the action "
+                               f"that the host declares, {_signature_text(subject, types, name)}: {why}; the "
+                               f"host never writes it, so {WOULD[kind]}")
+            elif kind == "prohibition" and t[0] == "must_not" and (subject, name) not in composite:
+                act = trace_action(a)
+                if not any(s == subject and same_action(act, b) for s, b in actions):
+                    actions.append([subject, act])
+    return {"signatures": sigs, "reasons": reasons, "actions": actions}
+
+
+def _argument(t: str, v, where: str):
+    """The value of the trace for v, a value of the host for an argument of the
+    declared type t; HostError for a value of another type, for a float, which
+    is not exact, and for a string that is not in Unicode NFC, which is never
+    normalised: for the evaluator two spellings of one text are two actions."""
+    if v is None:
+        raise HostError(f"{where}: no value")
+    if isinstance(v, float) and t in ("Integer", "Decimal"):
+        raise HostError(f"{where}: {v!r} is a float, which is not exact: the host gives an int, a Decimal "
+                        "or a decimal string")
+    if t == "Name":
+        if isinstance(v, str) and NAME.fullmatch(v):
+            return {"name": v}
+        raise HostError(f"{where}: {v!r} is not a name")
+    x = typed(["prim", ARG_TYPES[t]], v, where)
+    if t == "String" and unicodedata.normalize("NFC", v) != v:
+        raise HostError(f"{where}: a string that is not in Unicode NFC, and it is never normalised")
+    return x
+
+
+def arguments(factors: dict, subject: str, action: str, args):
+    """The arguments of the action of a decision as values of the trace, typed
+    by the declaration, as (values or None, reasons): None and no reason for an
+    action that the host does not declare and gives no arguments for. args are
+    values of the host, as its answers are: an int (not a bool) for an Integer;
+    an int, a Decimal or a decimal string for a Decimal; a str in Unicode NFC for
+    a String; a bool for a Boolean; a datetime with a time zone or an ISO-8601
+    UTC string with Z, in whole seconds, for a DateTime; the name or the dotted
+    path as a str for a Name. A float is never taken: it is not exact."""
+    types = signature(factors, subject, action)
+    who = f"the action {subject} {action}"
+    if types is None:
+        if args is None:
+            return None, []
+        return None, [f"{who}: the host gives arguments for it and does not declare it with arguments"]
+    sig = _signature_text(subject, types, action)
+    if args is None:
+        return None, [f"{who}: no arguments, and the host declares {sig}: unknown arguments are not no "
+                      "arguments"]
+    if not isinstance(args, (list, tuple)):
+        return None, [f"{who}: its arguments are not a list: {args!r}"]
+    if len(args) != len(types):
+        return None, [f"{who}: {len(args)} argument{'' if len(args) == 1 else 's'}, and the host declares "
+                      f"{sig}"]
+    out, reasons = [], []
+    for j, (t, v) in enumerate(zip(types, args), 1):
+        try:
+            out.append(_argument(t, v, f"argument {j} of {subject} {action}"))
+        except HostError as e:
+            reasons.append(str(e))
+    return (None, reasons) if reasons else (out, [])
+
+
+def _recorded(types: list, args) -> bool:
+    """Whether args, the arguments of a record of the history, are values of
+    the trace of the declared types, as arguments gives them."""
+    if not isinstance(args, list) or len(args) != len(types):
+        return False
+    for t, x in zip(types, args):
+        if _arg_kind(x) is None:
+            return False
+        (k, v), = x.items()
+        if not (t == "Integer" and k == "int" or t == "Decimal" and k in ("int", "dec")
+                or t == "String" and k == "str" and unicodedata.normalize("NFC", v) == v
+                and not any(0xD800 <= ord(c) <= 0xDFFF for c in v)
+                or t == "Boolean" and k == "bool" or t == "DateTime" and k == "time"
+                or t == "Name" and k == "name" and NAME.fullmatch(v)):
+            return False
+    return True
+
+
+def history_arguments(factors: dict, history: list) -> list:
+    """The reason to hold every action on a history that does not say which
+    action was executed: a record of a declared action without arguments (its
+    arguments are unknown, which is not an action without arguments), a record
+    with arguments that are not values of the trace of the declared types, and a
+    record with arguments of an action that the host does not declare, with a
+    declaration or without one. One reason, for the first such record in the
+    order of the list."""
+    for k, x in enumerate(history):
+        types = signature(factors, x["subject"], x["action"])
+        who = f"record {k} of the history ({x['subject']} {x['action']})"
+        if types is None and "args" in x:
+            return [f"{who} has arguments, and the host does not declare the action with arguments: "
+                    "the trace cannot say which action was executed"]
+        if types is not None and "args" not in x:
+            return [f"{who} has no arguments, and the host declares "
+                    f"{_signature_text(x['subject'], types, x['action'])}: its arguments are unknown, which "
+                    "is not an action without arguments"]
+        if types is not None and not _recorded(types, x["args"]):
+            return [f"{who}: its arguments are not values of the trace for "
+                    f"{_signature_text(x['subject'], types, x['action'])}: {x['args']!r}"]
+    return []
+
+
+def written_action(action: str, args):
+    """The action of an act in the JSON form of a trace: the name, for an action
+    written without arguments (args None), or {"name": action, "args": args}."""
+    return action if args is None else {"name": action, "args": list(args)}
 
 
 # --- Values -----------------------------------------------------------------
@@ -1117,10 +1622,27 @@ def scope(factors: dict, conditions: list):
 
 def _matches(event: tuple, spec) -> bool:
     """Whether the event of an entry is the event spec of an element of (derived ...),
-    ["act", subject, action] or ["arrive", factor] (EvAct, EvArrive)."""
+    ["act", subject, action] or ["arrive", factor] (EvAct, EvArrive). The action of an
+    act is in the JSON form of a trace, with its arguments when it has them, and is
+    the action of spec by the rule of the evaluator (same_action): an act counts in
+    the exact model exactly when it counts in the trace."""
     if spec[0] == "act":
-        return event[0] == "act" and event[1] == spec[1] and event[2] == spec[2]
+        if event[0] != "act" or event[1] != spec[1]:
+            return False
+        if isinstance(spec[2], str) and isinstance(event[2], str):
+            return event[2] == spec[2]
+        return same_action(event[2], _event_action(spec[2]))
     return event[0] == "arrive" and event[1] == spec[1]
+
+
+def _event_action(a):
+    """The action of an event of (derived ...) in the JSON form of a trace
+    (trace_action), or None, which no act is, for an action that the translator
+    does not write."""
+    try:
+        return trace_action(a)
+    except Exception:  # an action of another form: _event_ok refuses it
+        return None
 
 
 def fresh_at(entries: list, j: int, name: str, max_age) -> bool:
@@ -1278,7 +1800,8 @@ def _groups(factors: dict, activation_record: dict, history: list, store: dict, 
         decided = Decimal(x["decided"])
         rows.append((decided, ("tick",), x["data"], k))
         executed = max(decided, Decimal(x["executed"]))
-        rows.append((executed, ("act", x["subject"], x["action"]), x["data"], k))
+        rows.append((executed, ("act", x["subject"], written_action(x["action"], x.get("args"))),
+                     x["data"], k))
     for r in rows:
         at.setdefault(r[0], ([], {}))[0].append(r)
     for name in written(factors):
@@ -1501,15 +2024,16 @@ def _exact_values(element, groups: list, tail: list, ages: dict, names: set) -> 
 
 
 def exact_entries(factors: dict, activation_record: dict, history: list, store: dict, h: Decimal,
-                  subject: str, action: str, data: dict) -> list:
+                  subject: str, action: str, data: dict, args=None) -> list:
     """The exact model of a decision at the host clock h (the header: the hold by
     value) in one of its orders, that of _in_order: the recorded rows with their
     exact times, then the tick and the act of the decision at h with the data of
-    the decision. It is not a trace TRIEL could read: it can have entries before
+    the decision; args are the arguments of its action as values of the trace,
+    or None. It is not a trace TRIEL could read: it can have entries before
     the activation."""
     groups = _groups(factors, activation_record, history, store, h)
     return _with_data([r for g in groups for r in _in_order(g)]) + [
-        (h, ("tick",), data), (h, ("act", subject, action), data)]
+        (h, ("tick",), data), (h, ("act", subject, written_action(action, args)), data)]
 
 
 def _placed(history: list) -> tuple:
@@ -1680,7 +2204,7 @@ def _placements(factors: dict, h: Decimal) -> list:
 
 
 def place(factors: dict, activation_record: dict, history: list, store: dict, h: Decimal,
-          subject: str, action: str, data: dict, conditions: list):
+          subject: str, action: str, data: dict, conditions: list, args=None):
     """The entries of the trace of the decision, and [], or None and the reasons
     to hold it. A trace is written only when every relevant derived factor
     (scope) has in it its value by the exact times, one value, and every factor
@@ -1697,11 +2221,15 @@ def place(factors: dict, activation_record: dict, history: list, store: dict, h:
     later", A every value by the exact times, joined by " or "; when only freshness
     fails, "factor F: a fresh reading that the trace cannot express" for each such
     factor. When more than CAP orders can change a relevant derived factor, the
-    reason begins "too many orders at one exact time"."""
+    reason begins "too many orders at one exact time". args are the arguments of
+    the action as values of the trace, or None; the act of the decision has them
+    in the exact model and in every trace tried, as every act of the history has
+    the arguments of its record."""
     rel, read = scope(factors, conditions)
     ages = {n: Decimal(f["max_age"]) for n, f in factors.items() if f["stale"] == "block"}
     groups = _groups(factors, activation_record, history, store, h)
-    tail = [(h, ("tick",), data), (h, ("act", subject, action), data)]
+    act = ("act", subject, written_action(action, args))
+    tail = [(h, ("tick",), data), (h, act, data)]
     exact = _with_data([r for g in groups for r in _in_order(g)]) + tail
     names = set(written(factors))
     want = []
@@ -1721,7 +2249,7 @@ def place(factors: dict, activation_record: dict, history: list, store: dict, h:
     for at in _placements(factors, h):
         if at < recorded[-1][0] and at < ceil_s(h):
             continue  # a recorded entry is later than h rounded down
-        entries = recorded + [(at, ("tick",), data), (at, ("act", subject, action), data)]
+        entries = recorded + [(at, ("tick",), data), (at, act, data)]
         k = len(entries) - 2
         bad, many = None, False
         for e, values in want:
@@ -1756,8 +2284,10 @@ def activation(factors: dict, answers: dict, h: Decimal, store: dict = None,
     arrive entry after it. When h, until or the time of a reading of the store
     is not a time that a trace can print, or h or until is neither a Decimal nor
     an int of seconds (unprintable), there is no record: (None, the store as it
-    was given, {} for None, reasons), and the answers are not read."""
-    reasons = form_reasons(factors) + unwritten(factors)
+    was given, {} for None, reasons), and the answers are not read. The reasons
+    of the declaration of the host (declaration) hold the activation, as they
+    hold every decision."""
+    reasons = form_reasons(factors) + declaration(factors) + unwritten(factors)
     times = unprintable(h, store=store, until=until)
     if times:
         return None, store or {}, reasons + times
@@ -1790,18 +2320,29 @@ def _entry(t: int, event: dict, data: dict) -> dict:
     return {"time": iso(t), "event": event, "data": data}
 
 
-def _act(subject: str, action: str) -> dict:
-    return {"kind": "act", "subject": subject, "action": action, "polarity": "must_not"}
+def _act(subject: str, action) -> dict:
+    """The event of an act; action in the JSON form of a trace (written_action), a
+    copy of which the entry gets."""
+    return {"kind": "act", "subject": subject,
+            "action": action if isinstance(action, str) else json.loads(json.dumps(action)),
+            "polarity": "must_not"}
 
 
 def decide(factors: dict, spec_path: str, activation_record: dict, history: list,
-           store: dict, answers: dict, subject: str, action: str, h: Decimal):
+           store: dict, answers: dict, subject: str, action: str, h: Decimal, args=None):
     """The trace for the decision on the action of subject at the host clock h.
 
     history: the executed actions, each {"subject", "action", "decided": exact
     host clock of its decision, "executed": exact time of its execution,
     "data": the data of its tick entry} and, when the host keeps it (settle),
-    "placed": the time of the tick of its decision in the trace written for it.
+    "placed": the time of the tick of its decision in the trace written for it,
+    and, for an action that the host declares with arguments, "args": its
+    arguments as values of the trace.
+
+    args: the arguments of the action, values of the host (arguments), for an
+    action that the host declares with arguments; None otherwise. The act of
+    the decision and the acts of the history are written with their arguments,
+    in the trace and in the exact model.
 
     Returns (trace or None, store, reasons, data): the trace is None whenever
     there is a reason to hold the action; the store is to be kept in either
@@ -1829,6 +2370,12 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
         a host clock that is neither a Decimal nor an int of seconds
         (unprintable): the answers are then not read, the store is returned as
         it was given and the data are {};
+      - for the reasons of the declaration of the host (declaration), on
+        arguments that are not those of the declaration (arguments: another
+        number, a value of another type, a float, a string not in NFC, none for
+        a declared action, some for another action), and on a history that does
+        not say which action was executed (history_arguments); no trace is then
+        tried;
     and for the reasons of unwritten, check_names, accept and state_data."""
     form = form_reasons(factors, subject, action)
     times = unprintable(h, activation_record, history, store)
@@ -1838,11 +2385,14 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
         return None, store, form + times, {}
     h = _clock(h)
     if form:
-        # nothing of the monitors and of the derived factors is read
-        factors = {n: {k: v for k, v in f.items() if k not in ("monitors", "derived")}
+        # nothing of the monitors, of the derived factors and of the declaration is read
+        factors = {n: {k: v for k, v in f.items() if k not in ("monitors", "derived", "declared")}
                    for n, f in factors.items()}
-    reasons = form + unwritten(factors)
-    conditions = None if form else monitor_conditions(factors, subject, action)
+    reasons = form + declaration(factors) + unwritten(factors)
+    values, which = (None, []) if form else arguments(factors, subject, action, args)
+    which += [] if form else history_arguments(factors, history)
+    reasons += which
+    conditions = None if form or which else monitor_conditions(factors, subject, action)
     check_names(factors, answers, reasons)
     store, more = accept(factors, store, answers, h)
     reasons += more
@@ -1859,7 +2409,7 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
         reasons += contract
         if conditions is not None and not contract:
             entries, held = place(factors, activation_record, history, store, h, subject, action,
-                                  data, conditions)
+                                  data, conditions, values)
             reasons += held
     except Inexact:
         entries = None
@@ -1918,7 +2468,7 @@ def waiting(seq: dict) -> list:
 
 
 def decide_next(seq: dict, factors: dict, spec_path: str, activation_record: dict, history: list,
-                store: dict, answers: dict, subject: str, action: str, h: Decimal):
+                store: dict, answers: dict, subject: str, action: str, h: Decimal, args=None):
     """decide, held while an allowed action waits for its outcome, and while
     the host clock h is earlier than the execution of an action of the history
     (a source ahead of the host clock, or the clock gone back): an action
@@ -1927,13 +2477,17 @@ def decide_next(seq: dict, factors: dict, spec_path: str, activation_record: dic
     "data", "turn", "placed"}, goes to admit; "placed" is the time of the tick
     of the decision in its trace, the time of its last entry, which settle
     writes into the record of the history; the store is to be kept in either
-    case. For a host clock or a recorded time that a trace cannot print, the
-    reasons are those of decide (unprintable), after the one of an action that
-    waits, and the times of the history are not compared with the clock."""
+    case. args are the arguments of the action, as decide takes them; the ticket
+    of an action with arguments has them under "args", as values of the trace,
+    and so have the record of the action that waits (admit) and its record in
+    the history (settle). For a host clock or a recorded time that a trace
+    cannot print, the reasons are those of decide (unprintable), after the one
+    of an action that waits, and the times of the history are not compared with
+    the clock."""
     times = unprintable(h, activation_record, history, store)
     h = h if times else _clock(h)
     trace, store, reasons, data = decide(factors, spec_path, activation_record, history, store,
-                                         answers, subject, action, h)
+                                         answers, subject, action, h, args)
     early = [] if times else [
         f"the host clock is earlier than the execution of record {k} ({x['subject']} "
         f"{x['action']}): decide again later"
@@ -1941,9 +2495,12 @@ def decide_next(seq: dict, factors: dict, spec_path: str, activation_record: dic
     reasons = waiting(seq) + early[:1] + reasons
     if reasons:
         return None, store, reasons
-    return ({"trace": trace, "subject": subject, "action": action, "decided": exact(h),
-             "data": data, "turn": seq.get("turn", 0), "placed": trace["entries"][-1]["time"]},
-            store, [])
+    ticket = {"trace": trace, "subject": subject, "action": action, "decided": exact(h),
+              "data": data, "turn": seq.get("turn", 0), "placed": trace["entries"][-1]["time"]}
+    act = trace["entries"][-1]["event"]["action"]
+    if isinstance(act, dict):
+        ticket["args"] = json.loads(json.dumps(act["args"]))
+    return ticket, store, []
 
 
 def admit(seq: dict, ticket: dict, code, out: str, err: str, pair, timeout_seconds):
@@ -1952,8 +2509,9 @@ def admit(seq: dict, ticket: dict, code, out: str, err: str, pair, timeout_secon
     waits for its outcome, and every later action is held until the host
     settles it; the host saves the seq returned before the action goes. The
     action that waits keeps the "placed" of its ticket, when the ticket has
-    one. A ticket decided before the outcome of an earlier action was settled
-    is held: its trace did not have that action. Returns (reasons, seq)."""
+    one, and its "args", when it has them. A ticket decided before the outcome
+    of an earlier action was settled is held: its trace did not have that
+    action. Returns (reasons, seq)."""
     reasons = waiting(seq)
     if ticket["turn"] != seq.get("turn", 0):
         reasons.append("the ticket was decided before the outcome of an earlier action was settled: "
@@ -1965,6 +2523,8 @@ def admit(seq: dict, ticket: dict, code, out: str, err: str, pair, timeout_secon
                "decided": ticket["decided"], "data": ticket["data"]}
     if "placed" in ticket:
         pending["placed"] = ticket["placed"]
+    if "args" in ticket:
+        pending["args"] = ticket["args"]
     return [], {"pending": pending, "turn": seq.get("turn", 0)}
 
 
@@ -1976,14 +2536,15 @@ def settle(seq: dict, history: list, ticket: dict, executed):
     keeps together: an executed action enters the history, with the "placed"
     that admit kept for it (the time of the tick of its decision in the trace
     written for it, where decide writes its tick and its act in every later
-    trace), one not executed never does. HostError when no action waits for its
-    outcome, when ticket is not the ticket of the action that waits (an outcome
-    given twice, or late), or when executed is not a time."""
+    trace) and its "args", one not executed never does. HostError when no action
+    waits for its outcome, when ticket is not the ticket of the action that
+    waits (an outcome given twice, or late; the arguments are compared too), or
+    when executed is not a time."""
     p = seq.get("pending")
     if p is None:
         raise HostError("no allowed action waits for its outcome")
-    if (ticket["turn"], ticket["subject"], ticket["action"], ticket["decided"]) != \
-            (seq.get("turn", 0), p["subject"], p["action"], p["decided"]):
+    if (ticket["turn"], ticket["subject"], ticket["action"], ticket["decided"], ticket.get("args")) != \
+            (seq.get("turn", 0), p["subject"], p["action"], p["decided"], p.get("args")):
         raise HostError("the outcome is not of the action that waits")
     history = list(history)
     if executed is not None:
@@ -1995,6 +2556,8 @@ def settle(seq: dict, history: list, ticket: dict, executed):
                   "executed": exact(e), "data": p["data"]}
         if "placed" in p:
             record["placed"] = p["placed"]
+        if "args" in p:
+            record["args"] = p["args"]
         history.append(record)
     return {"pending": None, "turn": seq.get("turn", 0) + 1}, history
 
@@ -2034,8 +2597,25 @@ def judge(code, out: str, err: str, trace: dict, pair, timeout_seconds) -> list:
     its decisions are not empty and every one is ALLOW for a monitor named by
     a JSON integer, those monitors are exactly the monitors of pair, and the
     composite_prohibitions of pair are empty. Only then may the action go on
-    (evaluator/README.md, "Calling from a host")."""
-    import json
+    (evaluator/README.md, "Calling from a host").
+
+    An action with arguments: when the action of the last entry of the trace
+    has arguments, pair is the element of triel_to_core.py --actions --values
+    for its subject and its name, and the monitors that the LAST line must name
+    are, among the monitors of pair, exactly those whose action (monitor_values)
+    is that action for the evaluator (same_action). A monitor of the same name
+    with other values in the same places is the monitor of another action and
+    does not hold this one; a monitor that names the action without arguments,
+    with another number of arguments or with an argument of another kind
+    (same_shape) holds it, as "arguments not matched": it is the monitor of an
+    action that a host that writes these arguments never writes. An element
+    without monitor_values holds the action: the monitors that decide it are not
+    known. A composite term of composite_prohibitions holds the action only
+    when one of the actions of its list in composite_values is that action
+    (same_action), or names it with another shape, or cannot be read; an
+    element without composite_values (the output of --actions) holds it by
+    every such term, as for an action without arguments, for which nothing of
+    monitor_values and composite_values is read."""
     if code is None:
         return [f"the check did not answer within {timeout_seconds} s"]
     report = None
@@ -2049,6 +2629,26 @@ def judge(code, out: str, err: str, trace: dict, pair, timeout_seconds) -> list:
     j = len(trace["entries"]) - 1
     monitors = list(pair["monitors"]) if pair else []
     reasons = []
+    # The action of the last entry: with arguments, the monitors that decide it
+    # are those of the same action; without, every monitor of pair, as before.
+    end = trace["entries"][-1] if trace["entries"] else None
+    event = end.get("event") if isinstance(end, dict) else None
+    act = event.get("action") if isinstance(event, dict) else None
+    expected, unmatched, unread = monitors, [], []
+    if isinstance(act, dict):
+        values = pair.get("monitor_values") if pair else {}
+        if pair and (pair["subject"] != event.get("subject") or pair["action"] != act.get("name")):
+            unread.append(f"the element of --actions is for {pair['subject']} {pair['action']}, not for "
+                          f"the action of the trace, {event.get('subject')} {action_text(act)}")
+            expected = []
+        elif not isinstance(values, dict) or any(str(i) not in values for i in monitors):
+            unread.append("the action has arguments, and the element of --actions has no monitor_values "
+                          "(triel_to_core.py --actions --values): the monitors that decide it are not "
+                          "known")
+            expected = []
+        else:
+            expected = [i for i in monitors if same_action(values[str(i)], act)]
+            unmatched = [i for i in monitors if i not in expected and not same_shape(values[str(i)], act)]
     if code != 0:
         r = CODE_REASONS.get(code, f"triel check exit {code}")
         if code == 3 and last:
@@ -2090,15 +2690,41 @@ def judge(code, out: str, err: str, trace: dict, pair, timeout_seconds) -> list:
             reasons.append("triel check exit 0, but a decision of the LAST line is not ALLOW")
         terms = {d.get("term") for d in ds}
         for i in monitors:
-            if i not in terms:
+            if i in unmatched or (i in expected and i not in terms and not isinstance(act, dict)):
                 reasons.append(f"monitor TERM {i} did not decide on the action: arguments not "
                                f"matched (its action is {pair['monitor_actions'][str(i)]})")
-        extra = sorted(t for t in terms if t not in monitors)
+            elif i in expected and i not in terms:
+                reasons.append(f"monitor TERM {i} did not decide on the action, and its action, "
+                               f"{pair['monitor_actions'][str(i)]}, is the action of the trace")
+        extra = sorted(t for t in terms if t not in expected)
         if extra:
             reasons.append(f"the LAST line names TERM {extra}, which --actions does not give "
                            "for this action")
+    reasons += unread
     if pair and pair["composite_prohibitions"]:
-        reasons.append("the action is named in a prohibition inside the composite term "
-                       + ", ".join(f"TERM {k}" for k in pair["composite_prohibitions"])
-                       + ", which no monitor decides")
+        held = list(pair["composite_prohibitions"])
+        if isinstance(act, dict) and not unread and "composite_values" in pair:
+            held = [k for k in held if _composite_holds(pair["composite_values"], k, act)]
+        if held:
+            reasons.append("the action is named in a prohibition inside the composite term "
+                           + ", ".join(f"TERM {k}" for k in held)
+                           + ", which no monitor decides")
     return reasons
+
+
+def _composite_holds(values, k, act) -> bool:
+    """Whether the composite term k holds act, an action with arguments in the
+    JSON form of a trace: values is the composite_values of the element of
+    --actions --values; the term holds the action when one of the actions of its
+    list is act (same_action) or names it with another shape (same_shape), and
+    when its list cannot be read (missing, empty, or not a list of actions of
+    the name of act)."""
+    vs = values.get(str(k)) if isinstance(values, dict) else None
+    if not isinstance(vs, list) or not vs:
+        return True
+    name = act.get("name")
+    for v in vs:
+        p = _parts(v)
+        if p is None or p[0] != name or same_action(v, act) or not same_shape(v, act):
+            return True
+    return False

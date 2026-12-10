@@ -1,0 +1,8 @@
+{"comment": "A prohibition of pay(limit), limit a declared Integer factor whose value is 100 in every entry. Two acts: pay with the name limit, then pay with the value 100.", "show_terms": [1],
+ "trace": {"scenario": "q1_factor_arg", "spec": "research/host26g/q1_factor_arg.triel", "entries": [
+   {"time": "2026-12-01T09:00:00Z", "event": {"kind": "activate"}, "data": {"flag": {"bool": true}, "limit": {"int": 100}}},
+   {"time": "2026-12-01T09:00:10Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": true}, "limit": {"int": 100}}},
+   {"time": "2026-12-01T09:00:10Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "pay", "args": [{"name": "limit"}]}, "polarity": "must_not"}, "data": {"flag": {"bool": true}, "limit": {"int": 100}}},
+   {"time": "2026-12-01T09:00:20Z", "event": {"kind": "tick"}, "data": {"flag": {"bool": true}, "limit": {"int": 100}}},
+   {"time": "2026-12-01T09:00:20Z", "event": {"kind": "act", "subject": "agent", "action": {"name": "pay", "args": [{"int": 100}]}, "polarity": "must_not"}, "data": {"flag": {"bool": true}, "limit": {"int": 100}}}
+ ]}}
