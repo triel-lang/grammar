@@ -1,0 +1,4 @@
+# Trace: 0; 1 arrive (10:00:00); 2 tick 10:01:05; 3 act look. TERM 8: WHEN false.
+ALLOW
+MONITOR 8 : ENTRY 3 ALLOW
+LAST ENTRY 3 : MONITOR 8 ALLOW

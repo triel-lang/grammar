@@ -12,6 +12,7 @@ import functools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -883,3 +884,229 @@ def test_a_specification_with_one_byte_order_mark_and_cr_lf_is_read(tmp_path):
         runs.append(program(spec, scn))
     assert runs[0].returncode == runs[1].returncode == 0, runs[1].stdout + runs[1].stderr
     assert runs[0].stdout == runs[1].stdout
+
+
+# --- --core FILE: the translation kept ------------------------------------------------------
+#
+# FILE keeps the translation of a specification under a key of its bytes and of the
+# programs that translate it (parser/triel.py, the module docstring). These tests check
+# the report with and without it, which FILE is used, and which is not.
+
+def not_translated(source):
+    raise AssertionError("the specification was translated, though FILE keeps its translation")
+
+
+def scenarios_by_spec():
+    by = {}
+    for scn in SCENARIOS:
+        by.setdefault(spec_of(scn), []).append(scn)
+    return by
+
+
+def rejected_scenarios(tmp_path):
+    """Two specifications that the translator rejects, each with a trace: one after its
+    header (EXECUTE), one before it is parsed (a hidden character, no header)."""
+    hidden = tmp_path / "hidden.triel"
+    hidden.write_text("SPECIFICATION hidden VERSION 1.0.0\n-- a note" + chr(0x202E) + "\n"
+                      "SUBJECTS { a : PARTY }\nTERMS { a MUST pay }\n"
+                      "FACTORS { f : Boolean METADATA }\nINVARIANTS { i : ALWAYS(f) }\n",
+                      encoding="utf-8")
+    out = []
+    for spec in ("examples/semantics/execute_renaming.triel", hidden.as_posix()):
+        scn = tmp_path / (Path(spec).stem + ".scn")
+        scn.write_text(f'(scenario r (spec "{spec}")\n'
+                       '  (entry "2026-01-01T00:00:00Z" (activate) (data (f (bool true)))))\n',
+                       encoding="utf-8")
+        out.append((spec, scn))
+    return out
+
+
+@needs_evaluator
+def test_check_core_same_report(tmp_path, capsys, monkeypatch):
+    """For every specification of examples/core that a scenario names, and for every one
+    of its scenarios, the exit code, standard output and standard error of triel check,
+    as text and with --last --json, are those without --core FILE: when FILE is written,
+    and again when the kept FILE is used, the translator then not being run (it raises).
+    So are those of two specifications that the translator rejects, one before it is
+    parsed. A FILE is kept for each specification.
+
+    Wrong implementation on which it fails (run on it): a FILE that keeps the core term
+    and the line SPEC but not the lines METADATA, so that a kept translation prints its
+    report without them (the first scenario of the first specification with a
+    METADATA line differs at its second run)."""
+    pairs = [(spec, scn) for spec, scns in scenarios_by_spec().items() for scn in scns]
+    pairs += rejected_scenarios(tmp_path)
+    kept = set()
+    for spec, scn in pairs:
+        core = tmp_path / ("core_" + Path(spec).stem + ".json")
+        for more in ([], ["--last", "--json"]):
+            want = check(capsys, spec, scn, *more)
+            assert check(capsys, spec, scn, *more, "--core", core) == want, (scn, more)
+            monkeypatch.setattr(triel, "translate", not_translated)
+            assert check(capsys, spec, scn, *more, "--core", core) == want, (scn, more)
+            monkeypatch.setattr(triel, "translate", _translate)
+        assert core.is_file(), spec
+        kept.add(core.name)
+    assert len(kept) == len({spec for spec, _ in pairs})
+
+
+def copy_of_parser(tmp_path):
+    """A root with a copy of the four programs of triel check in parser/, the
+    specification MANDATE and the scenario mandate_price_over_limit.scn."""
+    root = tmp_path / "root"
+    (root / "parser").mkdir(parents=True)
+    for f in ("triel.py", "triel_eval.py", "triel_to_core.py", "triel.lark"):
+        shutil.copyfile(REPO / "parser" / f, root / "parser" / f)
+    (root / "examples/core/scenarios").mkdir(parents=True)
+    shutil.copyfile(REPO / MANDATE, root / MANDATE)
+    for scn in ("mandate_price_over_limit", "payment_capped"):
+        shutil.copyfile(SCN / f"{scn}.scn", root / "examples/core/scenarios" / f"{scn}.scn")
+    shutil.copyfile(REPO / "examples/core/core_payment.triel", root / "examples/core/core_payment.triel")
+    return root
+
+
+def program_in(root, spec, scn, *more):
+    """triel check of the copy under root, as a program: (exit code, stdout, stderr)."""
+    r = subprocess.run([sys.executable, "-I", str(root / "parser" / "triel.py"), "check", spec,
+                        scn, "--evaluator", default_evaluator(), *map(str, more)],
+                       capture_output=True, text=True, encoding="utf-8", cwd=root)
+    return r.returncode, r.stdout, r.stderr
+
+
+def key_of(core: Path) -> str:
+    return json.loads(core.read_text(encoding="utf-8"))["key"]
+
+
+@needs_evaluator
+def test_check_core_not_used_when_the_key_differs(tmp_path):
+    """A kept FILE is not used, and FILE is written again under the new key, when the key
+    differs: other bytes of the specification at the same path, with the same length and
+    the same time of the file; another specification; and a change of each of the four
+    programs (triel_to_core.py, triel.lark, triel.py, triel_eval.py) in a copy of
+    parser/. The change of triel_to_core.py changes the report (a marker in the line
+    SPEC), the others only the key (a comment).
+
+    Wrong implementation on which it fails (run on it): a key without the bytes of
+    triel.lark (the copy with a comment added to triel.lark uses the kept FILE, which is
+    not written again). Also: a key of the length of the specification and not of its
+    bytes (the specification with another name of the same length keeps the old SPEC
+    line)."""
+    root = copy_of_parser(tmp_path)
+    spec, scn = MANDATE, "examples/core/scenarios/mandate_price_over_limit.scn"
+    core = tmp_path / "core.json"
+    # Other bytes of the same length at the same path, the time of the file put back.
+    want = program_in(root, spec, scn, "--last", "--json")
+    assert program_in(root, spec, scn, "--last", "--json", "--core", core) == want
+    before = key_of(core)
+    path = root / spec
+    text, st = path.read_text(encoding="utf-8"), path.stat()
+    path.write_text(text.replace("SPECIFICATION merchant_mandate", "SPECIFICATION merchant_mandatX", 1),
+                    encoding="utf-8")
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert path.stat().st_size == st.st_size
+    want = program_in(root, spec, scn, "--last", "--json")
+    assert '"merchant_mandatX"' in want[1]
+    assert program_in(root, spec, scn, "--last", "--json", "--core", core) == want
+    assert key_of(core) != before
+    path.write_text(text, encoding="utf-8")
+    # Another specification, with the FILE of the first.
+    other = ("examples/core/core_payment.triel", "examples/core/scenarios/payment_capped.scn")
+    before = key_of(core)
+    want = program_in(root, *other)
+    assert program_in(root, *other, "--core", core) == want and "SPEC core_payment" in want[1]
+    assert key_of(core) != before
+    # Each of the four programs changed.
+    line = 'return [] if tr.name is None else [f"SPEC {tr.name}"] + tr.metadata'
+    for name, old, new in (("triel_to_core.py", line, line.replace('f"SPEC {tr.name}"',
+                                                                  'f"SPEC {tr.name} CHANGED"')),
+                           ("triel.lark", None, "\n// a comment of the test\n"),
+                           ("triel.py", None, "\n# a comment of the test\n"),
+                           ("triel_eval.py", None, "\n# a comment of the test\n")):
+        program_in(root, spec, scn, "--core", core)
+        before = key_of(core)
+        f = root / "parser" / name
+        source = f.read_text(encoding="utf-8")
+        assert old is None or source.count(old) == 1
+        f.write_text(source.replace(old, new) if old else source + new, encoding="utf-8")
+        want = program_in(root, spec, scn)
+        assert program_in(root, spec, scn, "--core", core) == want, name
+        assert key_of(core) != before, name
+        if old is not None:
+            assert "SPEC merchant_mandate CHANGED" in want[1]
+        f.write_text(source, encoding="utf-8")
+
+
+@needs_evaluator
+def test_check_core_used(tmp_path, capsys, monkeypatch):
+    """A kept FILE is read: edited under its key, it changes the report. A marker in its
+    line SPEC is printed; the core term of another specification is evaluated in place of
+    the translation (the trace then names factors that core does not declare); a reason in
+    rejected, with core null, makes the report REJECTED with exit code 2. The translator
+    is never run once FILE is written.
+
+    Wrong implementation on which it fails (run on it): --core that translates the
+    specification at every call and only writes FILE (the translator raises at the second
+    call)."""
+    scn = SCN / "mandate_price_over_limit.scn"
+    core = tmp_path / "core.json"
+    want = check(capsys, MANDATE, scn, "--core", core)
+    assert want[0] == 3
+    other = triel.translation((REPO / "examples/core/core_payment.triel").read_bytes())[2]
+    monkeypatch.setattr(triel, "translate", not_translated)
+    x = json.loads(core.read_text(encoding="utf-8"))
+
+    def with_file(**changes):
+        core.write_text(json.dumps(dict(x, **changes), ensure_ascii=False), encoding="utf-8")
+        return check(capsys, MANDATE, scn, "--core", core)
+
+    assert with_file() == want
+    code, out, _ = with_file(header=["SPEC merchant_mandate_MARK"] + x["header"][1:])
+    assert out.splitlines()[0] == "SPEC merchant_mandate_MARK" and code == 3
+    assert out.splitlines()[1:] == want[1].splitlines()[1:]
+    code, out, _ = with_file(core=other)
+    assert (code, out) != want[:2]
+    assert with_file(rejected=["MARK"], core=None)[:2] == (2, "\n".join(
+        x["header"] + ["REJECTED: MARK"]) + "\n")
+
+
+@needs_evaluator
+def test_check_core_unreadable_file(tmp_path, capsys):
+    """A FILE that cannot be read as a kept translation is not used and nothing fails: the
+    exit code, standard output and standard error are those without --core, for an empty
+    file, the file cut in half, bytes that are not UTF-8, text that is not JSON, NaN, an
+    array, an object without a key, with one more key, with a key of another type, with a
+    lone surrogate (\\ud800) in a line, with core null while rejected is empty, and a
+    folder. FILE is then written again whole, but for the folder, which stays a folder,
+    with no temporary file beside it. A FILE in a folder that does not exist is not
+    written, and is not an error either.
+
+    Wrong implementation on which it fails (run on it): kept() that reads FILE with
+    json.loads outside its try, so that a file that is not JSON ends triel check with a
+    traceback and exit code 1."""
+    scn = SCN / "mandate_price_over_limit.scn"
+    seed = tmp_path / "seed.json"
+    check(capsys, MANDATE, scn, "--core", seed)
+    good = seed.read_bytes()
+    x = json.loads(good)
+    bad = {"empty": b"", "half": good[: len(good) // 2], "latin1": "é".encode("latin-1"),
+           "not_json": b"core", "nan": b"NaN", "array": b"[]",
+           "no_key": json.dumps({k: v for k, v in x.items() if k != "core"}).encode(),
+           "more": json.dumps(dict(x, more=1)).encode(),
+           "header_text": json.dumps(dict(x, header="SPEC x")).encode(),
+           "surrogate": json.dumps(dict(x, header=["SPEC \ud800"])).encode(),
+           "core_null": json.dumps(dict(x, core=None)).encode()}
+    for more in ([], ["--last", "--json"]):
+        want = check(capsys, MANDATE, scn, *more)
+        for name, data in bad.items():
+            f = tmp_path / f"{name}.json"
+            f.write_bytes(data)
+            assert check(capsys, MANDATE, scn, *more, "--core", f) == want, name
+            assert f.read_bytes() == good, name
+        folder = tmp_path / "folder"
+        folder.mkdir(exist_ok=True)
+        assert check(capsys, MANDATE, scn, *more, "--core", folder) == want
+        assert folder.is_dir() and list(folder.iterdir()) == []
+        missing = tmp_path / "no_such_folder" / "core.json"
+        assert check(capsys, MANDATE, scn, *more, "--core", missing) == want
+        assert not missing.parent.exists()
+    assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith(".")) == []

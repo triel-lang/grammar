@@ -1,0 +1,36 @@
+{
+ "comment": "Design A: a click without an effect (a row selected): effect is \"none\", and the factors of a backup have no value.",
+ "spec": "backup69_a.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {}
+  }
+ },
+ "store": {
+  "front_app": {
+   "accepted": [
+    [
+     "2026-12-11T10:00:00Z",
+     {
+      "str": "backup"
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [],
+ "answers": {
+  "effect": "none",
+  "retention_until": null,
+  "deletion_requested": null,
+  "front_app": {
+   "$reading": "backup",
+   "$time": "2026-12-11T10:00:05Z"
+  }
+ },
+ "subject": "agent",
+ "action": "click",
+ "clock": "2026-12-11T10:00:05Z"
+}

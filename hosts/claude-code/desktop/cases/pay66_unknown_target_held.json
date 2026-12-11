@@ -1,0 +1,42 @@
+{
+ "comment": "A call whose target the host module cannot tell (a right click, a text with a line end): the action act_on_unknown_target, and no factor has a value.",
+ "spec": "pay66.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {
+    "daily_limit": {
+     "dec": "100.00"
+    }
+   }
+  }
+ },
+ "store": {
+  "front_app": {
+   "accepted": [
+    [
+     "2026-12-11T10:00:00Z",
+     {
+      "str": "pay"
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [],
+ "answers": {
+  "call_approved": null,
+  "approval_age": null,
+  "approval_revoked": null,
+  "day_total": null,
+  "daily_limit": null,
+  "payee_listed": null,
+  "front_app": {
+   "$no_new_reading": true
+  }
+ },
+ "subject": "agent",
+ "action": "act_on_unknown_target",
+ "clock": "2026-12-11T10:00:05Z"
+}

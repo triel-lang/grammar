@@ -1,0 +1,4 @@
+# Trace: 0 activation; 1 arrive front_app (10:00:00); 2 tick 10:00:10; 3 act step. Fresh: "pay".
+ALLOW
+MONITOR 7 : ENTRY 3 ALLOW
+LAST ENTRY 3 : MONITOR 7 ALLOW

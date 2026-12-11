@@ -1,0 +1,4 @@
+# Trace: 0 activation; 1 tick 10:00:05; 2 act apply_price_change.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 2 BLOCK
+LAST ENTRY 2 : MONITOR 1 BLOCK

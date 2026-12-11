@@ -1,0 +1,28 @@
+-- Demonstration 66 for design A with one path forgotten:
+-- the terms of the payment are written for the click, and the key has only the
+-- term of the screen. A payment by Return on the button in focus is then allowed.
+-- With design A every tool needs the terms of every effect it can have.
+
+SPECIFICATION pay66_a_forgotten VERSION 0.1.0
+    PROVENANCE_REQUIRED: true
+
+SUBJECTS {
+  agent : SYSTEM,
+  screen : ORACLE
+}
+
+TERMS {
+  agent MUST_NOT click WHEN effect == "pay" AND NOT call_approved;
+  agent MUST_NOT click WHEN front_app != "pay";
+  agent MUST_NOT press_key WHEN front_app != "pay"
+}
+
+FACTORS {
+  effect        : String METADATA,
+  call_approved : Boolean METADATA,
+  front_app     : String METADATA SOURCE screen MAX_AGE 10 SECONDS ON_STALE BLOCK
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

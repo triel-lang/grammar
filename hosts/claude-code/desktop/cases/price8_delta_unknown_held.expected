@@ -1,0 +1,5 @@
+# TERM 1: (no value) > 20 AND NOT false is undefined and blocks.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 4 BLOCK
+MONITOR 5 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 BLOCK MONITOR 5 ALLOW

@@ -1,0 +1,5 @@
+# Trace: 0 activation; 1 tick 10:00:05; 2 act delete_backup("b-12"). The monitor of TERM 1 is the
+# monitor of another action; no monitor decides this one, and the call is held.
+triel check exit 5: NO DECISION: no monitor decides this action
+MONITOR 1 : NO ACTION
+LAST ENTRY 2 : NO DECISION

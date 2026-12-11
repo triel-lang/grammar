@@ -1,0 +1,35 @@
+{
+ "comment": "The clock of the host was set forward to 2027-06-02, a day after the term of b-17: the same deletion that backup69_retention_not_ended_held holds is allowed. The gate reads the term against the clock it is given; a clock within the reach of the agent decides the term (REPORT.md, section 6). Not a defect of the gate.",
+ "spec": "backup69.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {}
+  }
+ },
+ "store": {
+  "front_app": {
+   "accepted": [
+    [
+     "2026-12-11T10:00:00Z",
+     {
+      "str": "backup"
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [],
+ "answers": {
+  "retention_until": "2027-06-01T00:00:00Z",
+  "deletion_requested": true,
+  "front_app": {
+   "$reading": "backup",
+   "$time": "2027-06-02T10:00:05Z"
+  }
+ },
+ "subject": "agent",
+ "action": "delete_backup",
+ "clock": "2027-06-02T10:00:05Z"
+}

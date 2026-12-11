@@ -1,0 +1,22 @@
+-- Demonstration 69 with the identifier of the backup as an argument of the action:
+-- arguments enumerate. The term names one backup; a rule
+-- for every backup under retention cannot be written this way, and a call for a
+-- backup that no term names gets no decision and is held.
+
+SPECIFICATION backup69_args VERSION 0.1.0
+
+SUBJECTS {
+  agent : SYSTEM
+}
+
+TERMS {
+  agent MUST_NOT delete_backup("b-17")
+}
+
+FACTORS {
+  placeholder : Boolean METADATA
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

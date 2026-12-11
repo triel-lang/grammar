@@ -1,0 +1,43 @@
+{
+ "comment": "A click on the button Pay of an invoice that the owner approved, mapped to pay: approved 75 s ago, 40.00 of the daily 100.00, a listed payee, the payments in front.",
+ "spec": "pay66.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {
+    "daily_limit": {
+     "dec": "100.00"
+    }
+   }
+  }
+ },
+ "store": {
+  "front_app": {
+   "accepted": [
+    [
+     "2026-12-11T10:00:00Z",
+     {
+      "str": "pay"
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [],
+ "answers": {
+  "call_approved": true,
+  "approval_age": 75,
+  "approval_revoked": false,
+  "day_total": "40.00",
+  "daily_limit": "100.00",
+  "payee_listed": true,
+  "front_app": {
+   "$reading": "pay",
+   "$time": "2026-12-11T10:00:05Z"
+  }
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-11T10:00:05Z"
+}

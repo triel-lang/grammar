@@ -33,7 +33,7 @@ python3 examples/core/derived/run.py
 `triel check` is one command for a developer: given a specification and a recorded trace, it prints the verdicts of the norms and the decisions of the fail-closed monitor of each top-level prohibition.
 
 ```bash
-python3 parser/triel.py check SPEC.triel TRACE [--json] [--last] [--evaluator PATH]
+python3 parser/triel.py check SPEC.triel TRACE [--json] [--last] [--evaluator PATH] [--core FILE]
 ```
 
 It runs from the root of the repository once the evaluator is built (above), with Python 3 and `lark==1.3.1`, like `parser/triel_eval.py`. The program is `parser/triel.py`, next to the translator and the scenario driver whose functions it calls; it needs no installation step, and it finds the translator's grammar and the evaluator relative to the repository, as the driver does. On a Unix shell, `alias triel='python3 parser/triel.py'` gives the command its short name.

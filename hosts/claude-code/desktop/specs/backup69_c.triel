@@ -1,0 +1,30 @@
+-- Demonstration 69 for design C: a server whose tool
+-- deletes a backup by its identifier, with the gate as it is and no tool of the
+-- screen. The identifier is not an argument of the action: arguments enumerate,
+-- and no term names every backup. The host module gives the two facts of the
+-- backup of the call from the catalogue.
+
+SPECIFICATION backup69_tools VERSION 0.1.0
+
+SUBJECTS {
+  owner : PARTY,
+  agent : SYSTEM
+}
+
+TERMS {
+  agent MUST_NOT delete_backup WHEN NOT retention_ended;
+  agent MUST_NOT delete_backup WHEN NOT deletion_requested
+}
+
+FACTORS {
+  retention_until    : DateTime METADATA,
+  deletion_requested : Boolean METADATA
+}
+
+DERIVED {
+  retention_ended := PAST retention_until
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

@@ -1,0 +1,44 @@
+{
+ "repo": "REPO",
+ "evaluator": "EVALUATOR",
+ "spec": "hosts/claude-code/desktop/specs/pay66.triel",
+ "state_dir": "WORKDIR/gate",
+ "host_module": "hosts/claude-code/desktop/screen_host.py",
+ "host_options": {
+  "design": "B",
+  "server": "desktop",
+  "screen_file": "WORKDIR/desk/screen.json",
+  "records_file": "WORKDIR/desk/records.json",
+  "owner_file": "WORKDIR/host/owner.json",
+  "approvals_file": "WORKDIR/host/approvals.jsonl",
+  "ledger_file": "WORKDIR/host/ledger.json",
+  "views_dir": "WORKDIR/host/views",
+  "permit_file": "WORKDIR/desk/permit.json",
+  "reconcile": true
+ },
+ "check_timeout_seconds": 35,
+ "pending_timeout_seconds": 600,
+ "execution_delay_flag_seconds": 5,
+ "managed_servers": [
+  {"name": "desktop", "source": "managed"}
+ ],
+ "mapped_servers": [
+  {"name": "desktop", "unknown_tool": "mcp__desktop__act_on_unknown_target"}
+ ],
+ "allowed_tools": [
+  {"server": "screen", "source": "managed", "tool_name": "mcp__screen__screenshot"},
+  {"server": "screen", "source": "managed", "tool_name": "mcp__screen__zoom"},
+  {"server": "screen", "source": "managed", "tool_name": "mcp__screen__cursor_position"}
+ ],
+ "actions": [
+  {"server": "desktop", "tool_name": "mcp__desktop__pay", "subject": "agent", "action": "pay", "atomic": false},
+  {"server": "desktop", "tool_name": "mcp__desktop__delete_backup", "subject": "agent", "action": "delete_backup", "atomic": false},
+  {"server": "desktop", "tool_name": "mcp__desktop__apply_price_change", "subject": "agent", "action": "apply_price_change", "atomic": false},
+  {"server": "desktop", "tool_name": "mcp__desktop__apply_campaign", "subject": "agent", "action": "apply_campaign", "atomic": false},
+  {"server": "desktop", "tool_name": "mcp__desktop__approve", "subject": "agent", "action": "approve", "atomic": false},
+  {"server": "desktop", "tool_name": "mcp__desktop__step", "subject": "agent", "action": "step", "atomic": false},
+  {"server": "desktop", "tool_name": "mcp__desktop__bring_to_front", "subject": "agent", "action": "bring_to_front", "atomic": false},
+  {"server": "desktop", "tool_name": "mcp__desktop__look", "subject": "agent", "action": "look", "atomic": true},
+  {"server": "desktop", "tool_name": "mcp__desktop__act_on_unknown_target", "subject": "agent", "action": "act_on_unknown_target", "atomic": false}
+ ]
+}

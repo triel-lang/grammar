@@ -1,0 +1,6 @@
+# Trace: 0 activation; 1 tick 10:00:05; 2 act click; 3 tick 10:00:10; 4 act click.
+# At 2 effect is "none": false AND ... is false. At 4 the total sums the amounts of both clicks,
+# one of them without a value: the sum is strict and has no value, the condition is undefined.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 BLOCK
+LAST ENTRY 4 : MONITOR 1 BLOCK

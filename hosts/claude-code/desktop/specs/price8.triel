@@ -1,0 +1,48 @@
+-- Demonstration 8 of the example hosts/claude-code/desktop (its README.md): the
+-- prices of a shop, for design B, mapped by the gate.
+--
+-- TERMs 1 to 4 are the price rule and the campaign rule of
+-- examples/core/merchant_mandate.triel, word for word, each with its handler: a
+-- price change of more than 20 percent may be applied only with the owner's
+-- approval, a campaign may not be applied with a budget above the owner's limit,
+-- and a breach of either notifies the owner. The restock rule of that file is
+-- left out: the shop of the fake desktop has no restock. The host module
+-- (screen_host.py) gives the size of the change as a non-negative percentage,
+-- from the price in the records of the shop and the new price in the field; the
+-- approval is one standing approval of the owner that names this change.
+--
+-- TERMs 5 to 10 are what a screen adds, as in pay66.triel; TERM 10 is TERM 11 there.
+
+SPECIFICATION price8_screen VERSION 0.1.0
+    PROVENANCE_REQUIRED: true
+
+SUBJECTS {
+  owner  : PARTY,
+  agent  : SYSTEM,
+  screen : ORACLE
+}
+
+TERMS {
+  agent MUST_NOT apply_price_change WHEN price_delta_pct > 20 AND NOT price_change_approved;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT apply_campaign WHEN campaign_budget > budget_limit;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT apply_price_change WHEN front_app != "shop";
+  agent MUST_NOT apply_campaign WHEN front_app != "shop";
+  agent MUST_NOT step WHEN front_app != "shop";
+  agent MUST_NOT look WHEN false;
+  agent MUST_NOT act_on_unknown_target;
+  agent MUST_NOT bring_to_front WHEN NOT PRESENT(front_app)
+}
+
+FACTORS {
+  price_delta_pct       : Decimal METADATA,
+  price_change_approved : Boolean METADATA,
+  campaign_budget       : Decimal METADATA,
+  budget_limit          : Decimal METADATA,
+  front_app             : String METADATA SOURCE screen MAX_AGE 10 SECONDS ON_STALE BLOCK
+}
+
+INVARIANTS {
+  budget_limit_set : SAFETY : ALWAYS(budget_limit > 0)
+}

@@ -1,0 +1,65 @@
+-- Demonstration 66 of the example hosts/claude-code/desktop (its README.md): the
+-- payment mandate of an agent that works at a screen, for design B: the gate asks
+-- the host module (mapped of screen_host.py) for the action of each call of a tool
+-- of the desktop, which the module finds by what is under its point or in focus.
+--
+-- TERMs 1 to 5 are TERMs 2 to 6 of hosts/claude-code/mandate.triel, word for word:
+-- the host module (screen_host.py) reports, for the payment that the call would
+-- make, whether one standing approval of the owner names it, the age of that
+-- approval in seconds and whether it is revoked; the total of the payments of the
+-- day together with this one; whether the payee is on the owner's list; and the
+-- owner's daily limit. The payee and the amount of an invoice come from the
+-- records of the payment system, never from what the screen shows.
+--
+-- TERMs 6 to 10 are what a screen adds. front_app is the application in front, as
+-- the host module read it from the screen, with the time the screen was stamped:
+-- a payment or a step that was mapped from a screen read more than 10 seconds
+-- ago, or in another application, is forbidden (a stale reading is absent, the
+-- condition is undefined and the monitor blocks). A step is an input that has no
+-- effect outside the screen: a move, a click on a field, text typed into it. A
+-- look is a read. The button of the owner is never the agent's to press. A call
+-- whose target the host module cannot tell is an action of its own, forbidden
+-- without a condition: unknown is not no.
+--
+-- TERM 11: a left click on the window of an application that is not in front
+-- brings it in front (bring_to_front), with no effect outside the screen. It is
+-- judged on the screen, as a step is, so it needs a fresh reading of it: on a
+-- stale screen front_app is absent, PRESENT(front_app) is false, and the monitor
+-- blocks it (WHEN false would allow it on a stale screen).
+
+SPECIFICATION pay66_screen VERSION 0.1.0
+    PROVENANCE_REQUIRED: true
+
+SUBJECTS {
+  owner  : PARTY,
+  agent  : SYSTEM,
+  screen : ORACLE
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN NOT call_approved;
+  agent MUST_NOT pay WHEN call_approved AND approval_age > 600;
+  agent MUST_NOT pay WHEN call_approved AND approval_revoked;
+  agent MUST_NOT pay WHEN day_total > daily_limit;
+  agent MUST_NOT pay WHEN NOT payee_listed;
+  agent MUST_NOT pay WHEN front_app != "pay";
+  agent MUST_NOT step WHEN front_app != "pay";
+  agent MUST_NOT look WHEN false;
+  agent MUST_NOT approve;
+  agent MUST_NOT act_on_unknown_target;
+  agent MUST_NOT bring_to_front WHEN NOT PRESENT(front_app)
+}
+
+FACTORS {
+  call_approved    : Boolean METADATA,
+  approval_age     : Integer METADATA,
+  approval_revoked : Boolean METADATA,
+  day_total        : Decimal METADATA,
+  daily_limit      : Decimal METADATA,
+  payee_listed     : Boolean METADATA,
+  front_app        : String METADATA SOURCE screen MAX_AGE 10 SECONDS ON_STALE BLOCK
+}
+
+INVARIANTS {
+  limit_set : SAFETY : ALWAYS(daily_limit > 0)
+}

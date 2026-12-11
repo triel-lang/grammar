@@ -1,0 +1,29 @@
+{
+ "comment": "Arguments enumerate: the specification names delete_backup(\"b-17\"); the call is for b-12, which no term names.",
+ "spec": "backup69_args.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {}
+  }
+ },
+ "history": [],
+ "answers": {
+  "placeholder": false
+ },
+ "subject": "agent",
+ "action": "delete_backup",
+ "clock": "2026-12-11T10:00:05Z",
+ "declare": [
+  {
+   "subject": "agent",
+   "action": "delete_backup",
+   "args": [
+    "String"
+   ]
+  }
+ ],
+ "args": [
+  "b-12"
+ ]
+}

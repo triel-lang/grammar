@@ -1,0 +1,3 @@
+# Trace: 0; 1 arrive; 2 arrive; 3 tick; 4 act scroll. No monitor has the action scroll.
+triel check exit 5: NO DECISION: no monitor decides this action
+LAST ENTRY 4 : NO DECISION

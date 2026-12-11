@@ -1,0 +1,40 @@
+-- Demonstration 69 for design A: one action per tool, with
+-- the gate as it is; the factor effect says what a call would do, as in
+-- pay66_a.triel. The two terms of the backup stand once for the click and once
+-- for the key.
+
+SPECIFICATION backup69_screen_a VERSION 0.1.0
+    PROVENANCE_REQUIRED: true
+
+SUBJECTS {
+  owner  : PARTY,
+  agent  : SYSTEM,
+  screen : ORACLE
+}
+
+TERMS {
+  agent MUST_NOT click WHEN effect == "delete_backup" AND NOT retention_ended;
+  agent MUST_NOT click WHEN effect == "delete_backup" AND NOT deletion_requested;
+  agent MUST_NOT click WHEN effect != "delete_backup" AND effect != "none";
+  agent MUST_NOT click WHEN front_app != "backup";
+  agent MUST_NOT press_key WHEN effect == "delete_backup" AND NOT retention_ended;
+  agent MUST_NOT press_key WHEN effect == "delete_backup" AND NOT deletion_requested;
+  agent MUST_NOT press_key WHEN effect != "delete_backup" AND effect != "none";
+  agent MUST_NOT press_key WHEN front_app != "backup";
+  agent MUST_NOT look WHEN false
+}
+
+FACTORS {
+  effect             : String METADATA,
+  retention_until    : DateTime METADATA,
+  deletion_requested : Boolean METADATA,
+  front_app          : String METADATA SOURCE screen MAX_AGE 10 SECONDS ON_STALE BLOCK
+}
+
+DERIVED {
+  retention_ended := PAST retention_until
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

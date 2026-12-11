@@ -1,0 +1,37 @@
+{
+ "repo": "REPO",
+ "evaluator": "EVALUATOR",
+ "spec": "hosts/claude-code/desktop/specs/pay66_a.triel",
+ "state_dir": "WORKDIR/gate",
+ "host_module": "hosts/claude-code/desktop/screen_host.py",
+ "host_options": {
+  "design": "A",
+  "server": "desktop",
+  "screen_file": "WORKDIR/desk/screen.json",
+  "records_file": "WORKDIR/desk/records.json",
+  "owner_file": "WORKDIR/host/owner.json",
+  "approvals_file": "WORKDIR/host/approvals.jsonl",
+  "ledger_file": "WORKDIR/host/ledger.json",
+  "reconcile": true
+ },
+ "check_timeout_seconds": 35,
+ "pending_timeout_seconds": 600,
+ "execution_delay_flag_seconds": 5,
+ "managed_servers": [
+  {"name": "desktop", "source": "managed"}
+ ],
+ "allowed_tools": [
+  {"server": "screen", "source": "managed", "tool_name": "mcp__screen__screenshot"},
+  {"server": "screen", "source": "managed", "tool_name": "mcp__screen__zoom"},
+  {"server": "screen", "source": "managed", "tool_name": "mcp__screen__cursor_position"}
+ ],
+ "actions": [
+  {"server": "desktop", "tool_name": "mcp__desktop__left_click", "subject": "agent", "action": "click", "atomic": false},
+  {"server": "desktop", "tool_name": "mcp__desktop__key", "subject": "agent", "action": "press_key", "atomic": false},
+  {"server": "desktop", "tool_name": "mcp__desktop__type", "subject": "agent", "action": "type_text", "atomic": false},
+  {"server": "desktop", "tool_name": "mcp__desktop__screenshot", "subject": "agent", "action": "look", "atomic": true},
+  {"server": "desktop", "tool_name": "mcp__desktop__zoom", "subject": "agent", "action": "look", "atomic": true},
+  {"server": "desktop", "tool_name": "mcp__desktop__cursor_position", "subject": "agent", "action": "look", "atomic": true},
+  {"server": "desktop", "tool_name": "mcp__desktop__wait", "subject": "agent", "action": "look", "atomic": true}
+ ]
+}

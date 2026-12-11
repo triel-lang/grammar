@@ -3,7 +3,7 @@
 The wheel of the package `triel`, installed with pip on Linux x86_64 (`pip install` with the path of the wheel file), installs:
 
 - the command `triel`:
-  - `triel check SPEC TRACE [--json] [--last] [--evaluator PATH]`, exactly as `python3 parser/triel.py check` ([`evaluator/README.md`](../evaluator/README.md#triel-check));
+  - `triel check SPEC TRACE [--json] [--last] [--evaluator PATH] [--core FILE]`, exactly as `python3 parser/triel.py check` ([`evaluator/README.md`](../evaluator/README.md#triel-check));
   - `triel actions SPEC`, exactly as `python3 parser/triel_to_core.py --actions SPEC`;
   - `triel provenance [--verify]`, the record of the build (below);
 - the library of a host, `triel_host` ([`parser/triel_host.py`](../parser/triel_host.py)): `import triel_lang` puts the folder of the programs of `parser/` on `sys.path`, so that `import triel_host` follows;

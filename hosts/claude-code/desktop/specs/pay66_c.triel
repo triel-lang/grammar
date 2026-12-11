@@ -1,0 +1,32 @@
+-- Demonstration 66 for design C: a server whose tool is
+-- the payment itself, with the gate as it is and no tool of the screen. The terms
+-- are TERMs 2 to 6 of hosts/claude-code/mandate.triel, word for word, and nothing
+-- of a screen is left to say.
+
+SPECIFICATION pay66_tools VERSION 0.1.0
+
+SUBJECTS {
+  owner : PARTY,
+  agent : SYSTEM
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN NOT call_approved;
+  agent MUST_NOT pay WHEN call_approved AND approval_age > 600;
+  agent MUST_NOT pay WHEN call_approved AND approval_revoked;
+  agent MUST_NOT pay WHEN day_total > daily_limit;
+  agent MUST_NOT pay WHEN NOT payee_listed
+}
+
+FACTORS {
+  call_approved    : Boolean METADATA,
+  approval_age     : Integer METADATA,
+  approval_revoked : Boolean METADATA,
+  day_total        : Decimal METADATA,
+  daily_limit      : Decimal METADATA,
+  payee_listed     : Boolean METADATA
+}
+
+INVARIANTS {
+  limit_set : SAFETY : ALWAYS(daily_limit > 0)
+}

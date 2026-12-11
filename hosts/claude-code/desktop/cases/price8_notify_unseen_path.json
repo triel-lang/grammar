@@ -1,0 +1,62 @@
+{
+ "comment": "NOTIFY on a path that the gate does not see: at 10:00:20 a price was raised by 35 per cent without an approval through the shop's own page, not through a tool of the managed server. The host learns it from the records of the shop and puts it into the history. The next call of the agent, a look at 10:00:30, shows the report.",
+ "spec": "price8.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {
+    "budget_limit": {
+     "dec": "500.00"
+    }
+   }
+  }
+ },
+ "store": {
+  "front_app": {
+   "accepted": [
+    [
+     "2026-12-11T10:00:00Z",
+     {
+      "str": "shop"
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [
+  {
+   "subject": "agent",
+   "action": "apply_price_change",
+   "decided": "2026-12-11T10:00:20Z",
+   "executed": "2026-12-11T10:00:20Z",
+   "data": {
+    "price_delta_pct": {
+     "dec": "35.0"
+    },
+    "price_change_approved": {
+     "bool": false
+    },
+    "budget_limit": {
+     "dec": "500.00"
+    }
+   }
+  }
+ ],
+ "answers": {
+  "price_delta_pct": null,
+  "price_change_approved": null,
+  "campaign_budget": null,
+  "budget_limit": "500.00",
+  "front_app": {
+   "$reading": "shop",
+   "$time": "2026-12-11T10:00:30Z"
+  }
+ },
+ "subject": "agent",
+ "action": "look",
+ "clock": "2026-12-11T10:00:30Z",
+ "show_terms": [
+  1
+ ]
+}

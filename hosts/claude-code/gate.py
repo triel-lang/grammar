@@ -33,6 +33,14 @@ lone surrogate, an integer too long to read) in the input of the call holds
 the call, or leaves its event not recorded, and the gate writes no such value
 to any file (README.md, "The outcome of a call").
 
+A call of a mapped server (the key mapped_servers of the configuration) is
+decided as the action of the entry of actions that the host module maps it to:
+pre asks mapped(call, options) of the module once, the mapping is kept with
+the record of the call, and answers and executed get it under the key mapped,
+beside the call of the agent. post, failure and denied never ask the module;
+they record every event of such a call, under the kept mapping, and ignore none
+(README.md, "Mapped servers").
+
 An event after a call (post, failure, denied) of a managed server creates its
 mark, state_dir/unrecorded/<sha256 of the tool_use_id>.<post|failure|denied>,
 before it waits for the lock, and removes it once the state with the event is
@@ -78,6 +86,10 @@ TOO_LONG = "an integer too long to read"
 CONFIG_KEYS = {"repo", "evaluator", "spec", "state_dir", "host_module", "host_options",
                "check_timeout_seconds", "pending_timeout_seconds",
                "execution_delay_flag_seconds", "managed_servers", "allowed_tools", "actions"}
+# The keys that a configuration may have and need not have.
+OPTIONAL_CONFIG_KEYS = {"mapped_servers"}
+# The keys of an entry of mapped_servers.
+MAPPED_SERVER_KEYS = ("name", "unknown_tool")
 PATH_KEYS = ("repo", "evaluator", "spec", "state_dir", "host_module")
 # The types of the arguments of an action, in the optional key args of an entry of
 # actions (those of the declaration of parser/triel_host.py).
@@ -253,7 +265,7 @@ def config_errors(cfg):
     import os
     if not isinstance(cfg, dict):
         return ["not a JSON object"]
-    errors = [f"unknown key {k}" for k in sorted(set(cfg) - CONFIG_KEYS)]
+    errors = [f"unknown key {k}" for k in sorted(set(cfg) - CONFIG_KEYS - OPTIONAL_CONFIG_KEYS)]
     errors += [f"missing key {k}" for k in sorted(CONFIG_KEYS - set(cfg))]
     if errors:
         return errors
@@ -313,7 +325,32 @@ def config_errors(cfg):
         if (a["server"], a["tool_name"]) in seen:
             errors.append(f"actions: {a['tool_name']} is mapped twice")
         seen.add((a["server"], a["tool_name"]))
-    return errors + mapping_errors(actions)
+    return errors + mapping_errors(actions) + mapped_server_errors(cfg, names, actions)
+
+
+def mapped_server_errors(cfg, names, actions):
+    """What is wrong with the optional key mapped_servers; empty if nothing, and
+    for a configuration without the key. names are the names of the managed
+    servers, actions the entries of actions."""
+    if "mapped_servers" not in cfg:
+        return []
+    xs = cfg["mapped_servers"]
+    if not (isinstance(xs, list) and all(
+            isinstance(x, dict) and set(x) == set(MAPPED_SERVER_KEYS)
+            and all(isinstance(x[k], str) for k in MAPPED_SERVER_KEYS) for x in xs)):
+        return ["mapped_servers: a list of objects with the keys name, unknown_tool"]
+    errors = []
+    listed = [x["name"] for x in xs]
+    if len(set(listed)) != len(listed):
+        errors.append("mapped_servers: a server is listed twice")
+    for x in xs:
+        if x["name"] not in names:
+            errors.append(f"mapped server {x['name']}: not a managed server")
+        elif not any(a["server"] == x["name"] and a["tool_name"] == x["unknown_tool"]
+                     for a in actions):
+            errors.append(f"mapped server {x['name']}: its unknown_tool {x['unknown_tool']} is not "
+                          f"the tool of an entry of actions of the server {x['name']}")
+    return errors
 
 
 # --- The arguments of an action -------------------------------------------------------
@@ -446,7 +483,10 @@ def history_arguments(cfg, factors, history):
     record whose input is not known (null), has no value at a pointer or has a
     value of another type, or whose tool the configuration does not map to its
     action with arguments, has unknown arguments, which is not "no arguments":
-    every action is held, for as long as the record is in the history."""
+    every action is held, for as long as the record is in the history. A record of
+    a call of a mapped server that keeps the mapping of its pre (the key mapped)
+    is read in that mapping: the tool is the mapped tool, the input the mapped
+    input."""
     import json
     import triel_host
     declared = {(d["subject"], d["action"]) for d in declaration(cfg)}
@@ -455,17 +495,19 @@ def history_arguments(cfg, factors, history):
         if (x["subject"], x["action"]) not in declared:
             out.append(x)
             continue
+        tool, tool_input = ((x["mapped"]["tool_name"], x["mapped"]["tool_input"]) if "mapped" in x
+                            else (x["tool_name"], x["tool_input"]))
         maps = [a["args"] for a in cfg["actions"] if "args" in a and (
-            a["tool_name"], a["subject"], a["action"]) == (x["tool_name"], x["subject"], x["action"])]
+            a["tool_name"], a["subject"], a["action"]) == (tool, x["subject"], x["action"])]
         why = None
         if not maps:
-            why = f"no entry of actions maps its tool, {x['tool_name']}, to the action with arguments"
+            why = f"no entry of actions maps its tool, {tool}, to the action with arguments"
         elif any(m != maps[0] for m in maps):
-            why = f"the entries of actions of its tool, {x['tool_name']}, have other pointers"
-        elif x["tool_input"] is None:
+            why = f"the entries of actions of its tool, {tool}, have other pointers"
+        elif tool_input is None:
             why = "its input is not known"
         else:
-            raw, j = input_arguments(maps[0], x["tool_input"])
+            raw, j = input_arguments(maps[0], tool_input)
             if j is not None:
                 why = ("its input has no value at the pointer "
                        f"{json.dumps(maps[0][j - 1]['pointer'])}")
@@ -531,8 +573,18 @@ def mapping_reason(tool) -> str:
 
 
 def classify(cfg, hook):
-    """("managed", its entry of actions), ("allowed", None) or ("hold", reason)."""
+    """("mapped", the entry of actions of the unknown_tool of its server),
+    ("managed", its entry of actions), ("allowed", None) or ("hold", reason). A
+    call is of a mapped server when the name of its server is listed in
+    mapped_servers and its source is the source of that managed server, whatever
+    its tool: the host module tells its action (pre), and every event of it is
+    recorded. A server of that name with another source is held as at the base."""
     tool, server = hook.get("tool_name"), hook.get("mcp_server")
+    if isinstance(server, dict) and isinstance(server.get("name"), str):
+        sources = {m["name"]: m["source"] for m in cfg["managed_servers"]}
+        for x in cfg.get("mapped_servers") or []:
+            if x["name"] == server["name"] and sources.get(x["name"]) == server.get("source"):
+                return "mapped", entry_of(cfg, x["name"], x["unknown_tool"])
     if not (isinstance(tool, str) and tool.startswith("mcp__")):
         return "hold", f"{tool}: not an MCP tool; the gate decides only on MCP tools"
     if not (isinstance(server, dict) and isinstance(server.get("name"), str)
@@ -559,6 +611,126 @@ def classify(cfg, hook):
         return "hold", f"tool not allowed: {tool} is not in the allowed tools of the server {name}"
     return "hold", (f"tool not allowed: {tool} of the server {name}, which is neither a managed "
                     "server nor a server with allowed tools")
+
+
+def entry_of(cfg, server, tool):
+    """The entry of actions of the tool of the server, or None."""
+    return next((a for a in cfg["actions"] if a["server"] == server and a["tool_name"] == tool),
+                None)
+
+
+# --- Mapped servers ----------------------------------------------------------------
+#
+# A managed server listed in mapped_servers is one whose tools do not say what a call
+# does (a click names a point). pre asks the host module once, mapped(call, options),
+# for the tool of an entry of actions of that server and its input; the call is
+# decided as the action of that entry, its arguments read in the mapped input. The
+# mapping is kept with the record of the call (the key mapped), and every event of
+# the call is recorded under it, without asking the module again. One mandate has
+# one list of mapped servers: activate keeps it in the state, and while the
+# configuration has another, every call of a managed server is held.
+
+def mapped_servers(cfg):
+    """The mapped servers of the configuration, {name: unknown_tool}; empty for a
+    configuration without the key or with an empty list."""
+    return {x["name"]: x["unknown_tool"] for x in cfg.get("mapped_servers") or []}
+
+
+def mapped_servers_differ(cfg, st) -> bool:
+    """Whether the mapped servers of the configuration are not those of the
+    activation (the key mapped_servers of the state; none for a state without it)."""
+    was = {x["name"]: x["unknown_tool"] for x in st.get("mapped_servers", [])}
+    return mapped_servers(cfg) != was
+
+
+def mapped_servers_reason() -> str:
+    return ("the mapped servers of the configuration differ from those of the activation of the "
+            "mandate; every call of a managed server is held: put the mapped servers of the "
+            "activation back, or begin a new mandate (a new state_dir and gate.py activate)")
+
+
+def map_call(cfg, hook):
+    """(the host module, the mapping, the entry of actions it names) for a call of a
+    mapped server: the answer of mapped(call, options) of the host module, taken
+    through JSON once (json.dumps with allow_nan=False, then json.loads). The copy
+    is what is decided and kept. JSON must write the answer (a set, a Decimal, NaN
+    are not written), the copy must be equal to it (a tuple or a key that is not a
+    string is not), an object with exactly the keys tool_name, a string, and
+    tool_input, an object, with no value that the gate cannot write, and its
+    tool_name must be the tool of an entry of actions of the same server.
+    An answer that does not meet this, and a module that cannot be loaded, has no
+    function mapped, or raises (any exception, SystemExit included), hold the call
+    (Held), with a first reason that names the host module."""
+    import json
+    server = hook["mcp_server"]["name"]
+    path = cfg["host_module"]
+    try:
+        mod = host_module(cfg)
+    except Held:
+        raise
+    except BaseException as e:  # noqa: B902 - a module that cannot be loaded holds the call
+        raise Held([f"the host module {path} cannot be loaded: {described(e) or 'an exception'}"]) \
+            from None
+    if not callable(getattr(mod, "mapped", None)):
+        raise Held([f"the host module {path} has no function mapped, and the server {server} is a "
+                    "mapped server"])
+    call = {"tool_use_id": hook["tool_use_id"], "tool_name": hook["tool_name"],
+            "tool_input": hook.get("tool_input"), "mcp_server": hook["mcp_server"]}
+    try:
+        with quiet():
+            answer = mod.mapped(call, cfg["host_options"])
+    except BaseException as e:  # noqa: B902 - any exception of the module, SystemExit too
+        raise Held([f"the host module raised in mapped: {described(e) or 'an exception'}"]) from None
+    try:
+        copy = json.loads(json.dumps(answer, allow_nan=False))
+        same = copy == answer
+    except (TypeError, ValueError, RecursionError) as e:
+        raise Held([f"the host module answered mapped with what JSON cannot write: "
+                    f"{described(e) or 'an exception'}"]) from None
+    if not same:
+        raise Held(["the host module answered mapped with what JSON does not write as it is (a "
+                    "tuple, or a key that is not a string)"])
+    if not (isinstance(copy, dict) and set(copy) == {"tool_name", "tool_input"}
+            and isinstance(copy["tool_name"], str) and isinstance(copy["tool_input"], dict)):
+        raise Held(["the host module answered mapped with what is not an object with exactly the "
+                    "keys tool_name, a string, and tool_input, an object"])
+    bad = unwritable(copy, "mapped")
+    if bad:
+        raise Held([f"the host module answered mapped with {bad[0]}: {bad[1]}"])
+    entry = entry_of(cfg, server, copy["tool_name"])
+    if entry is None:
+        raise Held([f"the host module mapped the call to {copy['tool_name']}, which is not the tool "
+                    f"of an entry of actions of the server {server}"])
+    return mod, copy, entry
+
+
+def kept_entry(cfg, rec, unknown):
+    """The entry of actions under which an event of a call of a mapped server with
+    the record rec is recorded: the entry of its kept mapping (the tool of the agent
+    for a record without one) in the configuration of this moment, or, when that
+    entry is gone, unknown, the entry of the unknown_tool of the server."""
+    tool = rec["mapped"]["tool_name"] if "mapped" in rec else rec["tool_name"]
+    return entry_of(cfg, unknown["server"], tool) or unknown
+
+
+def marked_entry(cfg, tid, unknown):
+    """The entry whose subject and action the mark of an event of the call tid of a
+    mapped server holds: that of the kept mapping of its record (kept_entry) in the
+    state as it is read before the lock (pending, unknown, not executed, or in the
+    history), or unknown, the entry of the unknown_tool of its server, when there
+    is no state, no such record, or the state cannot be read."""
+    try:
+        st = load_state(cfg)
+        if st is None:
+            return unknown
+        rec, _ = find(st, tid)
+        if rec is None:
+            rec = next((x for x in st["history"] if x.get("tool_use_id") == tid), None)
+        if rec is not None:
+            return kept_entry(cfg, rec, unknown)
+    except Exception:  # noqa: B902 - the state cannot be read: the entry of unknown_tool
+        pass
+    return unknown
 
 
 # --- The input of the hook, and the values the gate cannot write ---------------------
@@ -714,17 +886,28 @@ def empty_state():
 def load_state(cfg):
     """The state, or None when there is none. A state has the keys of empty_state
     and, when it was activated by a gate that keeps the mapping of the activation,
-    the key mapping: a list of objects with the keys of MAPPING_KEYS."""
+    the key mapping: a list of objects with the keys of MAPPING_KEYS; and, when
+    the configuration of the activation had mapped servers, the key
+    mapped_servers: a list, not empty, of objects with the keys of
+    MAPPED_SERVER_KEYS."""
     import json
     p = state_dir(cfg) / "state.json"
     if not p.exists():
         return None
     st = json.loads(p.read_text(encoding="utf-8"))
     keys = set(empty_state())
-    if not (isinstance(st, dict) and set(st) in (keys, keys | {"mapping"})
-            and ("mapping" not in st or mapping_ok(st["mapping"]))):
+    if not (isinstance(st, dict)
+            and set(st) in (keys, keys | {"mapping"}, keys | {"mapping", "mapped_servers"})
+            and ("mapping" not in st or mapping_ok(st["mapping"]))
+            and ("mapped_servers" not in st or mapped_servers_ok(st["mapped_servers"]))):
         raise Held([f"the state {p} is not a state of the gate"])
     return st
+
+
+def mapped_servers_ok(x) -> bool:
+    return isinstance(x, list) and len(x) > 0 and all(
+        isinstance(e, dict) and set(e) == set(MAPPED_SERVER_KEYS)
+        and all(isinstance(e[k], str) for k in MAPPED_SERVER_KEYS) for e in x)
 
 
 def mapping_ok(x) -> bool:
@@ -1133,6 +1316,13 @@ def moment(h):
 # --- PreToolUse ---------------------------------------------------------------------
 
 def pre(cfg, hook, h, now) -> int:
+    """Decide on a call. A call of a mapped server is decided as the action of the
+    entry of actions that the host module maps it to (map_call), asked once, after
+    the checks that hold every call before the decision and before spec_info; the
+    mapping is kept with the pending record (the key mapped), the module gets it
+    in answers beside the call of the agent, and the journal line of the decision
+    names the mapped tool (mapped_tool). The child triel check keeps the
+    translation of the specification in state_dir/core.json (triel check --core)."""
     from pathlib import Path
     import triel_host
     kind, info = classify(cfg, hook)
@@ -1147,7 +1337,7 @@ def pre(cfg, hook, h, now) -> int:
     for name, x in (("tool_name", tool), ("tool_use_id", tid)):
         if not (writable_text(x) and x):
             raise Held([f"the input of the hook has no {name} that the gate can write"])
-    m = info
+    m, mod, mapping, named = info, None, None, {}
     with locked(cfg, waits=1):
         h = now()
         st = load_state(cfg)
@@ -1160,6 +1350,8 @@ def pre(cfg, hook, h, now) -> int:
             differs = mapping_differs(cfg, st)
             if differs is not None:  # one mapping for one mandate
                 raise Held([mapping_reason(differs)])
+            if mapped_servers_differ(cfg, st):  # and one list of mapped servers
+                raise Held([mapped_servers_reason()])
             ks = marks(cfg)
             if ks:
                 raise Held([mark_reason(ks[0])])
@@ -1181,18 +1373,29 @@ def pre(cfg, hook, h, now) -> int:
             bad = unwritable(hook.get("tool_input"))
             if bad:
                 raise Held([input_reason(bad)])
+            if kind == "mapped":  # the host module tells the action, once
+                name = hook["mcp_server"]["name"]  # only of a tool of that server; events keep every name
+                if not (isinstance(tool, str) and tool.startswith(f"mcp__{name}__")):
+                    raise Held([f"{tool}: not a tool of the mapped server {name} "
+                                f"(its tools are named mcp__{name}__...)"])
+                mod, mapping, m = map_call(cfg, hook)
+                named = {"mapped_tool": mapping["tool_name"]}
             factors, actions = spec_info(cfg, st)
             pair = next((a for a in actions if a["subject"] == m["subject"]
                          and a["action"] == m["action"]), None)
             history, written = st["history"], {}
             if declaration(cfg) is not None:  # actions with arguments
                 if "args" in m:
-                    written["args"] = call_arguments(m, hook.get("tool_input"))
+                    written["args"] = call_arguments(
+                        m, mapping["tool_input"] if mapping else hook.get("tool_input"))
                 history = history_arguments(cfg, factors, st["history"])
             call = {"tool_use_id": tid, "tool_name": tool, "tool_input": hook.get("tool_input"),
                     "subject": m["subject"], "action": m["action"], "mcp_server": hook["mcp_server"]}
+            if mapping:  # a copy: what the module does to it does not change what is kept
+                call["mapped"] = json_copy(mapping)
             with quiet():
-                answers = host_module(cfg).answers(call, moment(h), factors, cfg["host_options"])
+                answers = (mod or host_module(cfg)).answers(call, moment(h), factors,
+                                                            cfg["host_options"])
             h = now()  # after the answers: a reading stamped while they were made is not later
             trace, st["readings"], reasons, data = triel_host.decide(
                 factors, cfg["spec"], st["activation"], history, st["readings"], answers,
@@ -1202,7 +1405,8 @@ def pre(cfg, hook, h, now) -> int:
             trace_path = write_trace(cfg, tid, trace)
             code, out, err = child(cfg, [str(Path(cfg["repo"]) / "parser" / "triel.py"), "check",
                                          cfg["spec"], str(trace_path), "--last", "--json",
-                                         "--evaluator", cfg["evaluator"]])
+                                         "--evaluator", cfg["evaluator"],
+                                         "--core", str(state_dir(cfg) / "core.json")])
             reasons = judge(cfg, code, out, err, trace, pair)
             if reasons:
                 raise Held(reasons + [f"trace: {trace_path}"])
@@ -1210,17 +1414,26 @@ def pre(cfg, hook, h, now) -> int:
             try:
                 save_state(cfg, st)  # the lines of its update (unknown) come before held
             finally:
-                log(cfg, h, event="held", tool_use_id=tid, tool_name=tool, reasons=e.reasons)
+                log(cfg, h, event="held", tool_use_id=tid, tool_name=tool, reasons=e.reasons,
+                    **named)
             raise
         st["pending"][tid] = {"tool_name": tool, "tool_input": hook.get("tool_input"),
                               "subject": m["subject"], "action": m["action"],
                               "decided": triel_host.exact(h), "data": data}
+        if mapping:
+            st["pending"][tid]["mapped"] = mapping
         save_state(cfg, st)  # the pending record, then the line of the journal, then exit 0
         if written:  # the arguments of the action as the trace has them
             written = {"args": trace["entries"][-1]["event"]["action"]["args"]}
         log(cfg, h, event="allowed", tool_use_id=tid, tool_name=tool, subject=m["subject"],
-            action=m["action"], T=iso(triel_host.decision_time(h)), **written)
+            action=m["action"], T=iso(triel_host.decision_time(h)), **named, **written)
     return 0
+
+
+def json_copy(x):
+    """A copy of a value of JSON."""
+    import json
+    return json.loads(json.dumps(x))
 
 
 def judge(cfg, code, out, err, trace, pair):
@@ -1233,19 +1446,23 @@ def judge(cfg, code, out, err, trace, pair):
 # --- PostToolUse, PostToolUseFailure, PermissionDenied ---------------------------
 
 def after(cfg, hook, h, event) -> int:
-    """Record the outcome of a call of a mapped tool of a managed server. The
-    mark of the event is created before the wait for the lock and removed once
+    """Record the outcome of a call of a mapped tool of a managed server, or of
+    any call of a mapped server (never "ignored"; the host module is not asked).
+    The mark of the event is created before the wait for the lock and removed once
     the state with the event is written; an event that is not recorded leaves
     its mark and a line "EVENT not recorded" in the journal, if it can be
-    written."""
+    written. The mark of an event of a mapped server holds the subject and the
+    action of the kept mapping of the call when the state read before the lock
+    has a record of it, else those of the entry of its unknown_tool."""
     import triel_host
     kind, m = classify(cfg, hook)
     tid, tool = hook.get("tool_use_id"), hook.get("tool_name")
     if kind == "hold":
         log(cfg, h, event=f"{event} ignored", tool_use_id=tid, tool_name=tool, reasons=[m])
         return 0
-    if kind != "managed":
+    if kind not in ("managed", "mapped"):
         return 0
+    unknown = m if kind == "mapped" else None
     for name, x in (("tool_name", tool), ("tool_use_id", tid)):
         if not (writable_text(x) and x):
             reasons = [f"the input of the hook has no {name} that the gate can write"]
@@ -1256,6 +1473,8 @@ def after(cfg, hook, h, event) -> int:
     tool_input = hook.get("tool_input")
     bad = unwritable(tool_input)
     no_mark, mark, recorded = [], None, []
+    if unknown is not None:  # the subject and the action of the mark
+        m = marked_entry(cfg, tid, unknown)
     try:
         mark = create_mark(cfg, event, {
             "tool_use_id": tid, "event": EVENTS[event], "came": triel_host.exact(h),
@@ -1274,7 +1493,7 @@ def after(cfg, hook, h, event) -> int:
                     mark.remove()
                 log(cfg, h, event=f"{event} without a state", tool_use_id=tid, tool_name=tool)
                 return 0
-            stray = record(cfg, st, hook, h, event, m, tid, tool)
+            stray = record(cfg, st, hook, h, event, m, tid, tool, unknown)
 
             def written():  # the state with the event is written: its mark goes
                 recorded.append(True)
@@ -1298,14 +1517,21 @@ def after(cfg, hook, h, event) -> int:
             mark.close()
 
 
-def record(cfg, st, hook, h, event, m, tid, tool):
+def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
     """The event in the state; the line of the journal of an event for a call
-    that is not pending, which describes no change of the state, or None."""
+    that is not pending, which describes no change of the state, or None. For a
+    call of a mapped server, unknown is the entry of the unknown_tool of its
+    server: an event of a call with a record is recorded under the entry of its
+    kept mapping (kept_entry), and a PostToolUse of another tool than its
+    PreToolUse is one with another input; an event of a call without a record is
+    recorded as at the base, under unknown (m)."""
     import math
     from decimal import Decimal, InvalidOperation
     import triel_host
     expire(cfg, st, h)
     rec, where = find(st, tid)
+    if unknown is not None and rec is not None:
+        m = kept_entry(cfg, rec, unknown)
     if event == "post":
         executed_at = h
         d = hook.get("duration_ms")
@@ -1316,20 +1542,32 @@ def record(cfg, st, hook, h, event, m, tid, tool):
             except InvalidOperation:
                 pass
         same = rec is not None and canonical(hook.get("tool_input")) == canonical(rec["tool_input"])
+        # A call of a mapped server is also compared on its tool: the mapping was of that tool.
+        same_tool = rec is None or unknown is None or tool == rec["tool_name"]
         if where == "pending":
             del st["pending"][tid]
-            if same:
+            if same and same_tool:
                 execute(cfg, st, tid, rec, executed_at, hook.get("tool_input"), h)
-            else:
+            elif same_tool:
                 why = "the input of PostToolUse differs from the input of PreToolUse"
                 st["unknown"][tid] = dict(rec, why=why, post_input=hook.get("tool_input"))
                 later(h, event="unknown", tool_use_id=tid, tool_name=rec["tool_name"],
                       why=why, pre_input=rec["tool_input"], post_input=hook.get("tool_input"))
+            else:
+                why = (f"the tool of PostToolUse, {tool}, differs from the tool of PreToolUse"
+                       + ("" if same else ", and so does its input"))
+                st["unknown"][tid] = dict(rec, why=why, post_input=hook.get("tool_input"))
+                later(h, event="unknown", tool_use_id=tid, tool_name=rec["tool_name"],
+                      why=why, post_tool_name=tool, pre_input=rec["tool_input"],
+                      post_input=hook.get("tool_input"))
         elif where in ("unknown", "not_executed"):
             del st[where][tid]
             execute(cfg, st, tid, rec, executed_at, hook.get("tool_input"), h)
             if where == "not_executed":
                 conflict(st, tid, h, "PostToolUse came for a call recorded as not executed")
+            elif not same_tool:
+                conflict(st, tid, h, f"the late PostToolUse is of another tool, {tool}, than "
+                                     "PreToolUse")
             elif not same:
                 conflict(st, tid, h, "the late PostToolUse has another input than PreToolUse")
         elif any(x["tool_use_id"] == tid for x in st["history"]):
@@ -1368,7 +1606,8 @@ def record(cfg, st, hook, h, event, m, tid, tool):
 
 def execute(cfg, st, tid, rec, executed_at, tool_input, h):
     """The call is executed: into the history with the time of execution E, and
-    the fact of the execution to the host module."""
+    the fact of the execution to the host module; a record with a mapping (the
+    key mapped) gives it to both."""
     from decimal import Decimal
     import triel_host
     decided = Decimal(rec["decided"])
@@ -1377,6 +1616,8 @@ def execute(cfg, st, tid, rec, executed_at, tool_input, h):
                           "subject": rec["subject"], "action": rec["action"],
                           "decided": rec["decided"], "executed": triel_host.exact(executed_at),
                           "data": rec["data"], "tool_input": tool_input})
+    if "mapped" in rec:  # the mapping of pre, kept beside the call of the agent
+        st["history"][-1]["mapped"] = rec["mapped"]
     t = triel_host.decision_time(decided)
     e = triel_host.execution_time(decided, executed_at)
     flag = e - t > cfg["execution_delay_flag_seconds"]
@@ -1384,6 +1625,8 @@ def execute(cfg, st, tid, rec, executed_at, tool_input, h):
           delay_flagged=flag)
     fact = {"tool_use_id": tid, "tool_name": rec["tool_name"], "subject": rec["subject"],
             "action": rec["action"], "tool_input": tool_input, "time": moment(Decimal(e))}
+    if "mapped" in rec:
+        fact["mapped"] = json_copy(rec["mapped"])
     try:
         with quiet():
             host_module(cfg).executed(fact, cfg["host_options"])
@@ -1409,6 +1652,9 @@ def activate(cfg, now) -> int:
                         "the history is kept"])
         st = empty_state()
         st["mapping"] = mapping(cfg)  # one mapping for one mandate: pre compares every call with it
+        if mapped_servers(cfg):  # and one list of mapped servers
+            st["mapped_servers"] = [{k: x[k] for k in MAPPED_SERVER_KEYS}
+                                    for x in cfg["mapped_servers"]]
         factors, _ = spec_info(cfg, st)
         h = now()  # the time of the activation, given to the host module
         with quiet():
@@ -1516,6 +1762,8 @@ def resolve(cfg, args, h) -> int:
             fact = {"tool_use_id": tid, "tool_name": x["tool_name"], "subject": x["subject"],
                     "action": x["action"], "tool_input": x["tool_input"],
                     "time": moment(Decimal(e))}
+            if "mapped" in x:
+                fact["mapped"] = json_copy(x["mapped"])
             try:
                 with quiet():
                     host_module(cfg).executed(fact, cfg["host_options"])
@@ -1645,7 +1893,9 @@ def status(cfg, h) -> int:
     call whose time is over is shown as unknown; the marks of the events that
     were not recorded, read under the same lock as the state; and, with a state,
     the mapping of the activation of the mandate (state_mapping) and whether the
-    configuration has the same (mapping_same)."""
+    configuration has the same (mapping_same), and its mapped servers
+    (mapped_servers, empty without any) and whether the configuration has the
+    same (mapped_servers_same)."""
     import json
     from decimal import Decimal
     if state_missing(cfg):  # nothing to read, and nothing is created
@@ -1691,7 +1941,9 @@ def status(cfg, h) -> int:
                       "conflicts": st["conflicts"], "executed": len(st["history"]),
                       "not_executed": sorted(st["not_executed"]), "unrecorded": unrecorded,
                       "mapping": state_mapping(cfg, st),
-                      "mapping_same": mapping_differs(cfg, st) is None},
+                      "mapping_same": mapping_differs(cfg, st) is None,
+                      "mapped_servers": st.get("mapped_servers", []),
+                      "mapped_servers_same": not mapped_servers_differ(cfg, st)},
                      ensure_ascii=False, indent=1))
     return 0
 

@@ -1,0 +1,5 @@
+# The monitors of apply_campaign are TERM 3 and TERM 6. TERM 3: 900.00 > 500.00.
+triel check exit 3: BLOCK: monitor TERM 3 blocks the action
+MONITOR 3 : ENTRY 4 BLOCK
+MONITOR 6 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 3 BLOCK MONITOR 6 ALLOW

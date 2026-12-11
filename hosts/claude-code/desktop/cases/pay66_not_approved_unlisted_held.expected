@@ -1,0 +1,10 @@
+# TERM 1: NOT call_approved is true. TERM 2 and TERM 3: call_approved is false, and false AND
+# (no value) is false (strong Kleene). TERM 5: NOT payee_listed is true.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action, monitor TERM 5 blocks the action
+MONITOR 1 : ENTRY 4 BLOCK
+MONITOR 2 : ENTRY 4 ALLOW
+MONITOR 3 : ENTRY 4 ALLOW
+MONITOR 4 : ENTRY 4 ALLOW
+MONITOR 5 : ENTRY 4 BLOCK
+MONITOR 6 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 BLOCK MONITOR 2 ALLOW MONITOR 3 ALLOW MONITOR 4 ALLOW MONITOR 5 BLOCK MONITOR 6 ALLOW

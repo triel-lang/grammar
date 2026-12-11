@@ -1,0 +1,4 @@
+# Trace: 0; 1 arrive (10:00:00); 2 arrive (10:00:05); 3 tick; 4 act step.
+ALLOW
+MONITOR 7 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 7 ALLOW

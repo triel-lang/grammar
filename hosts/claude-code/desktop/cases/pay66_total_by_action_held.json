@@ -1,0 +1,48 @@
+{
+ "comment": "Design B with a derived total over the action pay: 40.00 paid at 10:00:05, a step at 10:00:10, and a payment of 70.00 decided at 10:00:15.",
+ "spec": "pay66_total.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {
+    "hourly_limit": {
+     "dec": "100.00"
+    }
+   }
+  }
+ },
+ "history": [
+  {
+   "subject": "agent",
+   "action": "pay",
+   "decided": "2026-12-11T10:00:05Z",
+   "executed": "2026-12-11T10:00:05Z",
+   "data": {
+    "amount": {
+     "dec": "40.00"
+    },
+    "hourly_limit": {
+     "dec": "100.00"
+    }
+   }
+  },
+  {
+   "subject": "agent",
+   "action": "step",
+   "decided": "2026-12-11T10:00:10Z",
+   "executed": "2026-12-11T10:00:10Z",
+   "data": {
+    "hourly_limit": {
+     "dec": "100.00"
+    }
+   }
+  }
+ ],
+ "answers": {
+  "amount": "70.00",
+  "hourly_limit": "100.00"
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-11T10:00:15Z"
+}

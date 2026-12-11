@@ -1,0 +1,10 @@
+# TERM 3: call_approved AND approval_revoked is true AND (no value): undefined, and an
+# undefined condition blocks.
+triel check exit 3: BLOCK: monitor TERM 3 blocks the action
+MONITOR 1 : ENTRY 4 ALLOW
+MONITOR 2 : ENTRY 4 ALLOW
+MONITOR 3 : ENTRY 4 BLOCK
+MONITOR 4 : ENTRY 4 ALLOW
+MONITOR 5 : ENTRY 4 ALLOW
+MONITOR 6 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 ALLOW MONITOR 2 ALLOW MONITOR 3 BLOCK MONITOR 4 ALLOW MONITOR 5 ALLOW MONITOR 6 ALLOW

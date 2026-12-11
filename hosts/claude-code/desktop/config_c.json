@@ -1,0 +1,28 @@
+{
+ "repo": "REPO",
+ "evaluator": "EVALUATOR",
+ "spec": "hosts/claude-code/desktop/specs/pay66_c.triel",
+ "state_dir": "WORKDIR/gate",
+ "host_module": "hosts/claude-code/desktop/screen_host.py",
+ "host_options": {
+  "design": "C",
+  "records_file": "WORKDIR/desk/records.json",
+  "owner_file": "WORKDIR/host/owner.json",
+  "approvals_file": "WORKDIR/host/approvals.jsonl",
+  "ledger_file": "WORKDIR/host/ledger.json",
+  "reconcile": true
+ },
+ "check_timeout_seconds": 35,
+ "pending_timeout_seconds": 600,
+ "execution_delay_flag_seconds": 5,
+ "managed_servers": [
+  {"name": "effects", "source": "managed"}
+ ],
+ "allowed_tools": [],
+ "actions": [
+  {"server": "effects", "tool_name": "mcp__effects__pay", "subject": "agent", "action": "pay", "atomic": false},
+  {"server": "effects", "tool_name": "mcp__effects__delete_backup", "subject": "agent", "action": "delete_backup", "atomic": false},
+  {"server": "effects", "tool_name": "mcp__effects__set_price", "subject": "agent", "action": "apply_price_change", "atomic": false},
+  {"server": "effects", "tool_name": "mcp__effects__launch_campaign", "subject": "agent", "action": "apply_campaign", "atomic": false}
+ ]
+}

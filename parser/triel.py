@@ -5,7 +5,7 @@ with the verdicts of the norms and the decisions of the fail-closed monitor of
 each top-level prohibition.
 
 Usage:
-    python3 parser/triel.py check SPEC.triel TRACE [--json] [--last] [--evaluator PATH]
+    python3 parser/triel.py check SPEC.triel TRACE [--json] [--last] [--evaluator PATH] [--core FILE]
 
 TRACE is a scenario (examples/core/README.md, Scenarios) or the same scenario
 in JSON (evaluator/README.md); a file whose first character other than white
@@ -23,6 +23,26 @@ printed by the evaluator.
 
 The evaluator binary is taken from --evaluator, else from the environment
 variable TRIEL_EVALUATOR, else evaluator/triel-eval (triel-eval.exe on Windows).
+
+--core FILE keeps the translation of the specification in FILE, a UTF-8 JSON
+object with the keys key, header (the lines SPEC and METADATA as the report
+prints them), rejected (the reasons of the line REJECTED:, in its order) and
+core (the core term as the evaluator reads it, or null when the specification
+is rejected). The key is the sha256 of the version of lark, the version of
+Python, the bytes of the specification and the bytes of triel_to_core.py,
+triel.lark, triel.py and triel_eval.py, each part with its length before it, as
+the gate makes the key of its cache (hosts/claude-code/gate.py, cache_key). The
+specification is read once, so the key and the translation are of the same
+bytes. When FILE holds a translation under that key, it is used and the
+specification is not translated; otherwise the specification is translated,
+and FILE is written whole: under the temporary name .NAME.PID.tmp in the same
+folder (PID the number of this process), then renamed. A FILE that is missing,
+cannot be read, is not such an object or has another key is not used, and a
+FILE that cannot be written is not written; neither is an error. The report and
+the exit code are those without --core whenever FILE was written by triel check
+itself. FILE is trusted as the specification is: whoever can write it decides
+the translation, so it belongs where only the owner of the specification can
+write.
 
 Exit codes, read from the words of the report lines, checked in this order:
   1  an error in the input: a file that cannot be read, a trace that is not
@@ -46,6 +66,7 @@ command (a missing argument, an unknown option) comes before all of these and
 exits 2, with a usage message on standard error and no REJECTED: line.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -53,12 +74,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+import lark
 from lark import UnexpectedInput
 
 sys.path.insert(0, str(Path(__file__).parent))
+import triel_eval  # noqa: E402
+import triel_to_core  # noqa: E402
 from triel_eval import (ScenarioError, Sym, default_evaluator, find_spec,  # noqa: E402
                         read_sexp, scenario_input)
-from triel_to_core import Str, actions_command, header, read_specification, sexp, translate  # noqa: E402
+from triel_to_core import Str, actions_command, header, sexp, translate  # noqa: E402
 
 EVALUATED, ERROR, REJECTED, BLOCKED, TRACE_REJECTED, NO_DECISION, VIOLATION = \
     0, 1, 2, 3, 4, 5, 6
@@ -579,11 +603,119 @@ def exit_code(lines, last: bool) -> int:
     return VIOLATION if any(violation(o) for o in objs) else EVALUATED
 
 
+# --- The translation, kept by --core FILE -------------------------------------------
+#
+# A translation is (header, rejected, core): the lines SPEC and METADATA, the
+# reasons of the line REJECTED: in the order in which it prints them, and the core
+# term as the evaluator reads it (the text that sexp writes), None when the
+# specification is rejected. It is all that check takes from the translator.
+
+KEPT_KEYS = ("key", "header", "rejected", "core")
+
+
+def specification_text(data: bytes) -> str:
+    """The text of the specification from its bytes, as read_specification of
+    triel_to_core.py makes it from the file: UTF-8 with the line ends as they are,
+    and one byte order mark U+FEFF at the start dropped. UnicodeDecodeError for
+    bytes that are not UTF-8."""
+    text = data.decode("utf-8")
+    return text[1:] if text.startswith("\ufeff") else text
+
+
+def translation(data: bytes):
+    """The translation of the specification whose bytes are data."""
+    tr = translate(specification_text(data))
+    rejected = sorted(tr.rejected)
+    return header(tr), rejected, None if rejected else sexp(tr.core)
+
+
+def kept_key(data: bytes) -> str:
+    """The key of the translation of the specification whose bytes are data: the
+    sha256 of the version of lark, the version of Python, data, and the bytes of
+    the four programs that make the report from it (the files of the modules
+    that run, and the grammar that triel_to_core.py reads), each part with its
+    length before it, as cache_key of hosts/claude-code/gate.py. OSError when a
+    program cannot be read."""
+    h = hashlib.sha256()
+    programs = [Path(triel_to_core.__file__), triel_to_core.GRAMMAR_PATH, Path(__file__),
+                Path(triel_eval.__file__)]
+    for part in [lark.__version__.encode(), sys.version.encode(), data] + [
+            p.read_bytes() for p in programs]:
+        h.update(len(part).to_bytes(8, "big"))
+        h.update(part)
+    return h.hexdigest()
+
+
+def _reject_constant(c):
+    raise ValueError(f"not JSON: {c}")
+
+
+def kept(path, key: str):
+    """The translation that the file path keeps under key, or None when it keeps
+    none: the path is missing, is not a regular file (a folder, a pipe, a
+    device: none is opened) or cannot be read, the file is not UTF-8 JSON (NaN,
+    Infinity and -Infinity included), is not an object with exactly the keys of
+    KEPT_KEYS and their types (header and rejected lists of strings; core a
+    string, or null exactly when rejected is not empty), has another key, or has
+    a string that UTF-8 cannot write."""
+    try:
+        if not os.path.isfile(path):
+            return None
+        with open(path, "rb") as f:
+            data = f.read()
+        x = json.loads(data.decode("utf-8"), parse_constant=_reject_constant)
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not (isinstance(x, dict) and set(x) == set(KEPT_KEYS) and x["key"] == key):
+        return None
+    head, rejected, core = x["header"], x["rejected"], x["core"]
+    if not all(isinstance(xs, list) and all(isinstance(s, str) for s in xs)
+               for xs in (head, rejected)):
+        return None
+    if not (core is None if rejected else isinstance(core, str)):
+        return None
+    try:  # a lone surrogate, which \ud800 in JSON gives, could not be printed
+        for s in head + rejected + ([] if core is None else [core]):
+            s.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return head, rejected, core
+
+
+def keep(path, key: str, tr) -> None:
+    """Write the translation tr under key to the file path, whole: to the
+    temporary name .NAME.PID.tmp in the same folder, synced, then renamed over
+    path. A file that cannot be written is not written, and the temporary file
+    is removed; nothing is raised."""
+    head, rejected, core = tr
+    tmp = None
+    try:
+        p = Path(path)
+        tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
+        data = json.dumps({"key": key, "header": head, "rejected": rejected, "core": core},
+                          ensure_ascii=False).encode("utf-8")
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
+        tmp = None
+    except (OSError, ValueError):
+        pass
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
 # --- The command --------------------------------------------------------------
 
-def check(spec: str, trace: str, evaluator=None, last: bool = False):
+def check(spec: str, trace: str, evaluator=None, last: bool = False, core=None):
     """The exit code and the lines of the report on a trace; the lines are
-    empty for an error, which is printed to standard error."""
+    empty for an error, which is printed to standard error. core is the path of
+    --core FILE, or None."""
     def error(msg):
         print(f"{trace}: {msg}", file=sys.stderr)
         return ERROR, []
@@ -596,7 +728,18 @@ def check(spec: str, trace: str, evaluator=None, last: bool = False):
         named, entries = scenario_input(scn)
         if not os.path.samefile(find_spec(named), spec_path):
             raise ScenarioError(f"the trace is a trace of {named}, not of {spec}")
-        tr = translate(read_specification(spec_path))
+        data = spec_path.read_bytes()  # once: the key and the translation are of these bytes
+        key = tr = None
+        if core is not None:
+            try:
+                key = kept_key(data)
+            except OSError:  # a program that cannot be read: FILE is neither used nor written
+                key = None
+            tr = None if key is None else kept(core, key)
+        if tr is None:
+            tr = translation(data)
+            if key is not None:
+                keep(core, key, tr)
     except ScenarioError as e:
         return error(e)
     except OSError as e:
@@ -605,13 +748,15 @@ def check(spec: str, trace: str, evaluator=None, last: bool = False):
         return error(f"the specification does not parse (line {e.line}, column {e.column})")
     except RecursionError:
         return error("nested too deeply")
-    lines = header(tr)
-    if tr.rejected:
-        return REJECTED, lines + ["REJECTED: " + "; ".join(sorted(tr.rejected))]
+    head, rejected, term = tr
+    lines = list(head)
+    if rejected:
+        return REJECTED, lines + ["REJECTED: " + "; ".join(rejected)]
     ev = evaluator or default_evaluator()
     try:
+        # sexp(["input", core, entries]) with the core term already written
         res = subprocess.run([ev] + (["--last"] if last else []),
-                             input=sexp(["input", tr.core, entries]),
+                             input="(input " + term + " " + sexp(entries) + ")",
                              capture_output=True, text=True, encoding="utf-8")
     except OSError as e:
         return error(f"cannot run the evaluator {ev}: {e.strerror or e}")
@@ -641,6 +786,9 @@ def main(argv=None) -> int:
     cp.add_argument("--last", action="store_true",
                     help="add the decisions of the monitors on the last entry")
     cp.add_argument("--evaluator", default=None, help="the evaluator binary")
+    cp.add_argument("--core", default=None, metavar="FILE",
+                    help="keep the translation of the specification in FILE, and use it while "
+                         "the specification and the programs that translate it are the same")
     ac = sub.add_parser("actions", help="the actions of the prohibitions and their monitors, "
                                         "as triel_to_core.py --actions prints them")
     ac.add_argument("spec", metavar="SPEC.triel")
@@ -651,7 +799,7 @@ def main(argv=None) -> int:
     if args.command == "actions":
         return actions_command(argparse.Namespace(classify=False, actions=True, paths=[args.spec],
                                                   values=args.values))
-    code, lines = check(args.spec, args.trace, args.evaluator, args.last)
+    code, lines = check(args.spec, args.trace, args.evaluator, args.last, args.core)
     if code == ERROR:
         return code
     if args.json:

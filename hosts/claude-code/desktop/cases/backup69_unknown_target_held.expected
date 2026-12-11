@@ -1,0 +1,4 @@
+# Trace: 0; 1 arrive (10:00:00); 2 tick 10:00:05; 3 act. TERM 6 has no condition.
+triel check exit 3: BLOCK: monitor TERM 6 blocks the action
+MONITOR 6 : ENTRY 3 BLOCK
+LAST ENTRY 3 : MONITOR 6 BLOCK

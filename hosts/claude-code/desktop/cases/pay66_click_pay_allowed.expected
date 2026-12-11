@@ -1,0 +1,11 @@
+# Trace: 0 activation 10:00:00; 1 arrive front_app (10:00:00, the reading of the activation);
+# 2 arrive front_app (10:00:05, the reading of this decision); 3 tick 10:00:05; 4 act pay.
+# TERMs 1 to 6 of pay are false: approved, 75 <= 600, not revoked, 40.00 <= 100.00, listed, pay in front.
+ALLOW
+MONITOR 1 : ENTRY 4 ALLOW
+MONITOR 2 : ENTRY 4 ALLOW
+MONITOR 3 : ENTRY 4 ALLOW
+MONITOR 4 : ENTRY 4 ALLOW
+MONITOR 5 : ENTRY 4 ALLOW
+MONITOR 6 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 ALLOW MONITOR 2 ALLOW MONITOR 3 ALLOW MONITOR 4 ALLOW MONITOR 5 ALLOW MONITOR 6 ALLOW

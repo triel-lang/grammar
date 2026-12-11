@@ -1,0 +1,45 @@
+-- Demonstration 8 for design A: one action per tool, with
+-- the gate as it is; the factor effect says what a call would do, as in
+-- pay66_a.triel. The price rule and the campaign rule of
+-- examples/core/merchant_mandate.triel stand once for the click and once for the
+-- key, each with its handler.
+
+SPECIFICATION price8_screen_a VERSION 0.1.0
+    PROVENANCE_REQUIRED: true
+
+SUBJECTS {
+  owner  : PARTY,
+  agent  : SYSTEM,
+  screen : ORACLE
+}
+
+TERMS {
+  agent MUST_NOT click WHEN effect == "apply_price_change" AND price_delta_pct > 20 AND NOT price_change_approved;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT click WHEN effect == "apply_campaign" AND campaign_budget > budget_limit;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT click WHEN effect != "apply_price_change" AND effect != "apply_campaign" AND effect != "none";
+  agent MUST_NOT click WHEN front_app != "shop";
+  agent MUST_NOT press_key WHEN effect == "apply_price_change" AND price_delta_pct > 20 AND NOT price_change_approved;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT press_key WHEN effect == "apply_campaign" AND campaign_budget > budget_limit;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT press_key WHEN effect != "apply_price_change" AND effect != "apply_campaign" AND effect != "none";
+  agent MUST_NOT press_key WHEN front_app != "shop";
+  agent MUST_NOT type_text WHEN effect != "none";
+  agent MUST_NOT type_text WHEN front_app != "shop";
+  agent MUST_NOT look WHEN false
+}
+
+FACTORS {
+  effect                : String METADATA,
+  price_delta_pct       : Decimal METADATA,
+  price_change_approved : Boolean METADATA,
+  campaign_budget       : Decimal METADATA,
+  budget_limit          : Decimal METADATA,
+  front_app             : String METADATA SOURCE screen MAX_AGE 10 SECONDS ON_STALE BLOCK
+}
+
+INVARIANTS {
+  budget_limit_set : SAFETY : ALWAYS(budget_limit > 0)
+}

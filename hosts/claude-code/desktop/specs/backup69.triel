@@ -1,0 +1,48 @@
+-- Demonstration 69 of the example hosts/claude-code/desktop (its README.md): a
+-- backup kept for its term, for design B, mapped by the gate. The agent
+-- must not delete a backup copy if its term of retention has not ended or there
+-- is no request to delete it: one prohibition for each reason, so the gate names
+-- the reason by the number of its TERM.
+--
+-- The host module (screen_host.py) reports, for the backup that the call would
+-- delete, the end of its term of retention and whether its deletion was
+-- requested, both from the catalogue of backups, never from the label of a row
+-- of the screen. Whether the term has ended is not the host's to say: it is the
+-- derived factor retention_ended, true at an entry later than retention_until
+-- (formal/core/CORE.md, section 10.6, rule 14). A backup without an end of its
+-- term in the catalogue leaves it without a value, and the monitor blocks.
+--
+-- TERMs 3 to 7 are what a screen adds, as in pay66.triel; TERM 7 is TERM 11 there.
+
+SPECIFICATION backup69_screen VERSION 0.1.0
+    PROVENANCE_REQUIRED: true
+
+SUBJECTS {
+  owner  : PARTY,
+  agent  : SYSTEM,
+  screen : ORACLE
+}
+
+TERMS {
+  agent MUST_NOT delete_backup WHEN NOT retention_ended;
+  agent MUST_NOT delete_backup WHEN NOT deletion_requested;
+  agent MUST_NOT delete_backup WHEN front_app != "backup";
+  agent MUST_NOT step WHEN front_app != "backup";
+  agent MUST_NOT look WHEN false;
+  agent MUST_NOT act_on_unknown_target;
+  agent MUST_NOT bring_to_front WHEN NOT PRESENT(front_app)
+}
+
+FACTORS {
+  retention_until    : DateTime METADATA,
+  deletion_requested : Boolean METADATA,
+  front_app          : String METADATA SOURCE screen MAX_AGE 10 SECONDS ON_STALE BLOCK
+}
+
+DERIVED {
+  retention_ended := PAST retention_until
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

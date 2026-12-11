@@ -1,0 +1,7 @@
+# Trace: 0 activation; 1 arrive front_app (10:00:00); 2 arrive (10:00:05); 3 tick; 4 act.
+# retention_ended := PAST retention_until is true at 10:00:05.
+ALLOW
+MONITOR 1 : ENTRY 4 ALLOW
+MONITOR 2 : ENTRY 4 ALLOW
+MONITOR 3 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 ALLOW MONITOR 2 ALLOW MONITOR 3 ALLOW

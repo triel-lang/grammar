@@ -1,0 +1,8 @@
+# Trace: 0 activation; 1 arrive front_app (10:00:00); 2 tick 10:00:20; 3 act apply_price_change;
+# 4 arrive front_app (10:00:30); 5 tick 10:00:30; 6 act look.
+# The look is allowed (TERM 8). TERM 1 was breached by the act of entry 3, at 10:00:20, which is
+# 1796983220 in seconds, and its handler, TERM 2, notifies the owner.
+ALLOW
+MONITOR 8 : ENTRY 6 ALLOW
+TERM 1 MUST_NOT agent apply_price_change : BREACHED 1796983220 NOTIFY owner
+LAST ENTRY 6 : MONITOR 8 ALLOW

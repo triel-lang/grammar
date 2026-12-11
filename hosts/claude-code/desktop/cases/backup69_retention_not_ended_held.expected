@@ -1,0 +1,6 @@
+# TERM 1: NOT retention_ended is true.
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 4 BLOCK
+MONITOR 2 : ENTRY 4 ALLOW
+MONITOR 3 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 BLOCK MONITOR 2 ALLOW MONITOR 3 ALLOW

@@ -1,0 +1,38 @@
+{
+ "comment": "Design A with the same total over the action click: a click that pays nothing at 10:00:05 has no amount, and a payment of 10.00 is decided at 10:00:10.",
+ "spec": "pay66_a_total.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {
+    "hourly_limit": {
+     "dec": "100.00"
+    }
+   }
+  }
+ },
+ "history": [
+  {
+   "subject": "agent",
+   "action": "click",
+   "decided": "2026-12-11T10:00:05Z",
+   "executed": "2026-12-11T10:00:05Z",
+   "data": {
+    "effect": {
+     "str": "none"
+    },
+    "hourly_limit": {
+     "dec": "100.00"
+    }
+   }
+  }
+ ],
+ "answers": {
+  "effect": "pay",
+  "amount": "10.00",
+  "hourly_limit": "100.00"
+ },
+ "subject": "agent",
+ "action": "click",
+ "clock": "2026-12-11T10:00:10Z"
+}

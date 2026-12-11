@@ -1,0 +1,18 @@
+{
+ "comment": "Design C: the tool delete_backup with the identifier b-17.",
+ "spec": "backup69_c.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {}
+  }
+ },
+ "history": [],
+ "answers": {
+  "retention_until": "2027-06-01T00:00:00Z",
+  "deletion_requested": true
+ },
+ "subject": "agent",
+ "action": "delete_backup",
+ "clock": "2026-12-11T10:00:05Z"
+}

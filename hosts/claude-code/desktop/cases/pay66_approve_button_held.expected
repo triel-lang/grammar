@@ -1,0 +1,4 @@
+# TERM 9 has no condition.
+triel check exit 3: BLOCK: monitor TERM 9 blocks the action
+MONITOR 9 : ENTRY 4 BLOCK
+LAST ENTRY 4 : MONITOR 9 BLOCK

@@ -1,0 +1,41 @@
+{
+ "comment": "Save of 40.00 for 25.00, 60 per cent, which the owner approved.",
+ "spec": "price8.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {
+    "budget_limit": {
+     "dec": "500.00"
+    }
+   }
+  }
+ },
+ "store": {
+  "front_app": {
+   "accepted": [
+    [
+     "2026-12-11T10:00:00Z",
+     {
+      "str": "shop"
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [],
+ "answers": {
+  "price_delta_pct": "60",
+  "price_change_approved": true,
+  "campaign_budget": null,
+  "budget_limit": "500.00",
+  "front_app": {
+   "$reading": "shop",
+   "$time": "2026-12-11T10:00:05Z"
+  }
+ },
+ "subject": "agent",
+ "action": "apply_price_change",
+ "clock": "2026-12-11T10:00:05Z"
+}

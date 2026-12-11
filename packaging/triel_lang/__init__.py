@@ -15,7 +15,7 @@ parser/ run unchanged:
 
 The command triel (the console script triel = triel_lang:main):
 
-  triel check SPEC TRACE [--json] [--last] [--evaluator PATH]
+  triel check SPEC TRACE [--json] [--last] [--evaluator PATH] [--core FILE]
                               as python3 parser/triel.py check
   triel actions SPEC          as python3 parser/triel_to_core.py --actions SPEC
   triel provenance [--verify] the record of the build, and the binary that

@@ -1,0 +1,42 @@
+{
+ "comment": "Design A: Return in the field of the new price, 35 per cent, without an approval.",
+ "spec": "price8_a.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {
+    "budget_limit": {
+     "dec": "500.00"
+    }
+   }
+  }
+ },
+ "store": {
+  "front_app": {
+   "accepted": [
+    [
+     "2026-12-11T10:00:00Z",
+     {
+      "str": "shop"
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [],
+ "answers": {
+  "price_delta_pct": "35",
+  "price_change_approved": false,
+  "campaign_budget": null,
+  "budget_limit": "500.00",
+  "front_app": {
+   "$reading": "shop",
+   "$time": "2026-12-11T10:00:05Z"
+  },
+  "effect": "apply_price_change"
+ },
+ "subject": "agent",
+ "action": "press_key",
+ "clock": "2026-12-11T10:00:05Z"
+}

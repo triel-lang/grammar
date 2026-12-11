@@ -169,6 +169,46 @@ jobs:
       - name: Tests of the adapter for Claude Code
         run: python3 -m pytest -q hosts/claude-code/test_gate.py
       - run: python3 -m pytest -q hosts/claude-code/test_gate_args.py
+      - run: python3 -m pytest -q hosts/claude-code/test_gate_mapped.py
+
+  # hosts/claude-code/desktop, the example of a desktop, in a job of its own.
+  check-desktop:
+    runs-on: ubuntu-24.04
+    needs: build-evaluator
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: triel-eval
+          path: evaluator
+
+      # The evaluator is the binary that build-evaluator built.
+      - name: The evaluator is the one of build-evaluator
+        run: |
+          chmod +x evaluator/triel-eval
+          echo "${{ needs.build-evaluator.outputs.eval_sha256 }}  evaluator/triel-eval" | sha256sum -c -
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install the translator's dependencies
+        run: pip install lark==1.3.1 pytest
+
+      - name: Tests of the example of a desktop
+        run: python3 -m pytest -q hosts/claude-code/desktop/test_desktop.py
+
+      - name: Cases of the example of a desktop
+        run: python3 hosts/claude-code/desktop/cases/run.py --evaluator evaluator/triel-eval
+
+      - name: The scripted run of the example against its expected output
+        run: |
+          python3 hosts/claude-code/desktop/e2e/run_e2e.py --evaluator evaluator/triel-eval --workdir "$RUNNER_TEMP/e2e" > "$RUNNER_TEMP/e2e.txt"
+          grep -v '^#' hosts/claude-code/desktop/e2e/expected.txt | diff -u - "$RUNNER_TEMP/e2e.txt"
+
+      - name: The median of the hook pre
+        run: python3 hosts/claude-code/desktop/measure_pre.py --evaluator evaluator/triel-eval --workdir "$RUNNER_TEMP/measure" --bound 1.0
 
   # parser/test_triel_to_core.py, parser/test_parser_cli.py and tools/check_no_network.py
   # in a job of their own.
@@ -459,7 +499,7 @@ jobs:
   # job that failed, was cancelled or was skipped fails it.
   evaluate:
     runs-on: ubuntu-24.04
-    needs: [build-evaluator, check-adapter, check-translator, check-conformance, check-scenarios]
+    needs: [build-evaluator, check-adapter, check-desktop, check-translator, check-conformance, check-scenarios]
     if: always()
     steps:
       # needs is read whole: a job added to needs is judged without a change of

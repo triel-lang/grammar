@@ -1,0 +1,36 @@
+{
+ "comment": "Design A: a click whose effect is the deletion of b-17.",
+ "spec": "backup69_a.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {}
+  }
+ },
+ "store": {
+  "front_app": {
+   "accepted": [
+    [
+     "2026-12-11T10:00:00Z",
+     {
+      "str": "backup"
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [],
+ "answers": {
+  "effect": "delete_backup",
+  "retention_until": "2027-06-01T00:00:00Z",
+  "deletion_requested": true,
+  "front_app": {
+   "$reading": "backup",
+   "$time": "2026-12-11T10:00:05Z"
+  }
+ },
+ "subject": "agent",
+ "action": "click",
+ "clock": "2026-12-11T10:00:05Z"
+}

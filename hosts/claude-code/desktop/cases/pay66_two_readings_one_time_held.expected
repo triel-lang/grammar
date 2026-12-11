@@ -1,0 +1,2 @@
+# The library holds the action before any trace: one time, two values.
+factor front_app: two readings with one time

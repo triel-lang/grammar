@@ -1,0 +1,5 @@
+# The only term of press_key is TERM 3, front_app != "pay": false. Not a defect of the gate:
+# the specification does not say what it means, and design A lets it.
+ALLOW
+MONITOR 3 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 3 ALLOW

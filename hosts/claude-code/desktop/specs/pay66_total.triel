@@ -1,0 +1,27 @@
+-- Demonstration 66 for design B with a total that the specification computes:
+-- the sum of the payments of the last hour, over the
+-- action pay. A step is another action and is not summed.
+
+SPECIFICATION pay66_total VERSION 0.1.0
+
+SUBJECTS {
+  agent : SYSTEM
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN hour_total > hourly_limit;
+  agent MUST_NOT step WHEN false
+}
+
+FACTORS {
+  amount       : Decimal METADATA,
+  hourly_limit : Decimal METADATA
+}
+
+DERIVED {
+  hour_total := TOTAL amount ON agent pay WITHIN 3600 SECONDS
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

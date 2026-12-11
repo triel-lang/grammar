@@ -1,0 +1,43 @@
+{
+ "comment": "An approved payment while another application is in front: the factor of the screen.",
+ "spec": "pay66.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {
+    "daily_limit": {
+     "dec": "100.00"
+    }
+   }
+  }
+ },
+ "store": {
+  "front_app": {
+   "accepted": [
+    [
+     "2026-12-11T10:00:00Z",
+     {
+      "str": "pay"
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [],
+ "answers": {
+  "call_approved": true,
+  "approval_age": 75,
+  "approval_revoked": false,
+  "day_total": "40.00",
+  "daily_limit": "100.00",
+  "payee_listed": true,
+  "front_app": {
+   "$reading": "shop",
+   "$time": "2026-12-11T10:00:05Z"
+  }
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-11T10:00:05Z"
+}

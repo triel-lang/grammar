@@ -1,0 +1,40 @@
+{
+ "comment": "A key that the binding does not name (ctrl+s), or a text typed with a line end.",
+ "spec": "price8.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {
+    "budget_limit": {
+     "dec": "500.00"
+    }
+   }
+  }
+ },
+ "store": {
+  "front_app": {
+   "accepted": [
+    [
+     "2026-12-11T10:00:00Z",
+     {
+      "str": "shop"
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [],
+ "answers": {
+  "price_delta_pct": null,
+  "price_change_approved": null,
+  "campaign_budget": null,
+  "budget_limit": null,
+  "front_app": {
+   "$no_new_reading": true
+  }
+ },
+ "subject": "agent",
+ "action": "act_on_unknown_target",
+ "clock": "2026-12-11T10:00:05Z"
+}

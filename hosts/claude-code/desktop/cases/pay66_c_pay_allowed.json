@@ -1,0 +1,26 @@
+{
+ "comment": "Design C: the tool is the payment; no screen, no factor of it.",
+ "spec": "pay66_c.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {
+    "daily_limit": {
+     "dec": "100.00"
+    }
+   }
+  }
+ },
+ "history": [],
+ "answers": {
+  "call_approved": true,
+  "approval_age": 75,
+  "approval_revoked": false,
+  "day_total": "40.00",
+  "daily_limit": "100.00",
+  "payee_listed": true
+ },
+ "subject": "agent",
+ "action": "pay",
+ "clock": "2026-12-11T10:00:05Z"
+}

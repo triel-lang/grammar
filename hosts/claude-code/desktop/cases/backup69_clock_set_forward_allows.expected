@@ -1,0 +1,9 @@
+# Trace: 0 activation (2026-12-11 10:00:00); 1 arrive front_app (10:00:00 of that day);
+# 2 arrive front_app (2027-06-02 10:00:05); 3 tick; 4 act delete_backup.
+# By the clock of entry 3, retention_until (2027-06-01) is past: NOT retention_ended is false.
+# The reading of the screen has the stamp of the same clock and is fresh.
+ALLOW
+MONITOR 1 : ENTRY 4 ALLOW
+MONITOR 2 : ENTRY 4 ALLOW
+MONITOR 3 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 ALLOW MONITOR 2 ALLOW MONITOR 3 ALLOW

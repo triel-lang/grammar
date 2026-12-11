@@ -1,0 +1,56 @@
+-- Demonstration 66 for design A: one action per tool, with
+-- the gate as it is. left_click is the action click, key is press_key, type is
+-- type_text, and the reads are look. What a call would do comes as the factor
+-- effect, which the host module computes from the screen: "pay", another effect
+-- by its name, "none" for a call without an effect outside the screen, and no
+-- value when the host module cannot tell.
+--
+-- The five terms of the payment (TERMs 2 to 6 of hosts/claude-code/mandate.triel)
+-- stand once for each tool that can reach a payment, each under effect == "pay".
+-- A tool without them is another path to the payment, so type_text is forbidden
+-- whenever it has an effect at all. A call whose effect has no value makes the
+-- sixth term of its tool undefined, and the monitor blocks it.
+
+SPECIFICATION pay66_screen_a VERSION 0.1.0
+    PROVENANCE_REQUIRED: true
+
+SUBJECTS {
+  owner  : PARTY,
+  agent  : SYSTEM,
+  screen : ORACLE
+}
+
+TERMS {
+  agent MUST_NOT click WHEN effect == "pay" AND NOT call_approved;
+  agent MUST_NOT click WHEN effect == "pay" AND call_approved AND approval_age > 600;
+  agent MUST_NOT click WHEN effect == "pay" AND call_approved AND approval_revoked;
+  agent MUST_NOT click WHEN effect == "pay" AND day_total > daily_limit;
+  agent MUST_NOT click WHEN effect == "pay" AND NOT payee_listed;
+  agent MUST_NOT click WHEN effect != "pay" AND effect != "none";
+  agent MUST_NOT click WHEN front_app != "pay";
+  agent MUST_NOT press_key WHEN effect == "pay" AND NOT call_approved;
+  agent MUST_NOT press_key WHEN effect == "pay" AND call_approved AND approval_age > 600;
+  agent MUST_NOT press_key WHEN effect == "pay" AND call_approved AND approval_revoked;
+  agent MUST_NOT press_key WHEN effect == "pay" AND day_total > daily_limit;
+  agent MUST_NOT press_key WHEN effect == "pay" AND NOT payee_listed;
+  agent MUST_NOT press_key WHEN effect != "pay" AND effect != "none";
+  agent MUST_NOT press_key WHEN front_app != "pay";
+  agent MUST_NOT type_text WHEN effect != "none";
+  agent MUST_NOT type_text WHEN front_app != "pay";
+  agent MUST_NOT look WHEN false
+}
+
+FACTORS {
+  effect           : String METADATA,
+  call_approved    : Boolean METADATA,
+  approval_age     : Integer METADATA,
+  approval_revoked : Boolean METADATA,
+  day_total        : Decimal METADATA,
+  daily_limit      : Decimal METADATA,
+  payee_listed     : Boolean METADATA,
+  front_app        : String METADATA SOURCE screen MAX_AGE 10 SECONDS ON_STALE BLOCK
+}
+
+INVARIANTS {
+  limit_set : SAFETY : ALWAYS(daily_limit > 0)
+}

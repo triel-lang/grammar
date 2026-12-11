@@ -1,0 +1,40 @@
+{
+ "comment": "A host module that gives the application in front as a plain value, without the time of its source.",
+ "spec": "pay66.triel",
+ "activation": {
+  "record": {
+   "time": "2026-12-11T10:00:00Z",
+   "data": {
+    "daily_limit": {
+     "dec": "100.00"
+    }
+   }
+  }
+ },
+ "store": {
+  "front_app": {
+   "accepted": [
+    [
+     "2026-12-11T10:00:00Z",
+     {
+      "str": "pay"
+     }
+    ]
+   ],
+   "conflict": null
+  }
+ },
+ "history": [],
+ "answers": {
+  "call_approved": null,
+  "approval_age": null,
+  "approval_revoked": null,
+  "day_total": null,
+  "daily_limit": "100.00",
+  "payee_listed": null,
+  "front_app": "pay"
+ },
+ "subject": "agent",
+ "action": "step",
+ "clock": "2026-12-11T10:00:05Z"
+}

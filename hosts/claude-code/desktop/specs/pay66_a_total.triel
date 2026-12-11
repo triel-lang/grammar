@@ -1,0 +1,29 @@
+-- Demonstration 66 for design A with the same total: the
+-- action is the click, so the total is over every click of the hour. A click that
+-- pays nothing has no amount, the sum is strict (CORE.md, section 12), and the
+-- total has no value: every payment of the hour is then held, unless the host
+-- gives the amount 0 for every click that is not a payment.
+
+SPECIFICATION pay66_a_total VERSION 0.1.0
+
+SUBJECTS {
+  agent : SYSTEM
+}
+
+TERMS {
+  agent MUST_NOT click WHEN effect == "pay" AND hour_total > hourly_limit
+}
+
+FACTORS {
+  effect       : String METADATA,
+  amount       : Decimal METADATA,
+  hourly_limit : Decimal METADATA
+}
+
+DERIVED {
+  hour_total := TOTAL amount ON agent click WITHIN 3600 SECONDS
+}
+
+INVARIANTS {
+  placeholder_invariant : ALWAYS(true)
+}

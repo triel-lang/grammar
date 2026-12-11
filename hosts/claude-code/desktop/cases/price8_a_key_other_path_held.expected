@@ -1,0 +1,7 @@
+# The monitors of press_key are TERMs 7, 9, 11 and 12. TERM 7 is the rule of the price for a key.
+triel check exit 3: BLOCK: monitor TERM 7 blocks the action
+MONITOR 7 : ENTRY 4 BLOCK
+MONITOR 9 : ENTRY 4 ALLOW
+MONITOR 11 : ENTRY 4 ALLOW
+MONITOR 12 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 7 BLOCK MONITOR 9 ALLOW MONITOR 11 ALLOW MONITOR 12 ALLOW

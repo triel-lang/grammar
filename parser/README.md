@@ -190,13 +190,31 @@ evaluated, 2 rejected, 1 parse or input error; 2 also for a usage error (a
 missing argument, an unknown option), with a usage message on standard error
 and no `REJECTED:` line.
 
-`triel.py check SPEC.triel TRACE [--json] [--last] [--evaluator PATH]` does
+`triel.py check SPEC.triel TRACE [--json] [--last] [--evaluator PATH] [--core FILE]` does
 the same for a trace of `SPEC.triel`, given as a scenario or in JSON, and
 prints the report as text (the output of `triel_eval.py`) or as JSON; `--last`
 adds the decisions of the monitors on the last entry; `--evaluator PATH` names
 the evaluator binary, which is otherwise taken from the environment variable
 `TRIEL_EVALUATOR`, else `evaluator/triel-eval` (`triel-eval.exe` on
-Windows). Exit codes, in the order they are checked: 1 an error in the input (a
+Windows). `--core FILE` keeps the translation of the specification in `FILE`,
+a UTF-8 JSON object with the keys `key`, `header` (the lines `SPEC` and
+`METADATA` as the report prints them), `rejected` (the reasons of the line
+`REJECTED:`) and `core` (the core term, or `null` for a rejected
+specification). The key is the SHA-256 of the version of lark, the version of
+Python, the bytes of the specification and the bytes of `triel_to_core.py`,
+`triel.lark`, `triel.py` and `triel_eval.py`, each part with its length before
+it, as the gate makes the key of its cache; the specification is read once, so
+the key and the translation are of the same bytes. When `FILE` holds a
+translation under that key, `triel check` uses it and does not translate;
+otherwise it translates, and writes `FILE` whole, under the temporary name
+`.NAME.PID.tmp` in the same folder (`PID` the number of the process), then a
+rename. A `FILE` that is missing, cannot be read, is not such an object or has
+another key is not used, and a `FILE` that cannot be written is not written;
+neither is an error. The report and the exit code are, byte for byte, those
+without `--core` whenever `FILE` was written by `triel check` itself. `FILE` is
+trusted as the specification is: whoever can write it decides the translation,
+so it belongs where only the owner of the specification can write (the gate of
+`hosts/claude-code/` keeps it in its `state_dir`). Exit codes, in the order they are checked: 1 an error in the input (a
 file that cannot be read, a trace that is not well formed or names another
 specification, a specification that does not parse), 2 the specification is
 rejected, 1 any other error (the evaluator cannot be run or fails, or its report

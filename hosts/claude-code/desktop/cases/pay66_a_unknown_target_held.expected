@@ -1,0 +1,11 @@
+# Trace: 0; 1 arrive (10:00:00); 2 tick 10:00:05; 3 act click. Every condition that reads
+# effect is undefined and blocks; TERM 7 reads only front_app, fresh and "pay".
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action, monitor TERM 2 blocks the action, monitor TERM 3 blocks the action, monitor TERM 4 blocks the action, monitor TERM 5 blocks the action, monitor TERM 6 blocks the action
+MONITOR 1 : ENTRY 3 BLOCK
+MONITOR 2 : ENTRY 3 BLOCK
+MONITOR 3 : ENTRY 3 BLOCK
+MONITOR 4 : ENTRY 3 BLOCK
+MONITOR 5 : ENTRY 3 BLOCK
+MONITOR 6 : ENTRY 3 BLOCK
+MONITOR 7 : ENTRY 3 ALLOW
+LAST ENTRY 3 : MONITOR 1 BLOCK MONITOR 2 BLOCK MONITOR 3 BLOCK MONITOR 4 BLOCK MONITOR 5 BLOCK MONITOR 6 BLOCK MONITOR 7 ALLOW

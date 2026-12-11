@@ -1,0 +1,6 @@
+# Trace: 0 activation; 1 arrive front_app (10:00:00); 2 arrive (10:00:05); 3 tick; 4 act.
+# The monitors of apply_price_change are TERM 1 and TERM 5 (TERM 2 is the handler of TERM 1).
+ALLOW
+MONITOR 1 : ENTRY 4 ALLOW
+MONITOR 5 : ENTRY 4 ALLOW
+LAST ENTRY 4 : MONITOR 1 ALLOW MONITOR 5 ALLOW

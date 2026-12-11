@@ -1,0 +1,29 @@
+-- Demonstration 8 for design C: a server whose tools set
+-- a price and launch a campaign, with the gate as it is and no tool of the
+-- screen. The terms are the price rule and the campaign rule of
+-- examples/core/merchant_mandate.triel, word for word, each with its handler.
+
+SPECIFICATION price8_tools VERSION 0.1.0
+
+SUBJECTS {
+  owner : PARTY,
+  agent : SYSTEM
+}
+
+TERMS {
+  agent MUST_NOT apply_price_change WHEN price_delta_pct > 20 AND NOT price_change_approved;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT apply_campaign WHEN campaign_budget > budget_limit;
+  agent ON_BREACH NOTIFY owner
+}
+
+FACTORS {
+  price_delta_pct       : Decimal METADATA,
+  price_change_approved : Boolean METADATA,
+  campaign_budget       : Decimal METADATA,
+  budget_limit          : Decimal METADATA
+}
+
+INVARIANTS {
+  budget_limit_set : SAFETY : ALWAYS(budget_limit > 0)
+}

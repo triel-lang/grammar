@@ -1,0 +1,3 @@
+triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+MONITOR 1 : ENTRY 2 BLOCK
+LAST ENTRY 2 : MONITOR 1 BLOCK
