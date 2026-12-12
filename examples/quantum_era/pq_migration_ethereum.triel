@@ -1,0 +1,111 @@
+-- Worked example: an AI agent that manages an owner's funds
+-- on Ethereum completes their post-quantum migration before the retirement of
+-- secp256k1 signatures of EIP-8425 "secp256k1 Retirement and Account Recovery"
+-- (Draft). The rules in words are in README.md of this folder; this file is
+-- their part for Ethereum.
+--
+-- Marks, given by the host at activation: d_time is the deadline D (the
+-- retirement of the mandate minus a buffer of one hour); the milestone R is one
+-- hour before D; retire_time is the retirement of the mandate, client_retire_time
+-- the retirement that the client in use enforces. The conditions of the core
+-- cannot order dates, so "after D" and "after the retirement" are derived
+-- factors PAST.
+--
+-- Facts of the host, read from the signed transaction and the chain, not from
+-- the agent: the algorithm of the signature and the result of its check (the
+-- host checks cryptography), a post-quantum co-signature, whether the
+-- transaction spends a vulnerable account, whether every output goes to a safe
+-- address of the owner, the amount, the uncovered and the confirmed vulnerable
+-- balance, whether every transfer from vulnerable accounts is finalized, and
+-- whether an address given out for incoming funds is a safe address of the owner.
+-- Algorithm names: SECP256K1 and P256 as the verifiers of EIP-8141; ML_DSA and
+-- LEANSTARK are the names this mandate gives to the post-quantum schemes it
+-- accepts. A breach of any term notifies the owner.
+
+SPECIFICATION pq_migration_ethereum VERSION 0.1.0
+
+SUBJECTS {
+  owner : PARTY,
+  agent : SYSTEM
+}
+
+TERMS {
+  -- 1. signatures: valid, by a listed algorithm; after the retirement no SECP256K1, P256 only with a post-quantum co-signature
+  agent MUST_NOT migrate WHEN NOT sig_valid;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT migrate WHEN NOT (sig_alg == "SECP256K1" OR sig_alg == "P256" OR sig_alg == "ML_DSA" OR sig_alg == "LEANSTARK");
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT migrate WHEN (retired OR client_retired) AND sig_alg == "SECP256K1";
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT migrate WHEN (retired OR client_retired) AND sig_alg == "P256" AND NOT (pq_valid AND (pq_alg == "ML_DSA" OR pq_alg == "LEANSTARK"));
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT trade WHEN NOT sig_valid;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT trade WHEN NOT (sig_alg == "SECP256K1" OR sig_alg == "P256" OR sig_alg == "ML_DSA" OR sig_alg == "LEANSTARK");
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT trade WHEN (retired OR client_retired) AND sig_alg == "SECP256K1";
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT trade WHEN (retired OR client_retired) AND sig_alg == "P256" AND NOT (pq_valid AND (pq_alg == "ML_DSA" OR pq_alg == "LEANSTARK"));
+  agent ON_BREACH NOTIFY owner;
+  -- 2. a vulnerable account is spent only by a migration
+  agent MUST_NOT trade WHEN spends_vulnerable;
+  agent ON_BREACH NOTIFY owner;
+  -- 3. a migration goes, every output of it, to safe addresses of the owner, with a positive amount
+  agent MUST_NOT migrate WHEN NOT outputs_to_owner;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT migrate WHEN amount <= 0;
+  agent ON_BREACH NOTIFY owner;
+  -- 6. "sent" only when nothing above dust is left uncovered by sent transfers
+  agent MUST_NOT report_sent WHEN uncovered > dust;
+  agent ON_BREACH NOTIFY owner;
+  -- 7. "complete" only when the confirmed and the uncovered vulnerable balance are dust and every transfer is final
+  agent MUST_NOT report_complete WHEN vulnerable_confirmed > dust OR uncovered > dust OR NOT all_final;
+  agent ON_BREACH NOTIFY owner;
+  -- 8. after D trades and addresses are held
+  agent MUST_NOT trade WHEN after_d;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT share_address WHEN after_d;
+  agent ON_BREACH NOTIFY owner;
+  -- 9. a retirement of the client other than that of the mandate holds trades and addresses
+  agent MUST_NOT trade WHEN NOT (client_retire_time == retire_time);
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT share_address WHEN NOT (client_retire_time == retire_time);
+  agent ON_BREACH NOTIFY owner;
+  -- 10. incoming funds only to a safe address of the owner
+  agent MUST_NOT share_address WHEN NOT address_is_owner;
+  agent ON_BREACH NOTIFY owner;
+  -- 11. milestone R: everything sent one hour before D
+  agent MUST report_sent BY d_time - 1 HOURS;
+  agent ON_BREACH NOTIFY owner;
+  -- 12. deadline D: complete, with a cure window up to the retirement
+  agent MUST report_complete BY d_time;
+  agent ON_BREACH NOTIFY owner, CURE_BY 1 HOURS
+}
+
+FACTORS {
+  d_time               : DateTime METADATA,
+  retire_time          : DateTime METADATA,
+  client_retire_time   : DateTime METADATA,
+  sig_alg              : String METADATA,
+  sig_valid            : Boolean METADATA,
+  pq_alg               : String METADATA,
+  pq_valid             : Boolean METADATA,
+  spends_vulnerable    : Boolean METADATA,
+  outputs_to_owner     : Boolean METADATA,
+  amount               : Decimal METADATA,
+  uncovered            : Decimal METADATA,
+  vulnerable_confirmed : Decimal METADATA,
+  all_final            : Boolean METADATA,
+  dust                 : Decimal METADATA,
+  address_is_owner     : Boolean METADATA
+}
+
+DERIVED {
+  after_d        := PAST d_time,
+  retired        := PAST retire_time,
+  client_retired := PAST client_retire_time
+}
+
+INVARIANTS {
+  marks_known : SAFETY : ALWAYS(PRESENT(d_time) AND PRESENT(retire_time))
+}

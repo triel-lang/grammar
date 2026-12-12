@@ -306,6 +306,34 @@ jobs:
           fi
           tail -n 1 /tmp/derived_self.txt
 
+      # The worked examples of examples/quantum_era: the scenarios of their four
+      # scripts, each with the outcome written for every action and obligation;
+      # run.py fails unless each script exits with 0, prints no FAIL line and ends
+      # with "N/N as expected" for its number of scenarios. Two probes must make
+      # every script fail, each on the scenario the probe runs: an evaluator that
+      # prints nothing (--first), and with the evaluator, the probe scenario of
+      # each script, which writes BLOCK for an action that the evaluator allows
+      # (--probe).
+      - name: Scenarios of the worked examples of examples/quantum_era
+        run: |
+          python3 examples/quantum_era/run.py --workdir "$RUNNER_TEMP/quantum_era"
+          all4="NOT as expected: migration_ethereum.py, migration_bitcoin.py, trading.py, joint.py"
+          if python3 examples/quantum_era/run.py --first --evaluator /bin/true --workdir "$RUNNER_TEMP/quantum_era_first" > /tmp/quantum_era_first.txt; then
+            echo "examples/quantum_era/run.py passed an evaluator that prints nothing"; exit 1
+          fi
+          last=$(tail -n 1 /tmp/quantum_era_first.txt)
+          test "$last" = "$all4" || { echo "with an evaluator that prints nothing, not every script failed: $last"; exit 1; }
+          n=$(grep -c -E '^FAIL (eth_happy|btc_happy|happy|joint_both_allow)( |$)' /tmp/quantum_era_first.txt || true)
+          test "$n" = 4 || { echo "with an evaluator that prints nothing, $n of the 4 scripts failed on their first scenario"; exit 1; }
+          if python3 examples/quantum_era/run.py --probe --workdir "$RUNNER_TEMP/quantum_era_probe" > /tmp/quantum_era_probe.txt; then
+            echo "examples/quantum_era/run.py passed the probe scenarios"; exit 1
+          fi
+          last=$(tail -n 1 /tmp/quantum_era_probe.txt)
+          test "$last" = "$all4" || { echo "on the probe scenarios, not every script failed: $last"; exit 1; }
+          n=$(grep -c -E '^FAIL probe_written_block( |$)' /tmp/quantum_era_probe.txt || true)
+          test "$n" = 4 || { echo "$n of the 4 scripts failed on their probe scenario"; exit 1; }
+          echo "probes: $last"
+
       # manifest.json names the committed evaluator, every scenario, and the
       # sha256 of every file it lists; every level names lines, each with a
       # word (an entry without a word would match every line), and every

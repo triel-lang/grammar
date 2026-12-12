@@ -45,6 +45,9 @@ examples/core/treasury_mandate.triel: ACCEPTED
 examples/delivery_agreement.triel: ACCEPTED
 examples/eudi/eudi_driving_license.triel: ACCEPTED
 examples/hello_triel.triel: ACCEPTED
+examples/quantum_era/algo_trading_mandate.triel: ACCEPTED
+examples/quantum_era/pq_migration_bitcoin.triel: ACCEPTED
+examples/quantum_era/pq_migration_ethereum.triel: ACCEPTED
 examples/semantics/absence_default.triel: ACCEPTED
 examples/semantics/deadline_without_else.triel: ACCEPTED
 examples/semantics/execute_renaming.triel: REJECTED: EXECUTE

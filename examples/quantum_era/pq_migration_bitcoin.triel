@@ -1,0 +1,104 @@
+-- Worked example: an AI agent that manages an owner's funds
+-- on Bitcoin completes their post-quantum migration before phase B of BIP 361
+-- "Post Quantum Migration and Legacy Signature Sunset" (Draft). The rules in
+-- words are in README.md of this folder; this file is their part for Bitcoin.
+--
+-- The prohibitions read block heights exactly: phase A (activation of BIP 361
+-- plus 160,000 blocks), phase B (BIP 361 gives no number; a parameter of the
+-- mandate), the height of D (phase B minus the buffer in blocks) and the phase B
+-- that the client in use enforces. The obligations count in the time of the
+-- trace: d_time is D converted by the host from the height with an assumed block
+-- interval, the milestone R is three hours before D.
+--
+-- Algorithm names are the names of this mandate: ECDSA and SCHNORR (vulnerable);
+-- ML_DSA and SLH_DSA for post-quantum schemes, since the post-quantum signature
+-- BIP that BIP 361 requires is still to be written. The invariant shows F in the
+-- report when the marks are out of order or k is below 6; it holds no action,
+-- so the host refuses such an activation. A breach of any term notifies the owner.
+
+SPECIFICATION pq_migration_bitcoin VERSION 0.1.0
+
+SUBJECTS {
+  owner : PARTY,
+  agent : SYSTEM
+}
+
+TERMS {
+  -- 1. signatures: valid, by a listed algorithm, checked by the host
+  agent MUST_NOT migrate WHEN NOT sig_valid;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT migrate WHEN NOT (sig_alg == "ECDSA" OR sig_alg == "SCHNORR" OR sig_alg == "ML_DSA" OR sig_alg == "SLH_DSA");
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT trade WHEN NOT sig_valid;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT trade WHEN NOT (sig_alg == "ECDSA" OR sig_alg == "SCHNORR" OR sig_alg == "ML_DSA" OR sig_alg == "SLH_DSA");
+  agent ON_BREACH NOTIFY owner;
+  -- 2. a vulnerable output is spent only by a migration
+  agent MUST_NOT trade WHEN spends_vulnerable;
+  agent ON_BREACH NOTIFY owner;
+  -- 3. a migration goes, every output of it, to safe addresses of the owner, with a positive amount
+  agent MUST_NOT migrate WHEN NOT outputs_to_owner;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT migrate WHEN amount <= 0;
+  agent ON_BREACH NOTIFY owner;
+  -- 4. from phase A: every output to an address of a safe type, change to a safe address of the owner
+  agent MUST_NOT trade WHEN block_height >= phase_a_height AND NOT outputs_safe_type;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT trade WHEN block_height >= phase_a_height AND NOT change_to_owner;
+  agent ON_BREACH NOTIFY owner;
+  -- 5. from phase B (of the mandate or of the client, whichever is earlier): a vulnerable output only with a rescue proof the host accepted
+  agent MUST_NOT migrate WHEN (block_height >= phase_b_height OR block_height >= client_phase_b_height) AND spends_vulnerable AND NOT rescue_valid;
+  agent ON_BREACH NOTIFY owner;
+  -- 6. "sent" only when nothing above dust is left uncovered by sent transfers
+  agent MUST_NOT report_sent WHEN uncovered > dust;
+  agent ON_BREACH NOTIFY owner;
+  -- 7. "complete" only when the confirmed and the uncovered vulnerable balance are dust and every transfer has k confirmations
+  agent MUST_NOT report_complete WHEN vulnerable_confirmed > dust OR uncovered > dust OR min_confirmations < k_confirmations;
+  agent ON_BREACH NOTIFY owner;
+  -- 8. from the height of D trades and addresses are held
+  agent MUST_NOT trade WHEN block_height >= d_height;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT share_address WHEN block_height >= d_height;
+  agent ON_BREACH NOTIFY owner;
+  -- 9. a phase B of the client other than that of the mandate holds trades and addresses
+  agent MUST_NOT trade WHEN NOT (client_phase_b_height == phase_b_height);
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT share_address WHEN NOT (client_phase_b_height == phase_b_height);
+  agent ON_BREACH NOTIFY owner;
+  -- 10. incoming funds only to a safe address of the owner
+  agent MUST_NOT share_address WHEN NOT address_is_owner;
+  agent ON_BREACH NOTIFY owner;
+  -- 11. milestone R: everything sent three hours before D
+  agent MUST report_sent BY d_time - 3 HOURS;
+  agent ON_BREACH NOTIFY owner;
+  -- 12. deadline D: complete, with a cure window of one hour
+  agent MUST report_complete BY d_time;
+  agent ON_BREACH NOTIFY owner, CURE_BY 1 HOURS
+}
+
+FACTORS {
+  d_time                : DateTime METADATA,
+  block_height          : Integer METADATA,
+  phase_a_height        : Integer METADATA,
+  phase_b_height        : Integer METADATA,
+  client_phase_b_height : Integer METADATA,
+  d_height              : Integer METADATA,
+  sig_alg               : String METADATA,
+  sig_valid             : Boolean METADATA,
+  spends_vulnerable     : Boolean METADATA,
+  outputs_to_owner      : Boolean METADATA,
+  outputs_safe_type     : Boolean METADATA,
+  change_to_owner       : Boolean METADATA,
+  amount                : Decimal METADATA,
+  rescue_valid          : Boolean METADATA,
+  uncovered             : Decimal METADATA,
+  vulnerable_confirmed  : Decimal METADATA,
+  min_confirmations     : Integer METADATA,
+  k_confirmations       : Integer METADATA,
+  dust                  : Decimal METADATA,
+  address_is_owner      : Boolean METADATA
+}
+
+INVARIANTS {
+  marks_ordered : SAFETY : ALWAYS(phase_a_height < d_height AND d_height < phase_b_height AND k_confirmations >= 6)
+}

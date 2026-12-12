@@ -31,6 +31,18 @@ Checked by: the scenarios `invoice_*`, `mandate_*`, `low_stock_*` and `treasury_
 
 Checked by: the tests `test_the_example_c1_…` to `test_the_example_c11_midnight` and `test_the_example_scripted_agent_with_and_without_the_gate` of [`hosts/claude-code/test_gate.py`](hosts/claude-code/test_gate.py).
 
+## A migration that must not fail, and trading faster than a human
+
+[`examples/quantum_era/`](examples/quantum_era/README.md) holds two mandates of an agent that manages an owner's funds: a post-quantum migration, written for Bitcoin following the draft BIP 361 and for Ethereum following the draft EIP-8425, and a mandate of algorithmic trading.
+
+- [`pq_migration_ethereum.triel`](examples/quantum_era/pq_migration_ethereum.triel) and [`pq_migration_bitcoin.triel`](examples/quantum_era/pq_migration_bitcoin.triel): the agent must report that every vulnerable fund is sent by a milestone, and that the migration is complete by a deadline set before the network stops accepting the old signatures, with a cure window of one hour. A migration goes only to the owner's safe addresses; a signature by an algorithm outside the list, or one the host has not found valid, is held; after the deadline trades and addresses for incoming funds are held, and the migration and the reports stay under the other rules; a client that enforces a retirement time or a phase B other than the mandate's holds trades and addresses too.
+- [`algo_trading_mandate.triel`](examples/quantum_era/algo_trading_mandate.triel): the turnover and the net position of the day, this order included, within limits; at most a set number of trades a minute; an order above a threshold only with the desk's approval of that very order, at most 10 minutes old; market data older than 2 seconds hold the order; a halt by the desk holds trading for a day. The sums and the count are derived factors of version 2.6, computed by the evaluator from the trace.
+- A trade is an action under both mandates; on one trace it is executed only when both allow it, and a trade that one of them holds is not executed, so it does not count in the sums of the other.
+
+The facts of a signature, a balance or an approval come from the host; TRIEL does not check cryptography or the chain.
+
+Checked by: the 78 scenarios of `migration_ethereum.py`, `migration_bitcoin.py`, `trading.py` and `joint.py`, run by [`examples/quantum_era/run.py`](examples/quantum_era/run.py), for example `eth_after_retirement_algorithms`, `btc_phase_b_rescue`, `turnover_day` and `joint_held_not_counted`.
+
 ## Notification deadlines set by regulation
 
 [`examples/core/gdpr_art33_notification.triel`](examples/core/gdpr_art33_notification.triel) is a stylised reading of Article 33 of the GDPR: the controller must notify the supervisory authority within 72 hours of becoming aware of a personal data breach. A missed deadline is a breach that stays on record; a notification within the next 7 days cures it (`BREACHED … CURE FULFILLED`), and a cure window that passes without one is a second, final breach.
@@ -97,6 +109,7 @@ On every push to `main`, CI ([`.github/workflows/`](.github/workflows)):
 - parses every example under `examples/` against the grammar, with an ambiguity check (`parse-examples.yml`); the specification of the gate for Claude Code, `hosts/claude-code/mandate.triel`, is parsed and translated by the tests of the gate (`evaluator.yml`);
 - compares the list of examples that the translator accepts into the core with [`examples/core/classification.expected`](examples/core/classification.expected) (`evaluator.yml`);
 - runs every scenario of [`examples/core/scenarios/`](examples/core/scenarios) and compares its report with the expected report (`evaluator.yml`);
+- runs the scenarios of the worked examples of [`examples/quantum_era/`](examples/quantum_era/README.md), each with the outcome written for every action and obligation (`evaluator.yml`);
 - runs the tests of the library of a host and of the gate for Claude Code, its example and the scripted run included (`evaluator.yml`).
 
 The expected reports were derived by hand from the text of the specifications; [`examples/core/README.md`](examples/core/README.md) states which of them were committed before the evaluator was run on them. The conformance suite [`examples/core/conformance/`](examples/core/conformance/README.md) lists every scenario with its specification and expected report, and a runner compares the reports of any implementation with them. Passing it means agreement with the reference evaluator on these traces; it does not mean conformance to the Specification.

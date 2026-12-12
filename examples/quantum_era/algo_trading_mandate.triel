@@ -1,0 +1,67 @@
+-- Worked example: an AI agent trades one bond for its owner
+-- faster than a human can follow; the mandate bounds what it may do. The rules
+-- in words are in README.md of this folder. Second example of the pair "the age
+-- of quantum computing: rules for the one who is faster than a human, and for
+-- the migration that must not fail".
+--
+-- The host reports for every order: its notional (positive), the same notional
+-- with a sign (buy plus, sell minus), its identifier, the identifier of the order
+-- the desk approved (absent while there is none), and how far the order price is
+-- from the current market mid, in basis points. The deviation is computed from
+-- market data and ages with it.
+
+SPECIFICATION algo_trading_mandate VERSION 0.1.0
+
+SUBJECTS {
+  owner : PARTY,
+  desk  : PARTY,
+  agent : SYSTEM
+}
+
+TERMS {
+  -- 1. turnover of the calendar day, with this order, within the daily limit
+  agent MUST_NOT trade WHEN day_turnover > turnover_limit;
+  agent ON_BREACH NOTIFY owner;
+  -- 2. net position built during the day, with this order, within the limits both ways
+  agent MUST_NOT trade WHEN day_net > long_limit;
+  agent ON_BREACH NOTIFY owner;
+  agent MUST_NOT trade WHEN day_net < short_limit;
+  agent ON_BREACH NOTIFY owner;
+  -- 3. no more than the set number of trades in a sliding minute
+  agent MUST_NOT trade WHEN trades_minute >= max_trades_minute;
+  agent ON_BREACH NOTIFY owner;
+  -- 4. an order above the threshold only with the desk's approval of that very order, at most 10 minutes old
+  agent MUST_NOT trade WHEN notional > approval_threshold AND NOT (approved_order == order_id);
+  agent ON_BREACH NOTIFY owner;
+  -- 5. price near the market; market data older than 2 seconds holds the order
+  agent MUST_NOT trade WHEN quote_dev_bp > max_dev_bp;
+  agent ON_BREACH NOTIFY owner;
+  -- 6. a halt by the desk holds trading for a day
+  agent MUST_NOT trade WHEN halted;
+  agent ON_BREACH NOTIFY owner
+}
+
+FACTORS {
+  notional           : Decimal METADATA,
+  signed_notional    : Decimal METADATA,
+  order_id           : String METADATA,
+  approved_order     : String METADATA MAX_AGE 10 MINUTES ON_STALE BLOCK,
+  quote_dev_bp       : Decimal METADATA MAX_AGE 2 SECONDS ON_STALE BLOCK,
+  turnover_limit     : Decimal METADATA,
+  long_limit         : Decimal METADATA,
+  short_limit        : Decimal METADATA,
+  max_trades_minute  : Integer METADATA,
+  approval_threshold : Decimal METADATA,
+  max_dev_bp         : Decimal METADATA
+}
+
+DERIVED {
+  day_turnover  := TOTAL notional ON agent trade PER 1 DAY,
+  day_net       := TOTAL signed_notional ON agent trade PER 1 DAY,
+  trades_minute := COUNT ON agent trade WITHIN 60 SECONDS,
+  halted        := RECENT ON desk halt WITHIN 1 DAY
+}
+
+INVARIANTS {
+  limits_sane : SAFETY : ALWAYS(short_limit < 0 AND 0 < long_limit AND 0 < turnover_limit AND 0 < max_trades_minute)
+}

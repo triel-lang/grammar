@@ -20,12 +20,14 @@ behind the paper. It contains:
   `parser/triel_to_core.py` from TRIEL specifications to terms of the core, and
   the command `parser/triel.py` (`triel check`), which runs the translator and
   the evaluator on a trace and prints the report as text or JSON.
-- `examples/`: 58 TRIEL specifications, 138 scenarios in `examples/core/scenarios`
+- `examples/`: 61 TRIEL specifications, 138 scenarios in `examples/core/scenarios`
   (implementation traces
   with expected reports written by hand, except four that are the evaluator's
   output, checked against a derivation by hand), and 30 cases of the evaluator
   with derived factors, written in its input format and, 23 of them, also as
-  specifications with the block `DERIVED` (`examples/core/derived`).
+  specifications with the block `DERIVED` (`examples/core/derived`), and two
+  worked examples in three specifications, with 78 scenarios that their own
+  scripts write and check (`examples/quantum_era`).
 - `artifact/`: the Docker image (`Dockerfile`), the script that runs the checks
   of three CI workflows, with the exceptions listed below (`run.sh`), and the
   Isabelle session `TRIEL_Paper`
@@ -221,7 +223,10 @@ hidden character (642 tests of `parser/test_triel_to_core.py` and 688 of
 not in the table. Since then a specification can declare derived factors in a
 block `DERIVED` (58 examples, 756 tests of `parser/test_triel_to_core.py` and
 688 of `parser/test_triel_check.py`, 1444 translator and driver tests); its runs
-are not in the table. The time on a shared runner varies from run to run, and so
+are not in the table. Since then the two worked examples of
+`examples/quantum_era`, in three specifications, have been added (61 example
+specifications); step 12 runs their 78 scenarios, about five minutes on two
+processors, and step 14 their two probes; its runs are not in the table. The time on a shared runner varies from run to run, and so
 does its CPU.
 
 ## Running
@@ -255,10 +260,10 @@ proved statements (lemma/theorem/corollary)  1354
 paper theorems found, without oracles        107 of 107
 named facts of TRIEL_Core without oracles    4885 (excluded: 60 Quickcheck generator facts with Pure.skip_proof)
 scenarios matching .expected                 138 of 138
-examples accepted by the core                53 of 58
+examples accepted by the core                56 of 61
 translator and driver tests (pytest)         1444 passed in ...
-examples parsed with one derivation          58 of 58
-ambiguity regression checks passed           295
+examples parsed with one derivation          61 of 61
+ambiguity regression checks passed           298
 document excerpts conforming to the grammar  16
 wall-clock time                              ...
 ...
@@ -286,9 +291,9 @@ docker run --rm -it --entrypoint bash triel-artifact
 | 09-ambiguity-tests | the ambiguity regression tests and the LALR(1) check of the grammar | parse-examples.yml |
 | 10-document-excerpts | every TRIEL excerpt of the documents, every grammar excerpt of `TECHNICAL_REPORT.md` and every usage example of the grammar file conforms to the grammar | parse-examples.yml |
 | 11-paper-theorems | the session `TRIEL_Paper` builds: each of the 107 names is a theorem of `TRIEL_Core` that depends on no oracle, and each of the 21 definitions and 5 functions exists | — |
-| 12-conformance | the conformance suite (`examples/core/conformance/run.py`) with the reference implementation, on the levels `verdicts` and `monitor`, and the cases of derived factors (`examples/core/derived/run.py`) | evaluator.yml |
+| 12-conformance | the conformance suite (`examples/core/conformance/run.py`) with the reference implementation, on the levels `verdicts` and `monitor`, the cases of derived factors (`examples/core/derived/run.py`), and the scenarios of the worked examples of `examples/quantum_era` (`examples/quantum_era/run.py`) | evaluator.yml |
 | 13-conformance-manifest | `examples/core/conformance/manifest.json` names the committed evaluator and exactly the scenarios on disk, each with the specification it names and its expected report; the sha256 of every file it lists matches; every level has lines, each with a word; and every expected report has a line of every level | evaluator.yml |
-| 14-conformance-self-check | `run.py` passes a command that prints the expected reports, on both levels, fails a command that prints nothing, on both levels, and passes a command that prints the expected reports without the `MONITOR` lines on the level `verdicts` and fails it on the level `monitor` | evaluator.yml |
+| 14-conformance-self-check | `run.py` passes a command that prints the expected reports, on both levels, fails a command that prints nothing, on both levels, and passes a command that prints the expected reports without the `MONITOR` lines on the level `verdicts` and fails it on the level `monitor`; `examples/core/derived/run.py` fails an evaluator that prints nothing; every script of `examples/quantum_era` fails with an evaluator that prints nothing and on its probe scenario | evaluator.yml |
 | 15-no-oracles | the imports of `formal/checks/No_Oracles.thy` are the theories of `formal/core/ROOT`; the session `TRIEL_Core_Checks` builds on the heap of `TRIEL_Core`: no named theorem of these theories depends on an oracle, except the equations of the Quickcheck generators (`full_exhaustive`, `narrowing`) which Isabelle/HOL generates for a datatype and asserts with the oracle `Pure.skip_proof` instead of proving them, and no other named theorem depends on them; the theories in `no_oracles.txt` are those of `ROOT` | isabelle.yml |
 
 As in CI, the PDF document of `TRIEL_Core` is switched off (it needs LaTeX):
@@ -407,7 +412,7 @@ variables `?x`.
 | The core is machine-checked: 16 theories, 1354 proved statements, no unproved or assumed results | `grep -E '^(theories\|proved)' results/summary.txt`; `cat results/01-no-sorry.log` | `16 (.thy files in formal/core: 16)`, `1354`; `no sorry, oops or axiomatization ...` |
 | The evaluator is the code exported from the checked theories | `cat results/03-exported-code.log` | `evaluator/generated is the exported code` |
 | The evaluator gives the expected report on every scenario | `grep -c '^ok ' results/06-scenarios.log` | `138` |
-| 53 of the 58 example specifications are inside the core | `grep -c ': ACCEPTED$' results/classification.txt`; `grep REJECTED results/classification.txt` | `53`; `execute_renaming.triel: REJECTED: EXECUTE`, `prohibition_continuation.triel: REJECTED: §2.6 defines continuations only for obligations`, and three specifications of `examples/core/derived` that the translator must reject (`error_calendar_period`, `error_repeated_name`, `limit_stale_amount`) |
+| 56 of the 61 example specifications are inside the core | `grep -c ': ACCEPTED$' results/classification.txt`; `grep REJECTED results/classification.txt` | `56`; `execute_renaming.triel: REJECTED: EXECUTE`, `prohibition_continuation.triel: REJECTED: §2.6 defines continuations only for obligations`, and three specifications of `examples/core/derived` that the translator must reject (`error_calendar_period`, `error_repeated_name`, `limit_stale_amount`) |
 | Every listed theorem (every theorem cited in the paper, and more) exists under its name and depends on no oracle | `tail -1 results/paper_theorems.txt` | `Paper theorems without oracles: 107` |
 | No named theorem of the 16 theories depends on an oracle, except the equations of the Quickcheck generators (`full_exhaustive`, `narrowing`) which Isabelle/HOL generates for a datatype and asserts with the oracle `Pure.skip_proof` instead of proving them; no other named theorem depends on them | `grep '^Named facts of TRIEL_Core' results/no_oracles.txt` | `Named facts of TRIEL_Core without oracles: 4885 (excluded: 60 Quickcheck generator facts with Pure.skip_proof)` |
 | Finality of verdicts: a definite verdict of a prohibition or of an invariant without a deadline does not change when the trace is extended, and on a trace (times that do not decrease) neither does a definite verdict of an obligation with a deadline or of EVENTUALLY … WITHIN, nor the status of an obligation with a breach handler once the window of the obligation and the window of the handler's continuation (`CURE_BY` or `ESCALATE_TO`) are decided (`handle_breach_final`); the evaluator rejects a list of observations whose times decrease, so for `run` a decided line stays the same when observations are appended, unless the longer list is rejected for its time order or its types. A property of the design | `grep -A1 -E '\.(ob_verdict_final\|pr_verdict_final\|inv_final\|sinv_final\|handle_breach_final\|run_final\|time_order_rejected)$' results/paper_theorems.txt` | `TRIEL_Breach.ob_verdict_final`, `TRIEL_Breach.pr_verdict_final`, `TRIEL_Invariants.inv_final`, `TRIEL_Invariants.sinv_final` (EVENTUALLY … WITHIN), `TRIEL_Breach.handle_breach_final` (breach handlers), `TRIEL_Exec.run_final`, `TRIEL_Exec.time_order_rejected`, each with its statement, e.g. `inv_eval ?\<iota> ?\<pi> = Some ?b \<Longrightarrow> inv_eval ?\<iota> (?\<pi> @ ?\<rho>) = Some ?b` |
@@ -456,7 +461,7 @@ The results rest on the following, which are not proved here:
   translates a specification into the core term with the intended meaning, or
   that it rejects exactly the constructs outside the core. It is checked only
   by tests: the 756 tests of `parser/test_triel_to_core.py`, the classification
-  of the 58 examples, and the 138 scenarios of `examples/core/scenarios`. The same holds for
+  of the 61 examples, and the 138 scenarios of `examples/core/scenarios`. The same holds for
   `parser/triel_eval.py`, which converts a scenario into the input of the
   evaluator, for `parser/triel.py`, which reads a trace as a scenario or in
   JSON and converts the report to JSON, checked by the 688 tests of

@@ -11,7 +11,7 @@ This repository holds TRIEL: the grammar of the language, the semantics of its c
 - `evaluator/`: the evaluator, `evaluator/generated/TRIEL.hs` exported from `formal/core/` and `evaluator/Main.hs`.
 - `packaging/`: the package `triel`, installed with `pip install` and the path of the wheel file: the wheel with the evaluator built as a static binary in Alpine Linux, built and checked by the CI workflow `release.yml` (`packaging/README.md`).
 - `parser/`: the reference parser, the translator to the core, the scenario driver, `triel check` and their tests (`parser/README.md`).
-- `examples/`: example specifications; `examples/core/` holds those inside the core, with scenarios, expected reports and the conformance suite.
+- `examples/`: example specifications; `examples/core/` holds those inside the core, with scenarios, expected reports and the conformance suite, and `examples/quantum_era/` two worked examples whose scripts write their scenarios and check the outcome written for every action (`examples/quantum_era/README.md`).
 - `hosts/`: adapters that call `triel check` from the system that runs an agent; `hosts/claude-code/` holds the hooks for Claude Code (`hosts/claude-code/README.md`), and `hosts/claude-code/desktop/` an example of a host module for an agent that works at a screen, run on a fake desktop, which the job check-desktop of `evaluator.yml` checks (`hosts/claude-code/desktop/README.md`).
 - `artifact/`: Docker image and `run.sh`, which repeats the checks of the CI workflows `isabelle.yml`, `evaluator.yml` and `parse-examples.yml` in one command, except the jobs build-log, afp, afp-2026 and afp-2026-lint of `isabelle.yml` (the build with the PDF document, and the build and the lint of the copy for the AFP that `tools/make_afp_copy.sh` writes) and, of `evaluator.yml`, `parser/test_parser_cli.py`, `parser/test_corpus.py`, `parser/test_skill.py`, `parser/test_host.py`, `hosts/claude-code/test_gate.py`, `hosts/claude-code/test_gate_args.py`, `hosts/claude-code/test_gate_mapped.py`, the job check-desktop, `tools/test_ci61.sh`, `tools/check_workflows.py` and `tools/check_no_network.py` with `tools/test_check_no_network.py`, and, of `parse-examples.yml`, the check of the version of Unicode and `tools/check_hidden_characters.py` with `tools/test_check_hidden_characters.py`.
 - `tools/`: helper scripts.
@@ -35,6 +35,7 @@ diff -u examples/core/classification.expected /tmp/classification.txt
 python3 examples/core/conformance/run.py --level verdicts
 python3 examples/core/conformance/run.py --level monitor
 python3 examples/core/derived/run.py
+python3 examples/quantum_era/run.py
 python3 -m pytest -q parser/test_triel_to_core.py
 python3 -m pytest -q parser/test_parser_cli.py
 python3 -m pytest -q parser/test_corpus.py
@@ -59,7 +60,7 @@ python3 -m pytest -q tools/test_check_no_network.py
 
 ```bash
 pip install lark==1.3.1 pytest==9.2.0
-python3 parser/triel_parser.py --check-ambiguity examples/*.triel examples/eudi/*.triel examples/semantics/*.triel examples/core/*.triel examples/core/derived/*.triel
+python3 parser/triel_parser.py --check-ambiguity examples/*.triel examples/eudi/*.triel examples/semantics/*.triel examples/core/*.triel examples/core/derived/*.triel examples/quantum_era/*.triel
 python3 parser/test_ambiguity.py
 python3 parser/test_documents.py
 python3 tools/check_hidden_characters.py
@@ -79,6 +80,6 @@ isabelle build -e -v -d formal/core -D formal/checks
 
 - `evaluator/generated/TRIEL.hs` is exported by Isabelle from the theories of `formal/core` (the `export_code` at the end of `formal/core/TRIEL_Derived_Exec.thy`) and is never edited by hand. Change the theories and export it again; CI checks that the committed file is exactly what Isabelle exports.
 - `parser/triel.lark` and `TRIEL-grammar-v2_5-core.ebnf` are kept in step by hand: change both.
-- The expected reports `examples/core/scenarios/*.expected` and the expected classification `examples/core/classification.expected` were written by hand from the text of the specifications, so that the evaluator is not checked against its own output. The exceptions, and which expected reports were committed before the evaluator was run on them, are listed in `examples/core/README.md`, in the paragraph that begins "The expected outputs": among them are the scenarios added after the independent reviews of `sensor_overheat` and of the merchant examples, the 26 scenarios `examples/core/scenarios/treasury_*.scn`, and the four scenarios `examples/core/scenarios/purpose_*.scn`, whose expected outputs are the reports printed by the evaluator, which agreed with the derivation by hand. Do not write an expected report from the output of the evaluator.
+- The expected reports `examples/core/scenarios/*.expected` and the expected classification `examples/core/classification.expected` were written by hand from the text of the specifications, so that the evaluator is not checked against its own output. The exceptions, and which expected reports were committed before the evaluator was run on them, are listed in `examples/core/README.md`, in the paragraph that begins "The expected outputs": among them are the scenarios added after the independent reviews of `sensor_overheat` and of the merchant examples, the 26 scenarios `examples/core/scenarios/treasury_*.scn`, and the four scenarios `examples/core/scenarios/purpose_*.scn`, whose expected outputs are the reports printed by the evaluator, which agreed with the derivation by hand. Do not write an expected report from the output of the evaluator. The same holds for the outcomes in the scripts of `examples/quantum_era`, which were written before their first run; the changes made after it are listed in its README.
 - The three files of the Specification are listed in `LICENSE.md`, section 1. Version 2.5.1 is these files at tag v2.5.1: a change of the grammar or of the semantics of the formal core on `main` is not part of it and is not covered by its OWFa 1.0 statement (`README.md`, section "Status").
 - Contributions are accepted under the Contributor License Agreement (`CLA.md`); `CONTRIBUTING.md` says how to sign it.

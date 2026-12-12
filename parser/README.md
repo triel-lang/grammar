@@ -131,7 +131,7 @@ A reference parser for TRIEL v2.5, built from the published grammar
 
 ```bash
 pip install lark==1.3.1 pytest
-python3 parser/triel_parser.py --check-ambiguity examples/*.triel examples/eudi/*.triel examples/semantics/*.triel examples/core/*.triel
+python3 parser/triel_parser.py --check-ambiguity examples/*.triel examples/eudi/*.triel examples/semantics/*.triel examples/core/*.triel examples/core/derived/*.triel examples/quantum_era/*.triel
 python3 parser/triel_parser.py --check-ambiguity examples/hello_triel.triel
 python3 parser/test_ambiguity.py
 python3 parser/test_documents.py
