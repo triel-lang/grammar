@@ -1037,6 +1037,53 @@ def test_check_core_not_used_when_the_key_differs(tmp_path):
 
 
 @needs_evaluator
+def test_check_core_key_has_the_versions(tmp_path, capsys, monkeypatch):
+    """The key of a kept FILE has the version of lark and the version of Python. FILE
+    is written under the versions of this process; then with another version of lark
+    (lark.__version__), and again with another version of Python (sys.version), each
+    alone, the kept FILE is not used: the translator runs again, FILE is written under
+    a new key, and the exit code, standard output and standard error are those of the
+    first run, as text and with --last --json; a second run with that version uses
+    the FILE it wrote (the translator does not run). Back at the versions of this
+    process, FILE is written again under its first key.
+
+    Wrong implementation on which it fails (run on it): a key without the version of
+    lark (with another version of lark the kept FILE is used and the translator does
+    not run). Also (run on it): a key without the version of Python."""
+    scn = SCN / "mandate_price_over_limit.scn"
+    core = tmp_path / "core.json"
+    runs = []
+
+    def counted(text):
+        runs.append(text)
+        return _translate(text)
+
+    monkeypatch.setattr(triel, "translate", counted)
+    for more in ([], ["--last", "--json"]):
+        want = check(capsys, MANDATE, scn, *more)
+        assert want[0] == 3
+        first = None
+        for module, name, other in ((triel.lark, "__version__", "0.0.0+test"),
+                                    (triel.sys, "version", "0.0.0 (test)")):
+            assert check(capsys, MANDATE, scn, *more, "--core", core) == want, name
+            if first is None:
+                first = key_of(core)
+            assert key_of(core) == first, name
+            n = len(runs)
+            assert check(capsys, MANDATE, scn, *more, "--core", core) == want, name
+            assert len(runs) == n, name  # the kept FILE is used
+            with monkeypatch.context() as m:
+                m.setattr(module, name, other)
+                assert check(capsys, MANDATE, scn, *more, "--core", core) == want, name
+                assert len(runs) == n + 1, name  # not used: the translator ran again
+                assert key_of(core) != first, name
+                assert check(capsys, MANDATE, scn, *more, "--core", core) == want, name
+                assert len(runs) == n + 1, name  # the FILE written under the new key is used
+        assert check(capsys, MANDATE, scn, *more, "--core", core) == want
+        assert key_of(core) == first
+
+
+@needs_evaluator
 def test_check_core_used(tmp_path, capsys, monkeypatch):
     """A kept FILE is read: edited under its key, it changes the report. A marker in its
     line SPEC is printed; the core term of another specification is evaluated in place of

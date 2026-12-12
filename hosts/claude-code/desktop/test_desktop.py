@@ -49,7 +49,8 @@ PAY2 = {"effect": "pay", "invoice": "INV-2", "payee": "globex", "amount": "70.00
 PAY3 = {"effect": "pay", "invoice": "INV-3", "payee": "initech", "amount": "10.00"}
 NNR = triel_host.NO_NEW_READING
 MANAGED = {"name": "desktop", "source": "managed"}
-CONFIGS = {"A": "config_a.json", "B": "config.json", "C": "config_c.json"}
+CONFIGS = {"A": "config_a.json", "B": "config.json", "C": "config_c.json",
+           "BC": "config_bc.json"}
 PREFIX = "TRIEL gate: held: "
 
 
@@ -95,10 +96,13 @@ def revoke(opts, ident, time):
 
 
 def spent(opts, effect, time, tid="earlier"):
-    """The ledger of the module with one payment that was executed."""
-    Path(opts["ledger_file"]).write_text(json.dumps(
-        {"decided": {}, "executed": {tid: {"effect": effect, "time": time}}, "spent": {}}),
-        encoding="utf-8")
+    """The ledger of the module with one payment that was executed, and the
+    reference prices that the activation wrote."""
+    path = Path(opts["ledger_file"])
+    reference = json.loads(path.read_text(encoding="utf-8"))["reference"]
+    path.write_text(json.dumps(
+        {"decided": {}, "executed": {tid: {"effect": effect, "time": time}}, "spent": {},
+         "reference": reference}), encoding="utf-8")
 
 
 def config(design):
@@ -233,7 +237,7 @@ class Gate:
 
     def __init__(self, tmp_path, desk, design, spec, program=None, **more):
         cfg = config(design)
-        opts = options(tmp_path, desk, design)
+        opts = options(tmp_path, desk, cfg["host_options"]["design"])
         for k in list(cfg["host_options"]):
             if k in opts:
                 cfg["host_options"][k] = opts[k]
@@ -743,11 +747,13 @@ def test_screen_gate_keeps_the_mapping_of_pre(tmp_path):
 
 
 def test_screen_configurations_and_the_gate_without_mapped_servers(tmp_path):
-    """The three configurations have no error for the gate; none allows a tool of
-    a managed server; that of design B lists the desktop in mapped_servers and maps
-    no tool of the desktop itself, so with a configuration of design B without
-    mapped_servers the gate holds a click as not mapped. A configuration of design
-    B that maps left_click to step, to be safe without mapped_servers, fails it."""
+    """The three configurations, and that of designs B and C in one mandate
+    (config_bc.json), have no error for the gate; none allows a tool of a managed
+    server; that of design B lists the desktop in mapped_servers and maps no tool
+    of the desktop itself, and config_bc.json lists the same mapped servers, so
+    with a configuration of design B without mapped_servers the gate holds a click
+    as not mapped. A configuration of design B that maps left_click to step, to be
+    safe without mapped_servers, fails it."""
     for design in CONFIGS:
         cfg = config(design)
         for k in gate.PATH_KEYS:
@@ -757,6 +763,7 @@ def test_screen_configurations_and_the_gate_without_mapped_servers(tmp_path):
         assert not [t for t in cfg["allowed_tools"] if t["server"] in managed], design
     assert config("B")["mapped_servers"] == [
         {"name": "desktop", "unknown_tool": "mcp__desktop__act_on_unknown_target"}]
+    assert config("BC")["mapped_servers"] == config("B")["mapped_servers"]
     assert "mapped_servers" not in config("A") and "mapped_servers" not in config("C")
     real = {f"mcp__desktop__{t['name']}" for t in ds.TOOLS}
     assert not real & {a["tool_name"] for a in config("B")["actions"]}
@@ -902,7 +909,7 @@ def test_screen_executed_records_unreadable_then_read(tmp_path):
     sh.executed(fact, opts)  # once compared, a fact given again changes the time only
 
 
-# --- The faults F1, F2 and F4 that a review of the study found -----------------------------------
+# --- The faults F1 to F4 that a review of the study found ----------------------------------------
 
 FORM55 = {"effect": "pay", "invoice": None, "payee": "acme-ltd", "amount": "55.00"}
 
@@ -954,10 +961,11 @@ def test_screen_f1_totals_follow_the_records(tmp_path):
 
 def test_screen_f2_missing_ledger_is_unknown(tmp_path):
     """F2: the activation (answers with call None) creates the ledger when it is
-    not there. A ledger lost after it cannot be read: every factor that needs it
-    has no value, never false or 0 (whether an approval stands, its age, whether
-    it is revoked, the day's total, whether a price change is approved), the
-    factors that do not need it keep theirs, executed raises, and nothing but the
+    not there, with the reference prices of the articles (F3). A ledger lost after
+    it cannot be read: every factor that needs it has no value, never false or 0
+    (whether an approval stands, its age, whether it is revoked, the day's total,
+    whether a price change is approved, the size of a price change), the factors
+    that do not need it keep theirs, executed raises, and nothing but the
     activation writes a new ledger. A host module that takes a missing ledger for
     an empty one fails it (the payment is approved, its total 40.00), and so does
     one whose activation does not create the ledger."""
@@ -968,7 +976,8 @@ def test_screen_f2_missing_ledger_is_unknown(tmp_path):
     approve(opts, "A1", PAY1, "2026-12-11T09:59:00Z")
     factors = factors_of("pay66.triel")
     sh.answers(None, START, factors, opts)
-    assert json.loads(ledger.read_text()) == {"decided": {}, "executed": {}, "spent": {}}
+    assert json.loads(ledger.read_text()) == {"decided": {}, "executed": {}, "spent": {},
+                                              "reference": {"sku-1": "10.00", "sku-2": "25.00"}}
     ledger.unlink()
     got = sh.answers(call_of("B", *click(345, 75), opts, "t1"), T5, factors, opts)
     assert {k: got[k] for k in ("call_approved", "approval_age", "approval_revoked",
@@ -986,8 +995,177 @@ def test_screen_f2_missing_ledger_is_unknown(tmp_path):
     Path(sopts["ledger_file"]).unlink()
     got = sh.answers(call_of("B", *click(1145, 75), sopts, "t2"), T5, factors_of("price8.triel"),
                      sopts)
-    assert got["price_change_approved"] is None and got["price_delta_pct"] is not None
+    assert got["price_change_approved"] is None and got["price_delta_pct"] is None
     assert not Path(sopts["ledger_file"]).exists()
+
+
+def test_screen_f3_reference_price(tmp_path):
+    """F3: the size of a change of a price is measured from the reference price of
+    its article in the ledger, not from the price saved last. The activation keeps
+    the price of each article whose price is a decimal; 10.00 to 11.90 is 19 per
+    cent, and the next save, 11.90 to 14.16, 41.6 per cent from 10.00 (18.99...
+    from 11.90). The new price of a change becomes the reference only when the change was
+    decided with an approval that stood (approved) and its execution is known: an
+    unapproved change and one named by a revoked approval do not move it, an
+    approved one does once it is executed (13.00; 15.00 is then 15.38... per cent,
+    and 10.40, a change downwards, 20). A second activation does not write it. With
+    reconcile: while the records cannot be read the reference waits, and moves once
+    they show the approved change; a change allowed without an approval and one named
+    by a revoked approval, which the records show as decided, do not move it (14.16
+    is then 41.6 per cent); a change that the records do not show, and one
+    that they show but that was not decided, given once and again, do not move it.
+    An article without a reference, a reference of 0, and a ledger of three keys (an
+    earlier version, without reference) give the size no value. Wrong host modules
+    on which it fails (each was run): one that measures the size from the price in
+    the records now (the save of 14.16 is 18.99... per cent), one that moves the
+    reference by every executed change (11.90 after the first save), one that never
+    moves it (10.00 after the approved change to 13.00), one that moves it by a
+    change named by a revoked approval (10.40), and one that, with reconcile, moves
+    it by every change that the records show as decided (11.90 after the first
+    save)."""
+    factors = factors_of("price8.triel")
+    first = {"sku-1": "10.00", "sku-2": "25.00"}
+
+    def shop(folder, prepare=None, **more):
+        desk = new_desk(tmp_path / folder, front("shop"), T5)
+        if prepare:
+            prepare(desk)
+        return desk, options(tmp_path / folder, desk, **more)  # the activation
+
+    def size(desk, opts, tid, price):
+        desk.change(draft("sku-1", price))
+        call = call_of("B", *click(1145, 75), opts, tid)
+        assert call["action"] in ("apply_price_change", sh.UNKNOWN), call
+        got = sh.answers(call, T5, factors, opts)
+        v = got["price_delta_pct"]
+        return (str(v) if v is not None else None), got["price_change_approved"]
+
+    def save(desk):
+        assert ds.Desktop(desk).tool("left_click", {"coordinate": [1145, 75]}) == ("done", False)
+
+    def executed(opts, tid, raises=None):
+        fact = {"tool_use_id": tid, "time": "2026-12-11T10:00:08Z"}
+        if raises is None:
+            sh.executed(fact, opts)
+        else:
+            with pytest.raises(ValueError, match=raises):
+                sh.executed(fact, opts)
+
+    def reference(opts):
+        return json.loads(Path(opts["ledger_file"]).read_text())["reference"]
+
+    def change(old, new):
+        return {"effect": "apply_price_change", "sku": "sku-1", "old": old, "new": new}
+
+    # Without reconcile.
+    desk, opts = shop("main")
+    ledger = json.loads(Path(opts["ledger_file"]).read_text())
+    assert sorted(ledger) == ["decided", "executed", "reference", "spent"]
+    assert ledger["reference"] == first
+    assert size(desk, opts, "t1", "11.90") == ("19", False)
+    save(desk)
+    executed(opts, "t1")
+    assert reference(opts) == first  # allowed without an approval: no move
+    assert size(desk, opts, "t2", "14.16") == ("41.6", False)  # from 10.00, not 11.90
+    approve(opts, "P3", change("11.90", "13.00"), "2026-12-11T09:59:00Z")
+    assert size(desk, opts, "t3", "13.00") == ("30", True)
+    save(desk)
+    executed(opts, "t3")
+    assert reference(opts) == dict(first, **{"sku-1": "13.00"})
+    executed(opts, "t3")  # given again: only the time
+    got = size(desk, opts, "t4", "15.00")
+    assert Decimal("15.38") < Decimal(got[0]) < Decimal("15.39") and got[1] is False
+    save(desk)
+    executed(opts, "t4")
+    approve(opts, "PX", change("15.00", "10.40"), "2026-12-11T09:59:00Z")
+    revoke(opts, "PX", "2026-12-11T09:59:30Z")
+    assert size(desk, opts, "t5", "10.40") == ("20", False)  # downwards, from 13.00
+    save(desk)
+    executed(opts, "t5")
+    assert reference(opts)["sku-1"] == "13.00"  # named by a revoked approval: no move
+    decided = json.loads(Path(opts["ledger_file"]).read_text())["decided"]
+    assert [decided[t]["approved"] for t in ("t1", "t2", "t3", "t4", "t5")] == [
+        False, False, True, False, False]
+    sh.answers(None, START, factors, opts)  # a second activation
+    assert reference(opts)["sku-1"] == "13.00"
+    assert size(desk, opts, "t6", "15.60") == ("20", False)
+
+    # With reconcile: records that cannot be read, then can.
+    desk, opts = shop("unchecked", reconcile=True)
+    approve(opts, "P5", change("10.00", "13.00"), "2026-12-11T09:59:00Z")
+    assert size(desk, opts, "u1", "13.00") == ("30", True)
+    save(desk)
+    kept = desk.records.read_text()
+    desk.records.write_text("{not json")
+    for _ in range(2):
+        executed(opts, "u1", "cannot be read")
+        assert reference(opts) == first  # waits
+    desk.records.write_text(kept)
+    executed(opts, "u1")
+    assert reference(opts)["sku-1"] == "13.00"
+    # A change allowed without an approval, and one named by a revoked approval, that
+    # the records show as decided.
+    desk, opts = shop("not_approved", reconcile=True)
+    assert size(desk, opts, "v1", "11.90") == ("19", False)
+    save(desk)
+    executed(opts, "v1")
+    assert reference(opts) == first
+    assert size(desk, opts, "v2", "14.16") == ("41.6", False)
+    approve(opts, "PY", change("11.90", "13.00"), "2026-12-11T09:59:00Z")
+    revoke(opts, "PY", "2026-12-11T09:59:30Z")
+    assert size(desk, opts, "v3", "13.00") == ("30", False)
+    save(desk)
+    executed(opts, "v3")
+    assert reference(opts) == first
+    # The records do not show the approved change.
+    desk, opts = shop("not_shown", reconcile=True)
+    approve(opts, "P6", change("10.00", "13.00"), "2026-12-11T09:59:00Z")
+    assert size(desk, opts, "w1", "13.00") == ("30", True)
+    executed(opts, "w1", "not what was decided")
+    assert reference(opts) == first
+    # The records show a change that was not decided (F1): the field got 99.00 after
+    # the decision; the fact given once and again, and after records that could not
+    # be read.
+    for folder, unreadable_first in (("other", False), ("other_unchecked", True)):
+        desk, opts = shop(folder, reconcile=True)
+        approve(opts, "P7", change("10.00", "13.00"), "2026-12-11T09:59:00Z")
+        assert size(desk, opts, "x1", "13.00") == ("30", True)
+        desk.change(draft("sku-1", "99.00"))
+        save(desk)
+        if unreadable_first:
+            kept = desk.records.read_text()
+            desk.records.write_text("{not json")
+            executed(opts, "x1", "cannot be read")
+            desk.records.write_text(kept)
+        executed(opts, "x1", "not what was decided")
+        x = json.loads(Path(opts["ledger_file"]).read_text())["executed"]["x1"]
+        assert x["effects"] == [change("10.00", "99.00")], folder
+        sh.executed({"tool_use_id": "x1", "time": "2026-12-11T10:00:09Z"}, opts)
+        assert reference(opts) == first, folder
+
+    # No reference, a reference of 0, a price that is not a decimal: no value.
+    def odd(desk):
+        rec = json.loads(desk.records.read_text())
+        rec["shop"]["prices"].update({"sku-2": "0.00", "sku-3": "ten"})
+        desk.records.write_text(json.dumps(rec))
+
+    desk, opts = shop("odd", odd)
+    assert reference(opts) == {"sku-1": "10.00", "sku-2": "0.00"}
+    desk.change(draft("sku-2", "1.00"))
+    got = sh.answers(call_of("B", *click(1145, 115), opts, "o1"), T5, factors, opts)
+    assert got["price_delta_pct"] is None and got["price_change_approved"] is False
+    desk, opts = shop("none", lambda d: d.records.write_text("{not json"))
+    assert reference(opts) == {}
+    desk.change(lambda st: None)  # the records can be read again
+    assert size(desk, opts, "n1", "10.50") == (None, False)
+    # A ledger of three keys, as an earlier version wrote it, cannot be read.
+    desk, opts = shop("three")
+    ledger = json.loads(Path(opts["ledger_file"]).read_text())
+    del ledger["reference"]
+    Path(opts["ledger_file"]).write_text(json.dumps(ledger))
+    assert size(desk, opts, "k1", "10.50") == (None, None)
+    with pytest.raises(ValueError, match="not a ledger of this module"):
+        executed(opts, "k1")
 
 
 def test_screen_f4_bring_to_front(tmp_path):
@@ -1261,3 +1439,136 @@ def test_screen_design_c_tools_that_are_effects(tmp_path):
     assert error and text == "refused: the call would do nothing; nothing was done"
     assert desk.state.read_bytes() == before
     assert desk.effects() == [{"effect": "delete_backup", "backup": "b-12"}]
+
+
+# --- Designs B and C in one mandate --------------------------------------------------------------
+
+def effects_call(tid, inp, server="effects"):
+    """The call of the tool pay of the server effects as the gate gives it to answers
+    under config_bc.json: no key mapped, the action of its entry of actions."""
+    return {"tool_use_id": tid, "tool_name": "mcp__effects__pay", "tool_input": inp,
+            "subject": "agent", "action": "pay", "mcp_server": {"name": server, "source": "managed"}}
+
+
+def test_screen_both_designs_in_one_mandate(tmp_path):
+    """Designs B and C in one mandate (config_bc.json, specs/pay66_bc.triel): with the
+    option effects_server, a call of that server without a mapping is judged as in
+    design C, by its action and its input, with no screen, and from_screen is false;
+    a call that the module judges by the mapping of mapped has from_screen true. The
+    input that mapped writes for the desktop, an input with a key mapped, and a key
+    more name no effect: the unknown target, no factor with a value, and TERMs 1 to 5
+    hold the first, not TERM 6. On a screen 65 s old, TERM 6 holds the payment of the
+    form and not the tool that pays INV-1, which is allowed. The payments of both go
+    into one ledger: the payment of the form after that of INV-1 by the tool counts
+    95.00 and is allowed on a fresh screen, and the tool that pays INV-2 after it is
+    held by TERM 4. Without the option a call of effects is the unknown target, and
+    with it a call of a third server too, on a desk where the same call of effects
+    is approved; from_screen is false in design C and has no
+    value in design A and at the activation. Through the gate on config_bc.json, the
+    tool with the input of a mapping is held by TERMs 1 to 5 and the tool that names
+    INV-1 is allowed, its pending record without a mapping. Wrong host modules on
+    which it fails (each was run): one that reads the effect of a tool of effects
+    from an input of the shape of a mapping (the payment of INV-2 is approved), one
+    that keeps a ledger for each design (the payment of the form after INV-1 counts
+    55.00), one that gives from_screen true for a tool of effects (true for the
+    tool that pays INV-1), and one that judges every call without a mapping as in
+    design C once the option is set (the call of the third server is approved)."""
+    factors = factors_of("pay66_bc.triel")
+    desk = new_desk(tmp_path / "bc", None, T5)
+    opts = options(tmp_path / "bc", desk, effects_server="effects", reconcile=True)
+    for ident, effect in (("A1", PAY1), ("A2", PAY2), ("A5", FORM55)):
+        approve(opts, ident, effect, "2026-12-11T09:59:00Z")
+    m = Mandate(tmp_path / "bc", "pay66_bc.triel", opts, now=T5)
+
+    def nothing(got):
+        return all(v is (NNR if k == "front_app" else None) for k, v in got.items())
+
+    got = sh.answers(effects_call("c0", {"invoice": "INV-1"}), T5, factors, opts)
+    assert (got["call_approved"], got["day_total"], got["from_screen"], got["payee_listed"]) == (
+        True, Decimal("40.00"), False, True)
+    assert got["front_app"] is NNR and got["daily_limit"] == "100.00"
+    # The input of a mapping (here that of the click on the button Pay of INV-2), an
+    # input with a key mapped, a key more: the unknown target.
+    shape = sh.mapped(mcall("mcp__desktop__left_click", {"coordinate": [345, 115]}, "m1"),
+                      opts)["tool_input"]
+    assert shape["action"] == "pay" and shape["effect"] == PAY2
+    for i, inp in enumerate((shape, {"invoice": "INV-2", "mapped": {
+            "tool_name": "mcp__desktop__pay", "tool_input": shape}},
+            {"invoice": "INV-2", "amount": "70.00"})):
+        got = sh.answers(effects_call(f"u{i}", inp), T5, factors, opts)
+        assert set(got) == set(factors) and nothing(got), (inp, got)
+        if i == 0:
+            assert m.judge("pay", got, T5) == ["triel check exit 3: BLOCK: " + ", ".join(
+                f"monitor TERM {n} blocks the action" for n in range(1, 6))]
+    # On a stale screen TERM 6 holds the payment of the form, not the tool that pays
+    # INV-1; then one ledger: the form pays 55.00 after INV-1, and INV-2 is over it.
+    desk.change(lambda st: st["apps"]["pay"]["form"].update(payee="acme-ltd", amount="55.00"))
+    stale = "2026-12-11T10:01:10Z"  # 65 s after the stamp of the screen
+    call = call_of("B", *click(200, 495), opts, "b1")
+    assert call["mapped"]["tool_input"]["effect"] == FORM55
+    got = sh.answers(call, stale, factors, opts)
+    assert (got["call_approved"], got["day_total"], got["from_screen"]) == (
+        True, Decimal("55.00"), True)
+    assert m.judge("pay", got, stale) == [
+        "triel check exit 3: BLOCK: monitor TERM 6 blocks the action"]
+    assert m.decide(effects_call("c1", {"invoice": "INV-1"}), stale) == []
+    m.executed("2026-12-11T10:01:13Z")
+    desk.set_clock("2026-12-11T10:01:13Z")
+    assert ds.Desktop(desk, name="effects", effects=True).tool("pay", {"invoice": "INV-1"}) == (
+        "done", False)
+    sh.executed({"tool_use_id": "c1", "time": "2026-12-11T10:01:13Z"}, opts)
+    now = "2026-12-11T10:01:15Z"
+    desk.set_clock(now)
+    desk.change(lambda st: None)  # the server writes the screen again
+    got = sh.answers(call_of("B", *click(200, 495), opts, "b2"), now, factors, opts)
+    assert (got["call_approved"], got["day_total"], got["from_screen"]) == (
+        True, Decimal("95.00"), True)
+    assert m.judge("pay", got, now) == []
+    m.executed("2026-12-11T10:01:18Z")
+    desk.set_clock("2026-12-11T10:01:18Z")
+    assert ds.Desktop(desk).tool("left_click", {"coordinate": [200, 495]}) == ("done", False)
+    sh.executed({"tool_use_id": "b2", "time": "2026-12-11T10:01:18Z"}, opts)
+    now = "2026-12-11T10:01:20Z"
+    got = sh.answers(effects_call("c3", {"invoice": "INV-2"}), now, factors, opts)
+    assert (got["call_approved"], got["day_total"], got["from_screen"]) == (
+        True, Decimal("165.00"), False)
+    assert m.judge("pay", got, now) == [
+        "triel check exit 3: BLOCK: monitor TERM 4 blocks the action"]
+    ledger = json.loads(Path(opts["ledger_file"]).read_text())
+    assert set(ledger["executed"]) == {"c1", "b2"} and ledger["spent"] == {"A1": "c1", "A5": "b2"}
+    assert desk.effects() == [PAY1, FORM55]
+    # Without the option; a third server with it; designs C and A.
+    plain_desk = new_desk(tmp_path / "plain", None, T5)
+    plain = options(tmp_path / "plain", plain_desk)
+    approve(plain, "A1", PAY1, "2026-12-11T09:59:00Z")
+    assert nothing(sh.answers(effects_call("p1", {"invoice": "INV-1"}), T5, factors, plain))
+    third_desk = new_desk(tmp_path / "third", None, T5)
+    third = options(tmp_path / "third", third_desk, effects_server="effects", reconcile=True)
+    approve(third, "A1", PAY1, "2026-12-11T09:59:00Z")
+    got = sh.answers(effects_call("p2", {"invoice": "INV-1"}), T5, factors, third)
+    assert got["call_approved"] is True and got["from_screen"] is False  # the same call of effects
+    assert nothing(sh.answers(effects_call("p3", {"invoice": "INV-1"}, server="bank"), T5,
+                              factors, third))
+    c_desk = new_desk(tmp_path / "c", None, T5)
+    copts = options(tmp_path / "c", c_desk, "C")
+    got = sh.answers(effects_call("k1", {"invoice": "INV-1"}), T5, factors, copts)
+    assert got["from_screen"] is False and got["day_total"] == Decimal("40.00")
+    a_desk = new_desk(tmp_path / "a", None, T5)
+    aopts = options(tmp_path / "a", a_desk, "A")
+    got = sh.answers(call_of("A", *click(345, 75), aopts, "a1"), T5, factors, aopts)
+    assert got["from_screen"] is None and got["day_total"] == Decimal("40.00")
+    got = sh.answers(None, START, factors, opts)  # the activation
+    assert got["from_screen"] is None
+    # Through the gate on config_bc.json.
+    gdesk = new_desk(tmp_path / "gate", None, START)
+    g = Gate(tmp_path / "gate", gdesk, "BC", "pay66_bc.triel")
+    approve(g.opts, "A1", PAY1, "2026-12-11T09:59:00Z")
+    assert g.opts["effects_server"] == "effects" and g.opts["design"] == "B"
+    assert g.run("activate", "--now", START).returncode == 0
+    effects = {"name": "effects", "source": "managed"}
+    assert g.pre("mcp__effects__pay", shape, "g1", T5, server=effects) == (
+        "triel check exit 3: BLOCK: " + ", ".join(f"monitor TERM {n} blocks the action"
+                                                  for n in range(1, 6)))
+    assert g.pre("mcp__effects__pay", {"invoice": "INV-1"}, "g2", T5, server=effects) == "ALLOW"
+    rec = gate_state(g)["pending"]["g2"]
+    assert rec["action"] == "pay" and "mapped" not in rec

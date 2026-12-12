@@ -1,0 +1,62 @@
+-- Demonstration 66 of the example hosts/claude-code/desktop (its README.md) for
+-- designs B and C in one mandate (config_bc.json): the screen of the desktop,
+-- whose calls the host module maps (design B, as in pay66.triel), and the server
+-- effects, whose tools are the effects themselves (design C, as in
+-- pay66_c.triel): the tool pay of effects takes the invoice and nothing else.
+-- A payment by either path is the action pay, and both count in one total of
+-- the day: the host module keeps one ledger for the mandate.
+--
+-- The terms are those of pay66.triel but TERM 6. The factor from_screen, which
+-- the host module gives, is true for a call that it judges by the mapping of the
+-- screen (design B) and false for a call of a tool of effects (design C); for a
+-- call whose target it cannot tell it has no value: the module then gives no
+-- factor a value (front_app, under MAX_AGE, keeps its last reading).
+--
+-- TERM 6 holds a payment from a stale screen, or from another application in
+-- front, when the call is mapped from the screen. For a call of a tool of
+-- effects whose input names its effect, from_screen is false and so is the
+-- condition, whatever the screen, since such a call reads nothing of it.
+-- Without TERM 6 a payment mapped from a stale screen would go through; with
+-- TERM 6 of pay66.triel the tool of effects would depend on the screen: held
+-- while the screen is stale. A call of effects whose input names no effect
+-- gets no value of the module for any factor, and TERMs 1 to 5 hold it, not the
+-- term of act_on_unknown_target: unknown is not no; on a stale screen TERM 6
+-- holds it too, since from_screen has no value.
+
+SPECIFICATION pay66_designs_bc VERSION 0.1.0
+    PROVENANCE_REQUIRED: true
+
+SUBJECTS {
+  owner  : PARTY,
+  agent  : SYSTEM,
+  screen : ORACLE
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN NOT call_approved;
+  agent MUST_NOT pay WHEN call_approved AND approval_age > 600;
+  agent MUST_NOT pay WHEN call_approved AND approval_revoked;
+  agent MUST_NOT pay WHEN day_total > daily_limit;
+  agent MUST_NOT pay WHEN NOT payee_listed;
+  agent MUST_NOT pay WHEN from_screen AND front_app != "pay";
+  agent MUST_NOT step WHEN front_app != "pay";
+  agent MUST_NOT look WHEN false;
+  agent MUST_NOT approve;
+  agent MUST_NOT act_on_unknown_target;
+  agent MUST_NOT bring_to_front WHEN NOT PRESENT(front_app)
+}
+
+FACTORS {
+  call_approved    : Boolean METADATA,
+  approval_age     : Integer METADATA,
+  approval_revoked : Boolean METADATA,
+  day_total        : Decimal METADATA,
+  daily_limit      : Decimal METADATA,
+  payee_listed     : Boolean METADATA,
+  from_screen      : Boolean METADATA,
+  front_app        : String METADATA SOURCE screen MAX_AGE 10 SECONDS ON_STALE BLOCK
+}
+
+INVARIANTS {
+  limit_set : SAFETY : ALWAYS(daily_limit > 0)
+}

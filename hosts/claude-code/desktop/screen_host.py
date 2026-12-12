@@ -58,11 +58,22 @@ The options (host_options of the configuration):
                        call["mapped"]: the tool mcp__SERVER__ACTION and the
                        input {"action", "effect", "why", "screen"}, written by
                        mapped from effect_of, never by the agent; answers reads
-                       what the call does only there;
+                       what a call of the desktop does only there (a call of
+                       the server of the option effects_server: below);
                     C  the tools of the server are the effects: pay {invoice},
                        delete_backup {backup}, set_price {sku, price},
                        launch_campaign {budget}; no screen.
   server          the name of the desktop server (A and B), "desktop"
+  effects_server  design B, optional: the name of a server whose tools are the
+                  effects, as in design C (config_bc.json: "effects"). A call
+                  that has no key "mapped" and whose mcp_server has that name
+                  is judged as in design C, by its action and its input
+                  (_tool_effect), with no screen: its pay takes the input
+                  {"invoice": STRING} and nothing else, and any other input
+                  (the input that mapped writes for the desktop, an input with
+                  a key "mapped", a key more) is the unknown target. Without
+                  the option such a call is the unknown target. The payments of
+                  both designs go into the one ledger: one total of the day.
   screen_file     screen.json of the server
   records_file    records.json of the server
   owner_file      the data of the owner, written by the host:
@@ -74,18 +85,42 @@ The options (host_options of the configuration):
                     {"type": "approval", "id": ID, "effect": {...}, "granted": TIME}
                     {"type": "revocation", "id": ID, "time": TIME}
   ledger_file     written by this module only:
-                    {"decided":  {TOOL_USE_ID: {"effect", "approval", "before"}},
-                     "executed": {TOOL_USE_ID: {"effect", "time"[, "effects"][, "unchecked"]}},
-                     "spent":    {ID: TOOL_USE_ID}}
-                  "effects": the effects that the records of the applications
-                  showed for the call when they differ from the one decided
-                  (reconcile); "unchecked": true while the records could
-                  not be read for the call, and executed compares them again
-                  when it is given the fact again
-                  The activation (answers with call None) creates it, empty,
-                  when it is not there. After that a ledger that is not there
-                  cannot be read: every factor that needs it has no value, and
-                  executed raises.
+                    {"decided":   {TOOL_USE_ID: {"effect", "approval", "approved",
+                                                 "before", "known"}},
+                     "executed":  {TOOL_USE_ID: {"effect", "time"[, "effects"][, "unchecked"]}},
+                     "spent":     {ID: TOOL_USE_ID},
+                     "reference": {SKU: PRICE}}
+                  "approved": true when one approval of the owner named the
+                  effect, was not spent and was not revoked at the decision
+                  (for a change of a price, exactly when price_change_approved
+                  is true), else false; "effects": the effects that the
+                  records of the applications showed for the call when they
+                  differ from the one decided (reconcile); "unchecked": true
+                  while the records could not be read for the call, and
+                  executed compares them again when it is given the fact again
+                  "reference" (F3): the reference price of each article, from
+                  which price_delta_pct is measured. The activation writes the
+                  price of every article in the records of the shop whose key
+                  is a string and whose price is a decimal string ({} when
+                  those records cannot be read). The new price of a change
+                  becomes the reference of its article only when the change
+                  was decided with "approved" true and its execution is known:
+                  without reconcile, when executed is told of it; with
+                  reconcile, when the records show exactly the decided effect,
+                  at the first executed or at a later one for a call that was
+                  unchecked (while the records cannot be read, the reference
+                  does not move). Nothing else moves it: a change allowed
+                  without an approval or named by a revoked one, a change that
+                  the records show but that was not decided, a change that the
+                  owner makes in the shop.
+                  The activation (answers with call None) creates the ledger
+                  when it is not there; an activation that finds it writes
+                  nothing. After that a ledger that is not there cannot be
+                  read: every factor that needs it has no value, and executed
+                  raises. A ledger with other keys than these four, or one of
+                  them not an object, cannot be read either: a ledger of an
+                  earlier version of this module, which has no "reference", is
+                  removed by the operator before the activation.
   reconcile       true: executed compares the records of the applications with
                   the effect that was decided, and raises when they differ (the
                   gate then records a conflict and holds every action); before
@@ -105,7 +140,12 @@ The options (host_options of the configuration):
 
 The factors, by their names in the specifications of specs/:
   front_app       the application in front, a Reading with the stamp of the
-                  screen; NO_NEW_READING without a screen or a stamp
+                  screen; NO_NEW_READING without a screen or a stamp, and for a
+                  call judged as in design C
+  from_screen     true for a call judged by the mapping of mapped (design B),
+                  false for a call judged as in design C (the option
+                  effects_server, or design C); no value otherwise (the
+                  activation, design A, the unknown target)
   effect          design A only, above
   call_approved, approval_age, approval_revoked
                   among the approvals of the effect of the call that no execution
@@ -124,8 +164,13 @@ The factors, by their names in the specifications of specs/:
   payee_listed    whether the payee is on the owner's list
   amount          the amount of the payment
   retention_until, deletion_requested   of the backup, from the catalogue
-  price_delta_pct the size of the price change, |new - old| / old * 100, never
-                  negative, rounded up at the 28th digit when it is not exact
+  price_delta_pct the size of the price change, |new - reference| / reference *
+                  100, reference the reference price of the article in the
+                  ledger (F3), never negative, rounded up at the 28th digit
+                  when it is not exact; no value when the article has no
+                  reference, when its reference is not above 0, or when the
+                  ledger cannot be read. The effect keeps "old", the price in
+                  the records now, and an approval names the change with it.
   campaign_budget the budget of the campaign
 A factor of an effect that the call does not have, and a factor whose file cannot
 be read, has no value (None), never false or 0. For a call whose target is unknown
@@ -517,22 +562,42 @@ def _permit(call, info, kept, options):
 
 # --- The data of the owner, the approvals, the ledger -----------------------------------
 
-def _ledger(options, create=False):
-    """The ledger. With create (the activation) it is written empty when it is
-    not there; without, a ledger that is not there raises, as one that cannot be
-    read does: it was lost, and an empty one would say that nothing was paid."""
+LEDGER = ("decided", "executed", "spent", "reference")
+
+
+def _ledger(options, create=False, records=None):
+    """The ledger. With create (the activation) it is written when it is not
+    there, with no call and the reference price of every article in records
+    (_references); without, a ledger that is not there raises, as one that cannot
+    be read does: it was lost, and an empty one would say that nothing was paid.
+    A ledger has exactly the keys of LEDGER, each an object."""
     path = options["ledger_file"]
     if not os.path.exists(path):
         if not create:
             raise ValueError(f"{path} is not there: the ledger was lost")
-        ledger = {"decided": {}, "executed": {}, "spent": {}}
+        ledger = {"decided": {}, "executed": {}, "spent": {}, "reference": _references(records)}
         _write_ledger(options, ledger)
         return ledger
     x = _json(path)
-    if not (isinstance(x, dict) and set(x) == {"decided", "executed", "spent"}
+    if not (isinstance(x, dict) and set(x) == set(LEDGER)
             and all(isinstance(x[k], dict) for k in x)):
         raise ValueError(f"{path} is not a ledger of this module")
     return x
+
+
+def _references(records):
+    """F3: the reference prices of the activation, {SKU: PRICE}: the price of every
+    article in the records of the shop (records["shop"]["prices"]) whose key is a
+    string and whose price is a decimal string; {} when those records cannot be
+    read."""
+    try:
+        prices = records["shop"]["prices"]
+    except (KeyError, TypeError, IndexError):
+        return {}
+    if not isinstance(prices, dict):
+        return {}
+    return {k: v for k, v in prices.items()
+            if isinstance(k, str) and isinstance(v, str) and DECIMAL.fullmatch(v)}
 
 
 def _write_ledger(options, ledger):
@@ -632,10 +697,22 @@ def _tool_effect(call, records):
     return _unknown("the input does not name an effect")
 
 
+def _of_server(call, name):
+    """Whether the call is of the server named name (its mcp_server)."""
+    server = call.get("mcp_server")
+    return isinstance(name, str) and isinstance(server, dict) and server.get("name") == name
+
+
 def _info(call, options):
-    """What the call does and the screen it was read from: {"action", "effect",
-    "why", "screen"}, screen {"stamp", "front"} or None."""
+    """What the call does, the screen it was read from and how it was judged:
+    {"action", "effect", "why", "screen", "by"}, screen {"stamp", "front"} or
+    None, by "B" for a call judged by the mapping of mapped, "C" for a call judged
+    by its action and its input (_tool_effect), None otherwise (design A, and a
+    call of design B without a mapping of this module)."""
     design = options.get("design", "B")
+    if design == "B" and "mapped" not in call and _of_server(call, options.get("effects_server")):
+        # a tool of the server effects_server: its input is the effect (design C)
+        return dict(_tool_effect(call, records_of(options)), screen=None, by="C")
     if design == "B":  # only the mapping that the gate gives, never the input of the agent
         m = call.get("mapped")
         v = m.get("tool_input") if isinstance(m, dict) else None
@@ -645,15 +722,16 @@ def _info(call, options):
               and (v["effect"] is None or isinstance(v["effect"], dict))
               and (v["screen"] is None or isinstance(v["screen"], dict)))
         if not ok:  # no mapping of mapped: the unknown target
-            return dict(_unknown("the call has no mapping of this module"), screen=None)
-        return {"action": v["action"], "effect": v["effect"], "why": v["why"], "screen": v["screen"]}
+            return dict(_unknown("the call has no mapping of this module"), screen=None, by=None)
+        return {"action": v["action"], "effect": v["effect"], "why": v["why"], "screen": v["screen"],
+                "by": "B"}
     if design == "C":
-        return dict(_tool_effect(call, records_of(options)), screen=None)
+        return dict(_tool_effect(call, records_of(options)), screen=None, by="C")
     screen = screen_of(options)
     tool = short_name(call.get("tool_name"), options)
     r = _unknown("not a tool of the desktop") if tool is None \
         else effect_of(tool, call.get("tool_input"), screen, records_of(options))
-    return dict(r, screen=screen)
+    return dict(r, screen=screen, by=None)
 
 
 def _amount(text):
@@ -687,7 +765,7 @@ def answers(call, now, factors, options):
     owner = owner if isinstance(owner, dict) else {}
     records = records_of(options)
     try:
-        ledger = _ledger(options, create=call is None)
+        ledger = _ledger(options, create=call is None, records=records)
     except (ValueError, KeyError):
         ledger = None  # every factor that needs it has no value
     standing = _standing(effect, options, ledger) if effect else None
@@ -702,6 +780,8 @@ def answers(call, now, factors, options):
             ok = isinstance(s, dict) and isinstance(s.get("front"), str) \
                 and _stamp_seconds(s.get("stamp")) is not None
             v = Reading(s["front"], s["stamp"]) if ok else NO_NEW_READING
+        elif name == "from_screen":  # judged by the mapping of the screen, or by the tool
+            v = {"B": True, "C": False}.get(info.get("by"))
         elif with_max_age(f):
             v = NO_NEW_READING  # a factor under MAX_AGE that this module does not know
         elif name == "effect":
@@ -735,10 +815,11 @@ def answers(call, now, factors, options):
                 v = v if good else None
             except (KeyError, TypeError):
                 v = None
-        elif kind == "apply_price_change" and name == "price_delta_pct":
-            old, new = _amount(effect["old"]), _amount(effect["new"])
-            if old is not None and new is not None and old > 0:
-                v = UP.divide(abs(new - old) * 100, old)
+        elif kind == "apply_price_change" and name == "price_delta_pct":  # F3: from the reference
+            ref = _amount(ledger["reference"].get(effect["sku"])) if ledger is not None else None
+            new = _amount(effect["new"])
+            if ref is not None and new is not None and ref > 0:
+                v = UP.divide(abs(new - ref) * 100, ref)
         elif kind == "apply_price_change" and name == "price_change_approved":
             if standing is not None and len(standing[0]) <= 1:
                 v = chosen is not None and chosen["id"] not in standing[1]
@@ -748,6 +829,7 @@ def answers(call, now, factors, options):
     if call is not None and ledger is not None and isinstance(call.get("tool_use_id"), str):
         ledger["decided"][call["tool_use_id"]] = {
             "effect": effect, "approval": chosen["id"] if chosen else None,
+            "approved": chosen is not None and chosen["id"] not in standing[1],
             "before": _counts(records) if records is not None else None,
             "known": known}
         _write_ledger(options, ledger)
@@ -809,6 +891,8 @@ def executed(fact, options):
         raise ValueError(f"the call {tid} was executed, and this module never told its effect")
     if options.get("reconcile"):
         _reconcile(options, ledger, tid, d)
+    else:
+        _move_reference(options, ledger, d)
 
 
 def _reconcile(options, ledger, tid, d):
@@ -829,6 +913,19 @@ def _reconcile(options, ledger, tid, d):
         _records_show(options, ledger, tid, happened)
         raise ValueError(f"the records of the applications show {json.dumps(happened)}, "
                          f"not what was decided, {json.dumps(decided)}")
+    _move_reference(options, ledger, d)
+
+
+def _move_reference(options, ledger, d):
+    """F3: the execution of the call decided as d is known (executed without
+    reconcile; with reconcile, the records showed exactly the decided effect). When
+    it is a change of a price decided with approved true, its new price becomes the
+    reference of its article. Nothing else moves a reference."""
+    e = d.get("effect")
+    if d.get("approved") is True and isinstance(e, dict) \
+            and e.get("effect") == "apply_price_change":
+        ledger["reference"][e["sku"]] = e["new"]
+        _write_ledger(options, ledger)
 
 
 def _records_show(options, ledger, tid, happened):

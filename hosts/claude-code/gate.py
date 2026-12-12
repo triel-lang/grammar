@@ -652,12 +652,15 @@ def mapped_servers_reason() -> str:
 def map_call(cfg, hook):
     """(the host module, the mapping, the entry of actions it names) for a call of a
     mapped server: the answer of mapped(call, options) of the host module, taken
-    through JSON once (json.dumps with allow_nan=False, then json.loads). The copy
-    is what is decided and kept. JSON must write the answer (a set, a Decimal, NaN
-    are not written), the copy must be equal to it (a tuple or a key that is not a
-    string is not), an object with exactly the keys tool_name, a string, and
-    tool_input, an object, with no value that the gate cannot write, and its
-    tool_name must be the tool of an entry of actions of the same server.
+    through JSON once (json.dumps with allow_nan=False, then json.loads). call is
+    a copy through JSON of tool_use_id, tool_name, tool_input and mcp_server of
+    the hook, so a module that changes it changes nothing of the hook. The copy
+    of the answer is what is decided and kept. JSON must write the answer (a
+    set, a Decimal, NaN are not written), the copy must be equal to it (a tuple
+    or a key that is not a string is not), an object with exactly the keys
+    tool_name, a string, and tool_input, an object, with no value that the gate
+    cannot write, and its tool_name must be the tool of an entry of actions of
+    the same server.
     An answer that does not meet this, and a module that cannot be loaded, has no
     function mapped, or raises (any exception, SystemExit included), hold the call
     (Held), with a first reason that names the host module."""
@@ -674,8 +677,12 @@ def map_call(cfg, hook):
     if not callable(getattr(mod, "mapped", None)):
         raise Held([f"the host module {path} has no function mapped, and the server {server} is a "
                     "mapped server"])
-    call = {"tool_use_id": hook["tool_use_id"], "tool_name": hook["tool_name"],
-            "tool_input": hook.get("tool_input"), "mcp_server": hook["mcp_server"]}
+    # A copy through JSON: what the module does to it changes nothing of the call that
+    # the gate decides and keeps. If json_copy raises, for instance on a value of
+    # mcp_server that JSON cannot write (an integer too long to read), the gate fails,
+    # which holds the call.
+    call = json_copy({"tool_use_id": hook["tool_use_id"], "tool_name": hook["tool_name"],
+                      "tool_input": hook.get("tool_input"), "mcp_server": hook["mcp_server"]})
     try:
         with quiet():
             answer = mod.mapped(call, cfg["host_options"])

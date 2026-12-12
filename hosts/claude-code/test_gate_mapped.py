@@ -468,6 +468,54 @@ def test_gate_mapped_answer_through_json(tmp_path):
     assert x.calls("executed")[-1]["x"]["mapped"] == STEP_AT
 
 
+# A host module whose mapped changes the call it is given, in place, before it
+# answers as MAPPER does: a key added to the input, a list inside the input
+# appended to, and the name of the server.
+MUTATOR = MAPPER + '''
+
+_mapped = mapped
+
+
+def mapped(call, options):
+    call["tool_input"]["changed_by_mapped"] = True
+    call["tool_input"]["coordinate"].append(0)
+    call["mcp_server"]["name"] = "changed_by_mapped"
+    return _mapped(call, options)
+'''
+
+
+def test_gate_mapped_module_gets_a_copy(tmp_path):
+    """mapped gets a copy of the call that the hook gave: a module that changes the
+    input, a list inside it in place, and the server of the call it is given changes
+    nothing of the call that the gate decides and keeps. The pending record keeps
+    the input of the hook, answers gets the input and the server of the hook, and the
+    post with the input of the agent puts the call into the history, with no unknown
+    outcome and no conflict. Wrong gates on which it fails (each was run): a map_call
+    that gives mapped the input of the hook itself (the pending record keeps the
+    changed input), and one that copies only the top level of the input and of the
+    server (the pending record keeps the list inside the input as the module
+    appended to it)."""
+    x = desk(tmp_path, module=MUTATOR)
+    x.plan(PAY_AT)
+    hook_input = {"action": "left_click", "coordinate": [345, 75]}
+    assert x.pre(CLICK, "t1", at(0), json.loads(json.dumps(hook_input))) == (0, "")
+    given = x.calls("mapped")[-1]["x"]["call"]
+    assert given["tool_input"] == dict(hook_input, coordinate=[345, 75, 0], changed_by_mapped=True)
+    assert given["mcp_server"]["name"] == "changed_by_mapped"  # the module did change its copy
+    rec = x.state()["pending"]["t1"]
+    assert (rec["tool_name"], rec["tool_input"], rec["action"], rec["mapped"]) == (
+        CLICK, hook_input, "pay", PAY_AT)
+    a = x.calls("answers")[-1]["x"]
+    assert (a["tool_input"], a["mcp_server"], a["mapped"]) == (
+        hook_input, {"name": "desktop", "source": "managed"}, PAY_AT)
+    ok(x.post(CLICK, "t1", at(1), json.loads(json.dumps(hook_input))))
+    st = x.state()
+    assert st["pending"] == {} and st["unknown"] == {} and st["conflicts"] == {}
+    h = x.history("t1")
+    assert (h["tool_input"], h["action"], h["mapped"]) == (hook_input, "pay", PAY_AT)
+    assert x.calls("executed")[-1]["x"]["tool_input"] == hook_input
+
+
 def test_gate_mapped_not_from_the_agent(tmp_path):
     """A key mapped in the input of the hook or in the input of the tool is never read:
     the mapping is the module's, at pre and at post, and the input of the agent goes to

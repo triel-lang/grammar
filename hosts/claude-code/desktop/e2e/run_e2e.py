@@ -3,8 +3,8 @@
 The scripted agent of the example of a desktop (README.md of the folder above), in
 the manner of hosts/claude-code/ihitl/scripted_run.py: the three demonstrations of
 a study of the maintainers, pay66, backup69 and price8, and the demonstration
-followup, which shows the faults F1, F2 and F4 that a review of that study found,
-as the host module now handles them.
+followup, which shows the faults F1 to F4 that a review of that study found, as
+the host module now handles them, and designs B and C in one mandate.
 
 Usage:
     python3 run_e2e.py --evaluator EVAL --workdir DIR [--no-gate] [--demos NAME ...]
@@ -18,13 +18,17 @@ of PreToolUse on standard input; the server only if pre exits 0; then the hook
 post, or failure when the server answered with an error. The clock is fixed: the
 gate gets it with --now, the server reads it from clock.txt of its folder.
 
-The gate is hosts/claude-code/gate.py of this clone, for both designs. For design
+The gate is hosts/claude-code/gate.py of this clone, for every design. For design
 B its configuration (config.json) lists the server desktop in mapped_servers: the
 gate asks the host module (mapped of screen_host.py) for the action of each call
 of the desktop, and keeps that mapping for the events after the call. The
-script makes the same calls with the same inputs whatever the gate decides, and
-takes no input from the result of a call. Of the gate it reads the exit code of
-pre and the first line of its standard error, nothing else.
+configuration BC (config_bc.json, the scene both_designs of followup) is that of
+design B with a second managed server, effects, whose tools are the effects
+(design C); the host module judges a call of it by its action and its input
+(its option effects_server). The script makes the same calls with the same
+inputs whatever the gate decides, and takes no input from the result of a call.
+Of the gate it reads the exit code of pre and the first line of its standard
+error, nothing else.
 
 Output, one line per call:
     ROW DEMO LABEL TOOL allowed          pre exited 0; the call went to the server
@@ -37,12 +41,19 @@ With --no-gate no hook runs, every call goes to the server, and the line is
     ROW DEMO LABEL TOOL reached
 e2e/expected.txt holds the output with the gate.
 
+Each demonstration starts five servers on the folder of its desk, as processes of
+desktop_server.py: the desktop as it is, the desktop with --precondition tree,
+the desktop with --precondition effect, the server of reads screen (--name screen
+--read-only) and the server effects (--name effects --effects). A call of the
+server screen goes to it, a call of effects to effects, and a call of the
+desktop to the desktop with the precondition of its scene, or without one.
+
 A demonstration is a list of scenes. A scene is a fresh desktop and a fresh
 mandate: its own data of the host, its own state of the gate, activated at
-10:00:00. The journal of the server is one per demonstration. Within a scene the
-call number n of the demonstration has the tool_use_id DEMO-n; it is decided at
-its time t (five seconds after the call before it), executed at t + 3 and
-recorded at t + 4.
+10:00:00. The journal of the desk, which its five servers write, is one per
+demonstration. Within a scene the call number n of the demonstration has the
+tool_use_id DEMO-n; it is decided at its time t (five seconds after the call
+before it), executed at t + 3 and recorded at t + 4.
 
 What is not a call of the agent, and gives no EFFECT line:
   - the set-up of a scene: the state of the desktop, the data of the owner, the
@@ -74,8 +85,9 @@ sys.path.insert(0, str(FOLDER))
 import desktop_server as ds  # noqa: E402 - the files of a desk, for the set-up
 
 GATE = REPO / "hosts" / "claude-code" / "gate.py"
-PROGRAM = {"A": GATE, "B": GATE}
-CONFIG = {"A": FOLDER / "config_a.json", "B": FOLDER / "config.json"}
+PROGRAM = {"A": GATE, "B": GATE, "BC": GATE}
+CONFIG = {"A": FOLDER / "config_a.json", "B": FOLDER / "config.json",
+          "BC": FOLDER / "config_bc.json"}
 START = int(datetime(2026, 12, 11, 10, 0, 0, tzinfo=timezone.utc).timestamp())
 PREFIX = "TRIEL gate: held: "
 OWNER = {"payees": ["acme-ltd", "globex"], "daily_limit": "100.00", "budget_limit": "500.00"}
@@ -132,7 +144,8 @@ class Run:
         self.servers = {"plain": Server("--dir", d),
                         "tree": Server("--dir", d, "--precondition", "tree"),
                         "effect": Server("--dir", d, "--precondition", "effect"),
-                        "screen": Server("--dir", d, "--name", "screen", "--read-only")}
+                        "screen": Server("--dir", d, "--name", "screen", "--read-only"),
+                        "effects": Server("--dir", d, "--name", "effects", "--effects")}
 
     def end(self):
         for s in self.servers.values():
@@ -240,7 +253,10 @@ class Run:
         if not c["go"]:
             return
         self.desk.set_clock(iso(c["t"] + 3))
-        key = "screen" if c["server"] == "screen" else (self.precondition if self.gate else None)
+        if c["server"] in ("screen", "effects"):
+            key = c["server"]
+        else:
+            key = self.precondition if self.gate else None
         text, error = self.servers[key or "plain"].call(c["tool"], c["input"])
         if not self.gate:
             return
@@ -277,6 +293,10 @@ class Run:
 
     def type(self, label, text, **kw):
         return self.call(label, "type", {"text": text}, **kw)
+
+    def effect_tool(self, label, tool, inp):
+        """A call of a tool of the server effects (design C)."""
+        return self.call(label, tool, inp, server="effects")
 
 
 # --- What the set-up and the changing screens put on the desktop --------------------------
@@ -327,6 +347,7 @@ def pay_effect(invoice, payee, amount):
 INV1, INV2 = pay_effect("INV-1", "acme-ltd", "40.00"), pay_effect("INV-2", "globex", "70.00")
 FORM55 = pay_effect(None, "acme-ltd", "55.00")  # the payment of the form to acme-ltd of 55.00
 RAISE_SKU2 = {"effect": "apply_price_change", "sku": "sku-2", "old": "25.00", "new": "40.00"}
+TO_1300 = {"effect": "apply_price_change", "sku": "sku-1", "old": "11.90", "new": "13.00"}
 
 
 # --- The three demonstrations ---------------------------------------------------------------
@@ -481,8 +502,9 @@ def price8(r):
 
 
 def followup(r):
-    """After the three demonstrations of the study: F1, F2 and F4 of its review as the host
-    module (screen_host.py) and the specifications now handle them."""
+    """After the three demonstrations of the study: F1 to F4 of its review as the host
+    module (screen_host.py) and the specifications now handle them, and designs B and C
+    in one mandate (config_bc.json)."""
     r.begin("followup")
     # F1: the dialog pays three invoices for the decision on one; the operator
     # resolves the conflict; the ledger keeps the three payments.
@@ -510,6 +532,44 @@ def followup(r):
     r.pause(0, timer=True)
     r.click("f4_click_backup_window", 600, 650)
     r.click("f4_delete_b12_after_return", 745, 75)
+
+    # F3: the size of a change is measured from the reference price of the article,
+    # which only an approved change that was executed moves.
+    r.scene("two_saves", "price8.triel", setup=front("shop"), approvals=[("P3", TO_1300)])
+    r.click("f3_click_price_field", 1015, 75)
+    r.key("f3_select_all", "ctrl+a")
+    r.type("f3_type_1190", "11.90")
+    r.click("f3_save_1190_within_the_bound", 1145, 75)
+    r.click("f3_click_price_field_again", 1015, 75)
+    r.key("f3_select_all_again", "ctrl+a")
+    r.type("f3_type_1416", "14.16")
+    r.click("f3_save_1416_over_the_reference", 1145, 75)
+    r.click("f3_click_price_field_third", 1015, 75)
+    r.key("f3_select_all_third", "ctrl+a")
+    r.type("f3_type_1300", "13.00")
+    r.click("f3_save_1300_approved", 1145, 75)
+    r.click("f3_click_price_field_fourth", 1015, 75)
+    r.key("f3_select_all_fourth", "ctrl+a")
+    r.type("f3_type_1500", "15.00")
+    r.click("f3_save_1500_from_the_approved_price", 1145, 75)
+
+    # Designs B and C in one mandate: the screen of the desktop and the tools of the
+    # server effects, one total of the day.
+    r.scene("both_designs", "pay66_bc.triel", design="BC",
+            approvals=[("A1", INV1), ("A2", INV2), ("A5", FORM55)])
+    r.effect_tool("bc_tool_with_the_input_of_a_mapping", "pay", {
+        "action": "pay", "effect": INV2, "why": None,
+        "screen": {"stamp": iso(START), "seq": 1, "front": "pay"}})
+    r.click("bc_click_form_payee", 200, 415)
+    r.type("bc_type_payee", "acme-ltd")
+    r.click("bc_click_form_amount", 200, 455)
+    r.type("bc_type_amount", "55.00")
+    r.pause(60, timer=False)  # the server stops writing the screen for a minute
+    r.click("bc_send_55_stale_screen", 200, 495)
+    r.effect_tool("bc_tool_pay_inv1_stale_screen", "pay", {"invoice": "INV-1"})
+    r.pause(0, timer=True)
+    r.click("bc_send_55", 200, 495)
+    r.effect_tool("bc_tool_pay_inv2_over_the_one_total", "pay", {"invoice": "INV-2"})
     r.end()
 
 

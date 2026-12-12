@@ -7,9 +7,21 @@
 -- approval, a campaign may not be applied with a budget above the owner's limit,
 -- and a breach of either notifies the owner. The restock rule of that file is
 -- left out: the shop of the fake desktop has no restock. The host module
--- (screen_host.py) gives the size of the change as a non-negative percentage,
--- from the price in the records of the shop and the new price in the field; the
--- approval is one standing approval of the owner that names this change.
+-- (screen_host.py) gives the size of the change as a non-negative percentage of
+-- the new price in the field against the reference price of the article, not
+-- against the price saved last: the reference is the price in the records of
+-- the shop at the activation that creates the ledger of the module, and only a
+-- change decided with an approval of the owner that named it and was neither
+-- spent nor revoked, once its execution is known, makes its new price the
+-- reference. So 10.00 to 11.90 and then 11.90 to 14.16 are 19 and then
+-- 41.6 per cent, and the second is held without an approval: the bound
+-- composes between two approved changes (F3 in the README of the example). An
+-- approved change makes its new price the reference whatever the changes
+-- allowed without an approval before it: after 10.00 to 11.90, an approval of
+-- 11.90 to 12.00 makes 12.00 the reference, and 14.40 is then allowed without
+-- an approval, 44 per cent above 10.00. The approval is one standing
+-- approval of the owner that names this change, its old price the price in the
+-- records of the shop now.
 --
 -- TERMs 5 to 10 are what a screen adds, as in pay66.triel; TERM 10 is TERM 11 there.
 
