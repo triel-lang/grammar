@@ -15,7 +15,13 @@ The gate calls three functions:
       MAX_AGE; call is None for the activation.
   executed(fact, options)
       a call was executed, or an effect that was not a call was recorded by the
-      operator (gate.py record-effect; the fact then has "effect": true).
+      operator (gate.py record-effect; the fact then has "effect": true). It
+      returns None, the fact taken, or, with the option server_journal, for a
+      call whose every line in the journal of the server is a refusal and that
+      did nothing (the option server_journal, below), {"outcome": "not_executed",
+      "why": "the server refused the call: REFUSAL"}: the gate records the call
+      as not executed where it takes that answer, and records a conflict
+      elsewhere.
 and two more when they are there:
   permit(call, options)
       design B: what the permit of the gate holds for the precondition of
@@ -26,10 +32,12 @@ and two more when they are there:
   outcome(fact, options)
       with the option server_journal: the outcome of a call whose outcome the
       gate does not know (a failure, or no event in time), from the journal of
-      the server: a line of the call, which a server with a precondition writes
-      with the tool_use_id of its permit, refused gives {"outcome":
-      "not_executed"}, any other line {"outcome": "executed", "at": its time};
-      no line, None.
+      the server, whose lines of a call a server with a precondition writes
+      with the tool_use_id of its permit. Every line of the call counts: when
+      every one is a refusal, {"outcome": "not_executed"}; otherwise
+      {"outcome": "executed", "at": the latest time of the lines that are not
+      refusals}, or None when one of those times cannot be read, or the
+      journal cannot be read; no line, None.
 
 What a call does is not in its input: a click names a point. The module reads the
 screen that the server wrote (screen.json, the accessibility tree with the stamp
@@ -113,6 +121,7 @@ The options (host_options of the configuration):
                   differ from the one decided (reconcile); "unchecked": true
                   while the records could not be read for the call, and
                   executed compares them again when it is given the fact again
+                  (with server_journal, unless it answers not executed)
                   "reference" (F3): the reference price of each article, from
                   which price_delta_pct is measured. The activation writes the
                   price of every article in the records of the shop whose key
@@ -142,7 +151,10 @@ The options (host_options of the configuration):
                   gate then records a conflict and holds every action); before
                   it raises it keeps in the ledger, under the call, the effects
                   that the records show, and spends the approvals that name one
-                  of them
+                  of them. With server_journal, a call whose every line is a
+                  refusal is answered not executed only when the records can
+                  be read, the call has a decision with its counts "before",
+                  and the records show no effect since the decision
   views_dir       design B, optional: mapped keeps there the screen it read
                   (view), one file for each call, named by the SHA-256 of its
                   tool_use_id; answers takes it back (removes the file) for the
@@ -150,7 +162,21 @@ The options (host_options of the configuration):
                   asks in the same process. A call that the gate holds between
                   mapped and answers leaves its file.
   server_journal  optional: journal.jsonl of the server; with it, outcome reads
-                  there the outcome of a call that the gate does not know
+                  there the outcome of a call that the gate does not know, and
+                  executed, before anything else, reads the lines of the call:
+                  a line is a refusal when it has "refused" and its "effects" is
+                  an empty list. When the journal can be read (its file can be
+                  read and every line is a JSON object) and every line of the
+                  call is a refusal, the module reads the ledger (one that
+                  cannot be read raises) and the call did nothing unless the
+                  ledger has an entry of the call from an earlier fact whose
+                  records were compared and showed something (no "unchecked",
+                  and no "effects" or "effects" that are not empty), or the
+                  conditions of reconcile above fail. Then executed removes the
+                  entry of the call, gives back the approval of its decision
+                  when this call spent it, and answers not executed; otherwise,
+                  and for a fact with "effect": true, it works as without the
+                  option
   screenshot_scale           optional: the screen has this many pixels for one of
                   the coordinates of a call (a screenshot scaled down); 1 if absent
 
@@ -572,39 +598,71 @@ def permit(call, options):
     return {"screen": kept, "effects": [effect] if effect else []}
 
 
-def outcome(fact, options):
-    """With the option server_journal: the outcome of the call of the fact from the
-    journal of the server, which a server with a precondition writes with the
-    tool_use_id of the permit of the call (desktop_server.py). The last line of the
-    call: refused, {"outcome": "not_executed", "why"}; any other, {"outcome":
-    "executed", "at": the time of the line, "why"}. No line of the call, a line
-    without a time that can be read, or no option: None, and the outcome stays
-    unknown. The journal is the server's word, as the records are the
-    applications'."""
-    from datetime import datetime, timedelta, timezone
+def _journal_of_the_call(options, tid):
+    """The lines of the call tid in the journal of the server (the option
+    server_journal), in their order, which a server with a precondition writes
+    with the tool_use_id of the permit of the call (desktop_server.py); None
+    without the option, and when the journal cannot be read: its file cannot be
+    read, or one of its lines is not a JSON object (it could be a line of the
+    call)."""
     path = options.get("server_journal")
     if not path:
         return None
     try:
-        lines = Path(path).read_text(encoding="utf-8").splitlines()
-    except OSError:
+        text = Path(path).read_text(encoding="utf-8")
+    except (OSError, ValueError):
         return None
-    found = None
+    out = []
+    lines = text.split("\n")  # the server ends a line with "\n" only
+    if lines and lines[-1] == "":
+        lines.pop()
     for x in lines:
         try:
             line = json.loads(x)
         except ValueError:
-            continue
-        if isinstance(line, dict) and line.get("tool_use_id") == fact.get("tool_use_id"):
-            found = line
-    if found is None:
+            return None
+        if not isinstance(line, dict):
+            return None
+        if line.get("tool_use_id") == tid:
+            out.append(line)
+    return out
+
+
+def _refusal(line) -> bool:
+    """A line of the journal of the server is a refusal when it has the key refused
+    and its effects is an empty list; any other line is not (a line with refused
+    and effects did something)."""
+    return "refused" in line and isinstance(line.get("effects"), list) and not line["effects"]
+
+
+def _refused(lines):
+    return {"outcome": "not_executed",
+            "why": f"the server refused the call: {lines[-1]['refused']}"}
+
+
+def outcome(fact, options):
+    """With the option server_journal: the outcome of the call of the fact from the
+    journal of the server, which a server with a precondition writes with the
+    tool_use_id of the permit of the call (desktop_server.py). Every line of the
+    call counts, since one call can make several lines: when every line of the
+    call is a refusal (_refusal), {"outcome": "not_executed", "why": "the server
+    refused the call: REFUSAL"}, REFUSAL the refused of the last line; otherwise,
+    when every line that is not a refusal has a time that can be read,
+    {"outcome": "executed", "at": the latest of those times, "why"}. A line that
+    is not a refusal without a time that can be read, no line of the call, a
+    journal that cannot be read (a line that is not a JSON object among them), or
+    no option: None, and the outcome stays unknown. The journal is the server's
+    word, as the records are the applications'."""
+    from datetime import datetime, timedelta, timezone
+    lines = _journal_of_the_call(options, fact.get("tool_use_id"))
+    if not lines:
         return None
-    if "refused" in found:
-        return {"outcome": "not_executed",
-                "why": f"the server refused the call: {found['refused']}"}
-    t = _stamp_seconds(found.get("at"))
-    if t is None:
+    if all(_refusal(x) for x in lines):
+        return _refused(lines)
+    times = [_stamp_seconds(x.get("at")) for x in lines if not _refusal(x)]
+    if any(t is None for t in times):
         return None
+    t = max(times)  # the latest line that did something
     at = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=int(t * 1000000))
     return {"outcome": "executed", "at": at,
             "why": "the journal of the server has the call"}
@@ -662,7 +720,8 @@ def _approvals(options):
     """(approvals, revoked ids), or None when the file cannot be read."""
     try:
         with open(options["approvals_file"], encoding="utf-8") as f:
-            lines = [json.loads(x) for x in f.read().splitlines() if x.strip()]
+            # the channel ends a line with "\n" only
+            lines = [json.loads(x) for x in f.read().split("\n") if x.strip()]
     except (OSError, ValueError, KeyError, TypeError):
         return None
     approvals, revoked = [], set()
@@ -944,9 +1003,33 @@ def executed(fact, options):
     again (resolve --executed) compares them again, until they can be read. A
     fact with "effect": true (gate.py record-effect) is an effect that the host
     found in the records: it goes to the ledger and spends its approval, and is
-    neither compared with the records nor moves a reference."""
-    ledger = _ledger(options)
+    neither compared with the records nor moves a reference.
+
+    With the option server_journal, before anything else: when the journal of the
+    server can be read, has lines of the call and every one of them is a refusal
+    (_refusal), the module reads the ledger (one that cannot be read raises) and
+    asks whether the call did nothing (_did_nothing). When it did nothing, the
+    entry of the call leaves "executed", the approval of its decision that this
+    call spent is given back, and the answer is {"outcome": "not_executed",
+    "why": "the server refused the call: REFUSAL"}, REFUSAL the refused of the
+    last line of the call: the gate records the call as not executed where it
+    takes that answer, and holds every action with a conflict elsewhere. A fact
+    with "effect": true, a call without a line, with a line that is not a
+    refusal, or a journal that cannot be read is taken as without the option."""
     tid = fact["tool_use_id"]
+    if fact.get("effect") is not True:
+        lines = _journal_of_the_call(options, tid)
+        if lines and all(_refusal(x) for x in lines):
+            ledger = _ledger(options)
+            if _did_nothing(options, ledger, tid):
+                ledger["executed"].pop(tid, None)
+                d = ledger["decided"].get(tid)
+                a = d.get("approval") if isinstance(d, dict) else None
+                if a is not None and ledger["spent"].get(a) == tid:
+                    del ledger["spent"][a]  # an approval that another call spent stays spent
+                _write_ledger(options, ledger)
+                return _refused(lines)
+    ledger = _ledger(options)
     d = ledger["decided"].get(tid)
     if tid in ledger["executed"]:
         ledger["executed"][tid]["time"] = iso(ceil_s(seconds(fact["time"])))
@@ -967,6 +1050,29 @@ def executed(fact, options):
         _reconcile(options, ledger, tid, d)
     else:
         _move_reference(options, ledger, d)
+
+
+def _did_nothing(options, ledger, tid):
+    """Whether the call tid, every line of which in the journal of the server is a
+    refusal, did nothing. Not when the ledger has an entry of the call from an
+    earlier fact whose records were compared and showed something: no key
+    "unchecked", and either no key "effects" (they matched the decision) or
+    effects that are not empty (F1); those effects happened, whoever made them.
+    With the option reconcile, not when the records cannot be read, when the call
+    has no record in "decided" or no counts "before", or when the records show any
+    effect since the decision. Otherwise it did nothing."""
+    x = ledger["executed"].get(tid)
+    if isinstance(x, dict) and "unchecked" not in x and ("effects" not in x or x["effects"]):
+        return False
+    if options.get("reconcile"):
+        d = ledger["decided"].get(tid)
+        records = records_of(options)
+        if not isinstance(d, dict) or d.get("before") is None or records is None \
+                or _counts(records) is None:
+            return False
+        if _happened(records, d["before"]):
+            return False
+    return True
 
 
 def _reconcile(options, ledger, tid, d):

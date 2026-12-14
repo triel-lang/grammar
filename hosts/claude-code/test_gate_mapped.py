@@ -1132,3 +1132,378 @@ def test_gate_effect_in_conflict(tmp_path):
     assert x.command("resolve", "e1", "--executed", "--at", at(5), now=at(6)) == (0, "")
     facts = [c["x"] for c in x.calls("executed")]
     assert [f.get("effect") for f in facts] == [True, True] and x.state()["conflicts"] == {}
+
+
+# --- The answer not executed of executed -------------------------------------------
+
+# TELLER whose executed answers what the file of options["executed"] says:
+# {"answer": X} returns X, {"raise": TEXT} raises ValueError(TEXT); without the file
+# it returns None, the fact taken.
+ANSWERER = TELLER.replace('''def executed(fact, options):
+    note(options, "executed", fact)
+    if "mapped" in fact:
+        fact["mapped"]["tool_input"]["changed_by_executed"] = True
+''', '''def executed(fact, options):
+    note(options, "executed", fact)
+    if "mapped" in fact:
+        fact["mapped"]["tool_input"]["changed_by_executed"] = True
+    try:
+        plan = read(options["executed"])
+    except OSError:
+        return None
+    if "raise" in plan:
+        raise ValueError(plan["raise"])
+    return plan["answer"]
+''')
+NOT_EXECUTED = {"outcome": "not_executed", "why": "the application refused it"}
+BY_MODULE = "the host module: the application refused it"
+SAYS = "the host module says that the call was not executed: the application refused it"
+NOT_THE_FORM = ('the answer of executed is not None or {"outcome": "not_executed"} with a "why" '
+                'that is a text or none')
+OTHER_POINT = {"action": "left_click", "coordinate": [1, 1]}
+
+
+def answering(tmp, timeout=600):
+    """A mandate with the module ANSWERER, every call of the desktop mapped to the
+    payment of INV-1."""
+    assert "def executed" in ANSWERER and "options[\"executed\"]" in ANSWERER
+    x = Desk(tmp, module=ANSWERER)
+    x.options["outcome"] = str(tmp / "outcome.json")
+    x.options["executed"] = str(tmp / "executed.json")
+    x.config["pending_timeout_seconds"] = timeout
+    x.write_config()
+    x.activate()
+    x.plan(PAY_AT)
+    return x
+
+
+def executing(x, plan=None):
+    """What executed of ANSWERER answers next: plan, or None without it."""
+    p = x.tmp / "executed.json"
+    if plan is None:
+        if p.exists():
+            p.unlink()
+    else:
+        p.write_text(json.dumps(plan), encoding="utf-8")
+
+
+def events_of(x, tid):
+    return [(e["event"], e.get("why")) for e in x.log() if e.get("tool_use_id") == tid]
+
+
+def test_gate_executed_not_executed_at_post(tmp_path):
+    """executed(fact, options) of the host module may answer {"outcome":
+    "not_executed"}, with or without "why": at a PostToolUse with the input of
+    PreToolUse of a pending call, and at a late one of a call unknown by the time
+    or by a PostToolUseFailure, the call does not enter the history: it is
+    recorded as not executed with the keys of its record but why and post_input
+    and the reason "the host module: TEXT" (or "...: the call was not executed"),
+    the journal has the line not executed and no line executed, there is no
+    conflict, and the next call is decided; None takes the fact. It fails on a
+    gate that ignores the answer (the call is in the history), on one that
+    records a conflict for it, and on one that takes it only for a pending call."""
+    keys = {"tool_name", "tool_input", "subject", "action", "decided", "data", "mapped", "why"}
+    x = answering(tmp_path / "pending")
+    executing(x, {"answer": NOT_EXECUTED})
+    assert x.pre(CLICK, "t1", at(0)) == (0, "")
+    ok(x.post(CLICK, "t1", at(2)))
+    st = x.state()
+    assert st["history"] == [] and st["conflicts"] == {} and st["pending"] == {}
+    rec = st["not_executed"]["t1"]
+    assert set(rec) == keys and rec["why"] == BY_MODULE and rec["tool_input"] == POINT
+    assert rec["mapped"] == PAY_AT and rec["decided"] == "1794561000"
+    assert events_of(x, "t1") == [("allowed", None), ("not executed", BY_MODULE)]
+    for i, plan in enumerate(({"outcome": "not_executed"}, {"outcome": "not_executed", "why": None},
+                              {"outcome": "not_executed", "why": ""})):
+        tid = f"n{i}"
+        executing(x, {"answer": plan})
+        assert x.pre(CLICK, tid, at(5 + 2 * i)) == (0, "")  # the next call is decided
+        ok(x.post(CLICK, tid, at(6 + 2 * i)))
+        assert x.state()["not_executed"][tid]["why"] == "the host module: the call was not executed"
+    executing(x)
+    assert x.pre(CLICK, "t3", at(20)) == (0, "")
+    ok(x.post(CLICK, "t3", at(21)))
+    st = x.state()
+    assert [h["tool_use_id"] for h in st["history"]] == ["t3"] and st["conflicts"] == {}
+    assert ("executed", None) in events_of(x, "t3")
+    # A late PostToolUse, with the input of PreToolUse, of a call unknown by the time.
+    y = answering(tmp_path / "time", timeout=10)
+    assert y.pre(CLICK, "t1", at(0)) == (0, "")
+    code, why = y.pre(CLICK, "tx", at(30))
+    assert code == 2 and "the outcome of the call t1 is unknown" in why
+    executing(y, {"answer": NOT_EXECUTED})
+    ok(y.post(CLICK, "t1", at(31)))
+    st = y.state()
+    assert st["unknown"] == {} and st["history"] == [] and st["conflicts"] == {}
+    assert set(st["not_executed"]["t1"]) == keys and st["not_executed"]["t1"]["why"] == BY_MODULE
+    assert [e for e in events_of(y, "t1") if e[0] in ("executed", "not executed")] == [
+        ("not executed", BY_MODULE)]
+    executing(y)
+    assert y.pre(CLICK, "t2", at(32)) == (0, "")
+    # And of a call unknown by a PostToolUseFailure of a tool that is not atomic.
+    z = answering(tmp_path / "failure")
+    assert z.pre(CLICK, "t1", at(0)) == (0, "")
+    ok(z.failure(CLICK, "t1", at(1)))
+    assert "post_input" not in z.state()["unknown"]["t1"]
+    executing(z, {"answer": {"outcome": "not_executed"}})
+    ok(z.post(CLICK, "t1", at(2)))
+    st = z.state()
+    assert st["unknown"] == {} and st["history"] == [] and st["conflicts"] == {}
+    assert st["not_executed"]["t1"]["why"] == "the host module: the call was not executed"
+    assert set(st["not_executed"]["t1"]) == keys
+    executing(z)
+    assert z.pre(CLICK, "t2", at(3)) == (0, "")
+
+
+def test_gate_executed_not_executed_elsewhere_is_a_conflict(tmp_path):
+    """Everywhere else the answer not executed is a refusal of the fact: the call
+    enters the history with the conflict {"why": "the host module says that the
+    call was not executed: TEXT"}, without module_only: a late PostToolUse with
+    another input (beside the conflict of the input), the PostToolUse with the
+    input of PreToolUse of a call that became unknown by a PostToolUse with
+    another input or of another tool, resolve --executed of an unknown and of a
+    pending call (exit 2 with the reason, and again at a second resolve
+    --executed; without a text of the module the reason ends "no reason given")
+    and of a call known only by its marks, the outcome executed told by outcome,
+    a PostToolUse of a call that the gate did not allow (beside its own reason)
+    and record-effect (exit 2). It fails on a gate that takes the answer on every
+    path, on one that takes it for every unknown call, on one that takes it for a
+    call unknown by a PostToolUse of another tool, on one that takes it at
+    resolve --executed of a call known only by its marks, and on one with
+    another reason when the module gives no text."""
+    def conflict_of(x, tid):
+        return x.state()["conflicts"].get(tid)
+
+    def history(x):
+        return [h["tool_use_id"] for h in x.state()["history"]]
+
+    # A late PostToolUse with another input, of a call unknown by the time.
+    x = answering(tmp_path / "late", timeout=10)
+    assert x.pre(CLICK, "t1", at(0)) == (0, "")
+    assert x.pre(CLICK, "tx", at(30))[0] == 2
+    executing(x, {"answer": NOT_EXECUTED})
+    ok(x.post(CLICK, "t1", at(31), tool_input=OTHER_POINT))
+    assert history(x) == ["t1"] and x.state()["not_executed"] == {}
+    assert conflict_of(x, "t1") == {"why": SAYS + "; the late PostToolUse has another input than "
+                                    "PreToolUse"}
+    # A call that became unknown by a PostToolUse with another input had run.
+    x = answering(tmp_path / "ran")
+    assert x.pre(CLICK, "t1", at(0)) == (0, "")
+    ok(x.post(CLICK, "t1", at(1), tool_input=OTHER_POINT))
+    assert "post_input" in x.state()["unknown"]["t1"]
+    executing(x, {"answer": NOT_EXECUTED})
+    ok(x.post(CLICK, "t1", at(2)))
+    assert history(x) == ["t1"] and conflict_of(x, "t1") == {"why": SAYS}
+    # So had one that became unknown by a PostToolUse of another tool with its input.
+    x = answering(tmp_path / "tool")
+    assert x.pre(CLICK, "t1", at(0)) == (0, "")
+    ok(x.post(DOUBLE, "t1", at(1)))
+    assert "post_input" in x.state()["unknown"]["t1"]
+    executing(x, {"answer": NOT_EXECUTED})
+    ok(x.post(CLICK, "t1", at(2)))
+    assert history(x) == ["t1"] and conflict_of(x, "t1") == {"why": SAYS}
+    assert x.state()["not_executed"] == {}
+    # resolve --executed of an unknown call and of a pending call.
+    for name, event in (("unknown", True), ("pending", False)):
+        x = answering(tmp_path / name)
+        executing(x, {"answer": NOT_EXECUTED})
+        assert x.pre(CLICK, "t1", at(0)) == (0, "")
+        if event:
+            ok(x.failure(CLICK, "t1", at(2)))
+            assert "t1" in x.state()["unknown"]
+        for now in (at(3), at(4)):
+            assert x.command("resolve", "t1", "--executed", "--at", at(1), now=now) == (
+                2, held(SAYS))
+            assert history(x) == ["t1"] and conflict_of(x, "t1") == {"why": SAYS}
+    # Without a text of the module: no reason given (a pending call, then its conflict).
+    x = answering(tmp_path / "no_reason")
+    assert x.pre(CLICK, "t1", at(0)) == (0, "")
+    none = "the host module says that the call was not executed: no reason given"
+    for i, answer in enumerate(({"outcome": "not_executed"}, {"outcome": "not_executed", "why": None},
+                                {"outcome": "not_executed", "why": ""})):
+        executing(x, {"answer": answer})
+        assert x.command("resolve", "t1", "--executed", "--at", at(1), now=at(3 + i)) == (
+            2, held(none))
+        assert history(x) == ["t1"] and conflict_of(x, "t1") == {"why": none}
+    # resolve --executed of a call known only by the mark of its PostToolUse.
+    x = answering(tmp_path / "mark")
+    (x.state_dir / "state.json.tmp").mkdir()
+    r = x.post(CLICK, "t9", at(1))
+    assert r.returncode == 2 and first(r).startswith(NOT_RECORDED), r.stderr
+    (x.state_dir / "state.json.tmp").rmdir()
+    assert (x.state_dir / "unrecorded" / f"{sha('t9')}.post").exists() and history(x) == []
+    executing(x, {"answer": NOT_EXECUTED})
+    for now in (at(2), at(3)):
+        assert x.command("resolve", "t9", "--executed", "--at", at(1), now=now) == (2, held(SAYS))
+        assert history(x) == ["t9"] and conflict_of(x, "t9") == {"why": SAYS}
+        assert x.state()["not_executed"] == {}
+    # The outcome executed told by outcome.
+    x = answering(tmp_path / "told")
+    executing(x, {"answer": NOT_EXECUTED})
+    tell(x, kind="executed", at=at(1))
+    assert x.pre(CLICK, "t1", at(0)) == (0, "")
+    ok(x.failure(CLICK, "t1", at(2), is_interrupt=True))
+    assert history(x) == ["t1"] and conflict_of(x, "t1") == {"why": SAYS}
+    # A PostToolUse of a call that the gate did not allow.
+    x = answering(tmp_path / "stray")
+    executing(x, {"answer": NOT_EXECUTED})
+    ok(x.post(CLICK, "tz", at(1)))
+    assert history(x) == ["tz"] and conflict_of(x, "tz") == {
+        "why": SAYS + "; PostToolUse came for a call the gate did not allow"}
+    # record-effect.
+    x = answering(tmp_path / "effect")
+    executing(x, {"answer": NOT_EXECUTED})
+    inp = tmp_path / "effect.json"
+    inp.write_text(json.dumps(PAY_AT["tool_input"]))
+    r = x.run(["record-effect", "e1", "--tool", PAY, "--input", str(inp)], now=at(1))
+    assert r.returncode == 2 and first(r) == held(SAYS)
+    assert history(x) == ["e1"] and conflict_of(x, "e1") == {"why": SAYS}
+
+
+def test_gate_executed_bad_answer_is_a_conflict(tmp_path):
+    """Any answer of executed but None and {"outcome": "not_executed"} with a "why"
+    that is a text the journal can write or none is a refusal of the fact, as an
+    exception is: at a PostToolUse with the input of PreToolUse the call enters the
+    history with the conflict {"why": REASON, "module_only": true}, REASON the
+    form of the answer for an answer and "the host module did not take the
+    execution: TYPE: TEXT" for an exception. It fails on a gate that takes any
+    answer as the fact taken."""
+    x = answering(tmp_path)
+    answers = [True, "not_executed", {"outcome": "executed"}, {"outcome": "maybe"},
+               {"outcome": "not_executed", "why": "x", "more": 1},
+               {"outcome": "not_executed", "why": 5}, {"outcome": "not_executed", "why": "\ud800"},
+               {"why": "x"}, [], 0]
+    for i, answer in enumerate(answers):
+        tid = f"t{i}"
+        executing(x, {"answer": answer})
+        assert x.pre(CLICK, tid, at(4 * i)) == (0, ""), answer
+        ok(x.post(CLICK, tid, at(4 * i + 1)))
+        st = x.state()
+        assert tid in [h["tool_use_id"] for h in st["history"]] and tid not in st["not_executed"]
+        assert st["conflicts"] == {tid: {"why": NOT_THE_FORM, "module_only": True}}, answer
+        executing(x)
+        assert x.command("resolve", tid, "--executed", "--at", at(4 * i + 1),
+                         now=at(4 * i + 2)) == (0, "")
+    executing(x, {"raise": "the records cannot be read"})
+    assert x.pre(CLICK, "tr", at(60)) == (0, "")
+    ok(x.post(CLICK, "tr", at(61)))
+    assert x.state()["conflicts"] == {"tr": {
+        "why": "the host module did not take the execution: ValueError: the records cannot be "
+               "read", "module_only": True}}
+
+
+def test_gate_resolve_of_a_conflict_not_executed(tmp_path):
+    """resolve ID --executed --at TIME of a conflict that only the refusal of the
+    module made at a PostToolUse with the input of PreToolUse ({"why",
+    "module_only": true}) gives the fact again, and the answer not executed takes
+    the call out of the history: it is recorded as not executed with the keys of
+    its entry and the reason "the host module: TEXT", the conflict ends, resolve
+    prints "not executed ID: REASON" and exits 0, the journal has not executed and
+    no resolved conflict, and the next call is decided. For a conflict with a
+    second reason (a PostToolUse of a call recorded as not executed, or a second
+    PostToolUse that joins a conflict of the module alone, which then loses
+    module_only), for one that resolve made, and for an effect that was not a
+    call, the answer is a refusal:
+    exit 2, the call and the conflict stay. resolve --not-executed of a conflict
+    asks the module: None and a refusal keep the call and the conflict (exit 2),
+    not executed takes it out with the reason "resolve --not-executed; the host
+    module: TEXT"; for an effect it is refused. It fails on a gate that keeps the
+    call in the history, on one that ends any conflict on the answer, on one that
+    ends the conflict of an effect, on one whose --not-executed of a conflict does
+    not ask the module, on one that marks module_only on the conflicts of
+    resolve, and on one that keeps module_only when a second reason joins."""
+    keys = {"tool_name", "tool_input", "subject", "action", "decided", "data", "mapped", "why"}
+    x = answering(tmp_path / "module")
+    executing(x, {"raise": "the records cannot be read"})
+    assert x.pre(CLICK, "t1", at(0)) == (0, "")
+    ok(x.post(CLICK, "t1", at(2)))
+    assert x.state()["conflicts"]["t1"]["module_only"] is True
+    entry = x.history("t1")
+    executing(x, {"answer": NOT_EXECUTED})
+    r = x.run(["resolve", "t1", "--executed", "--at", at(1)], now=at(4))
+    assert r.returncode == 0 and r.stdout == f"not executed t1: {BY_MODULE}\n", r.stderr
+    st = x.state()
+    assert st["history"] == [] and st["conflicts"] == {}
+    rec = st["not_executed"]["t1"]
+    assert set(rec) == keys and rec["why"] == BY_MODULE
+    assert {k: rec[k] for k in keys - {"why"}} == {k: entry[k] for k in keys - {"why"}}
+    assert events_of(x, "t1")[-1] == ("not executed", BY_MODULE)
+    assert "resolved conflict" not in [e[0] for e in events_of(x, "t1")]
+    facts = [c["x"] for c in x.calls("executed") if c["x"]["tool_use_id"] == "t1"]
+    assert len(facts) == 2 and facts[1]["tool_input"] == POINT
+    executing(x)
+    assert x.pre(CLICK, "t2", at(5)) == (0, "")
+    ok(x.post(CLICK, "t2", at(6)))
+    # A second reason joins a conflict of the module alone: no longer the module's alone.
+    w = answering(tmp_path / "second")
+    executing(w, {"raise": "the records cannot be read"})
+    assert w.pre(CLICK, "t1", at(0)) == (0, "")
+    ok(w.post(CLICK, "t1", at(2)))
+    why = "the host module did not take the execution: ValueError: the records cannot be read"
+    assert w.state()["conflicts"]["t1"] == {"why": why, "module_only": True}
+    ok(w.post(CLICK, "t1", at(3)))
+    assert w.state()["conflicts"]["t1"] == {
+        "why": why + "; a PostToolUse came for a call already in the history"}
+    executing(w, {"answer": NOT_EXECUTED})
+    r = w.run(["resolve", "t1", "--executed", "--at", at(2)], now=at(4))
+    assert r.returncode == 2 and [s.strip() for s in r.stderr.splitlines()[:2]] == [
+        held(SAYS), "the conflict on the call t1 stays"], r.stderr
+    assert [h["tool_use_id"] for h in w.state()["history"]] == ["t1"]
+    assert "t1" in w.state()["conflicts"] and w.state()["not_executed"] == {}
+    # A conflict with a second reason: the event said that the call ran.
+    y = answering(tmp_path / "joined")
+    executing(y, {"answer": NOT_EXECUTED})
+    assert y.pre(CLICK, "t1", at(0)) == (0, "")
+    ok(y.post(CLICK, "t1", at(2)))
+    ok(y.post(CLICK, "t1", at(3)))
+    assert y.state()["conflicts"]["t1"] == {
+        "why": SAYS + "; PostToolUse came for a call recorded as not executed"}
+    for now in (at(4), at(5)):
+        r = y.run(["resolve", "t1", "--executed", "--at", at(2)], now=now)
+        assert r.returncode == 2 and [s.strip() for s in r.stderr.splitlines()[:2]] == [
+            held(SAYS), "the conflict on the call t1 stays"], r.stderr
+        assert [h["tool_use_id"] for h in y.state()["history"]] == ["t1"]
+        assert "t1" in y.state()["conflicts"] and "t1" not in y.state()["not_executed"]
+    stays = "the conflict on the call t1 stays; end it with gate.py resolve t1 --executed --at TIME"
+    executing(y)
+    r = y.run(["resolve", "t1", "--not-executed"], now=at(6))
+    assert r.returncode == 2 and [s.strip() for s in r.stderr.splitlines()[:2]] == [
+        held("the host module took the fact of the call t1: it was executed"), stays]
+    executing(y, {"answer": True})
+    r = y.run(["resolve", "t1", "--not-executed"], now=at(7))
+    assert r.returncode == 2 and [s.strip() for s in r.stderr.splitlines()[:2]] == [held(NOT_THE_FORM), stays]
+    assert "t1" in y.state()["conflicts"] and len(y.state()["history"]) == 1
+    executing(y, {"answer": NOT_EXECUTED})
+    r = y.run(["resolve", "t1", "--not-executed"], now=at(8))
+    reason = "resolve --not-executed; " + BY_MODULE
+    assert r.returncode == 0 and r.stdout == f"not executed t1: {reason}\n", r.stderr
+    st = y.state()
+    assert st["history"] == [] and st["conflicts"] == {}
+    assert st["not_executed"]["t1"]["why"] == reason and set(st["not_executed"]["t1"]) == keys
+    assert events_of(y, "t1")[-1] == ("not executed", reason)
+    # A conflict that resolve made: the operator said that the call ran.
+    z = answering(tmp_path / "resolve")
+    executing(z, {"raise": "no ledger"})
+    assert z.pre(CLICK, "t1", at(0)) == (0, "")
+    assert z.command("resolve", "t1", "--executed", "--at", at(1), now=at(2))[0] == 2
+    assert z.state()["conflicts"]["t1"] == {
+        "why": "the host module did not take the execution: ValueError: no ledger"}
+    executing(z, {"answer": NOT_EXECUTED})
+    assert z.command("resolve", "t1", "--executed", "--at", at(1), now=at(3)) == (2, held(SAYS))
+    assert "t1" in z.state()["conflicts"] and len(z.state()["history"]) == 1
+    # An effect that was not a call.
+    e = answering(tmp_path / "effect")
+    executing(e, {"raise": "no ledger"})
+    inp = tmp_path / "effect.json"
+    inp.write_text(json.dumps(PAY_AT["tool_input"]))
+    r = e.run(["record-effect", "e1", "--tool", PAY, "--input", str(inp)], now=at(1))
+    assert r.returncode == 2 and e.state()["conflicts"]["e1"] == {
+        "why": "the host module did not take the execution: ValueError: no ledger"}
+    executing(e, {"answer": NOT_EXECUTED})
+    assert e.command("resolve", "e1", "--executed", "--at", at(1), now=at(2)) == (2, held(SAYS))
+    code, why = e.command("resolve", "e1", "--not-executed", now=at(3))
+    assert code == 2 and why == held("the call e1 is in the history as executed; end the "
+                                     "conflict with --executed --at TIME")
+    st = e.state()
+    assert [h["tool_use_id"] for h in st["history"]] == ["e1"] and "e1" in st["conflicts"]
+    assert st["not_executed"] == {}

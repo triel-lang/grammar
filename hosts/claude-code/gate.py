@@ -7,13 +7,15 @@ operator of the host (README.md in this folder).
 Hooks (managed settings, settings.json in this folder), each with
 --config CONFIG, the JSON input of the hook on standard input:
   pre       PreToolUse: decide on the call
-  post      PostToolUse: the call was executed
+  post      PostToolUse: the call was executed, unless the host module answers
+            that it was not (README.md, "The outcome of a call")
   failure   PostToolUseFailure: the call failed
   denied    PermissionDenied: auto mode denied the call
 Commands of the operator, never available to the agent:
   activate                                 record the activation of the mandate, once
   resolve ID --executed --at TIME          the call ID was executed at TIME
-  resolve ID --not-executed                the call ID was not executed
+  resolve ID --not-executed                the call ID was not executed (of a conflict:
+                                           only when the host module agrees)
   resolve ID --drop-mark                   remove the marks of the call ID, nothing else
   record-effect ID --tool TOOL --input FILE
                                            an effect that was not a call, found by the
@@ -49,6 +51,13 @@ told by outcome(fact, options) of the host module when it has that function: at
 the failure and at every later pre (README.md, "The outcome of a call"). With the
 key permit_file, pre writes the permit of a call it allows, with what permit(call,
 options) of the module gives, before its pending record (README.md, "The permit").
+executed(fact, options) of the module may answer that a call was not executed;
+the gate takes that answer at a PostToolUse with the input of PreToolUse of a
+pending call or of a call unknown by a failure or by the time, at resolve
+--executed of a conflict that only the refusal of the module made at such a
+PostToolUse, and at resolve --not-executed of a conflict (README.md, "Commands
+of the operator"); elsewhere it is a refusal of the fact, a conflict (README.md,
+"The outcome of a call").
 record-effect puts an effect that was not a call into the history, and the
 breaches of the reports go into the state and the journal (README.md, "Effects
 that were not calls").
@@ -1834,8 +1843,8 @@ def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
         same_tool = rec is None or unknown is None or tool == rec["tool_name"]
         if where == "pending":
             del st["pending"][tid]
-            if same and same_tool:
-                execute(cfg, st, tid, rec, executed_at, hook.get("tool_input"), h)
+            if same and same_tool:  # the module may answer that it was not executed
+                execute(cfg, st, tid, rec, executed_at, hook.get("tool_input"), h, may_not=True)
             elif same_tool:
                 why = "the input of PostToolUse differs from the input of PreToolUse"
                 st["unknown"][tid] = dict(rec, why=why, post_input=hook.get("tool_input"))
@@ -1850,7 +1859,11 @@ def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
                       post_input=hook.get("tool_input"))
         elif where in ("unknown", "not_executed"):
             del st[where][tid]
-            execute(cfg, st, tid, rec, executed_at, hook.get("tool_input"), h)
+            # A call unknown by a failure or by the time has no post_input: with the tool and
+            # the input of PreToolUse, the module may answer that it was not executed. One that
+            # became unknown by a PostToolUse with another input or of another tool had run.
+            may_not = where == "unknown" and "post_input" not in rec and same and same_tool
+            execute(cfg, st, tid, rec, executed_at, hook.get("tool_input"), h, may_not=may_not)
             if where == "not_executed":
                 conflict(st, tid, h, "PostToolUse came for a call recorded as not executed")
             elif not same_tool:
@@ -1894,14 +1907,35 @@ def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
     return None
 
 
-def execute(cfg, st, tid, rec, executed_at, tool_input, h):
-    """The call is executed: into the history with the time of execution E, and
-    the fact of the execution to the host module; a record with a mapping (the
-    key mapped) gives it to both."""
+def execute(cfg, st, tid, rec, executed_at, tool_input, h, may_not=False):
+    """The call is executed: the fact of the execution to the host module, and
+    then the call into the history with the time of execution E; a record with a
+    mapping (the key mapped) gives it to both. The module is asked before the
+    history changes (ask_executed). With may_not, for a PostToolUse with the tool
+    and the input of PreToolUse of a pending call, or of a call that is unknown by
+    a failure or by the time (record), the answer {"outcome": "not_executed"}
+    keeps the call out of the history: it is recorded as not executed, with the
+    reason "the host module: TEXT", and execute returns True. Everywhere else
+    that answer is a refusal of the fact, as an exception or any other answer is:
+    the call enters the history with a conflict. A conflict that the refusal of
+    the module made alone on a path with may_not has the record module_only
+    (conflict), which resolve --executed reads."""
     from decimal import Decimal
     import triel_host
     decided = Decimal(rec["decided"])
     executed_at = max(executed_at, decided)
+    t = triel_host.decision_time(decided)
+    e = triel_host.execution_time(decided, executed_at)
+    fact = {"tool_use_id": tid, "tool_name": rec["tool_name"], "subject": rec["subject"],
+            "action": rec["action"], "tool_input": tool_input, "time": moment(Decimal(e))}
+    if "mapped" in rec:
+        fact["mapped"] = json_copy(rec["mapped"])
+    if rec.get("effect") is True:
+        fact["effect"] = True
+    kind, said = ask_executed(cfg, fact)
+    if kind == "not_executed" and may_not:
+        not_executed(st, tid, rec, by_the_module(said), h)
+        return True
     st["history"].append({"tool_use_id": tid, "tool_name": rec["tool_name"],
                           "subject": rec["subject"], "action": rec["action"],
                           "decided": rec["decided"], "executed": triel_host.exact(executed_at),
@@ -1910,29 +1944,71 @@ def execute(cfg, st, tid, rec, executed_at, tool_input, h):
         st["history"][-1]["mapped"] = rec["mapped"]
     if rec.get("effect") is True:  # an effect that was not a call (record-effect)
         st["history"][-1]["effect"] = True
-    t = triel_host.decision_time(decided)
-    e = triel_host.execution_time(decided, executed_at)
     flag = e - t > cfg["execution_delay_flag_seconds"]
     later(h, event="executed", tool_use_id=tid, tool_name=rec["tool_name"], T=iso(t), E=iso(e),
           delay_flagged=flag)
-    fact = {"tool_use_id": tid, "tool_name": rec["tool_name"], "subject": rec["subject"],
-            "action": rec["action"], "tool_input": tool_input, "time": moment(Decimal(e))}
-    if "mapped" in rec:
-        fact["mapped"] = json_copy(rec["mapped"])
-    if rec.get("effect") is True:
-        fact["effect"] = True
+    if kind == "not_executed":  # an approval left in place must not allow a repeat
+        conflict(st, tid, h, module_says(said))
+    elif kind == "refused":
+        conflict(st, tid, h, said, module_only=may_not)
+    return False
+
+
+NOT_THE_FORM = ('the answer of executed is not None or {"outcome": "not_executed"} with a "why" '
+                'that is a text or none')
+
+
+def ask_executed(cfg, fact):
+    """Give the fact to executed(fact, options) of the host module. The answer:
+    ("taken", None) for None; ("not_executed", TEXT) for {"outcome":
+    "not_executed"} with a "why" that is a text the journal can write, TEXT None
+    without "why", with "why": None and with an empty text; ("refused", REASON)
+    for an exception of a subclass of Exception and for any other answer."""
     try:
         with quiet():
-            host_module(cfg).executed(fact, cfg["host_options"])
+            ans = host_module(cfg).executed(fact, cfg["host_options"])
     except Exception as e:  # noqa: B902 - an approval left in place must not allow a repeat
-        conflict(st, tid, h, f"the host module did not take the execution: "
-                             f"{type(e).__name__}: {e}")
+        return "refused", f"the host module did not take the execution: {type(e).__name__}: {e}"
+    if ans is None:
+        return "taken", None
+    if isinstance(ans, dict) and set(ans) <= {"outcome", "why"}:
+        kind, said = ans.get("outcome"), ans.get("why")
+        if isinstance(kind, str) and kind == "not_executed" and (
+                said is None or writable_text(said)):
+            return "not_executed", said or None
+    return "refused", NOT_THE_FORM
 
 
-def conflict(st, tid, h, why):
-    """A conflict on the call tid; a second reason does not hide the first."""
+def by_the_module(said) -> str:
+    """The reason of a call that the module answers not executed, where it is taken."""
+    return "the host module: " + (said or "the call was not executed")
+
+
+def module_says(said) -> str:
+    """The reason of the conflict where the answer not executed is a refusal."""
+    return "the host module says that the call was not executed: " + (said or "no reason given")
+
+
+def not_executed(st, tid, rec, why, h):
+    """The call tid is not executed: its record rec, without why and post_input,
+    under not_executed with the reason why, and the line not executed."""
+    x = {k: v for k, v in rec.items() if k not in ("why", "post_input")}
+    st["not_executed"][tid] = dict(x, why=why)
+    later(h, event="not executed", tool_use_id=tid, tool_name=rec["tool_name"], why=why)
+
+
+def conflict(st, tid, h, why, module_only=False):
+    """A conflict on the call tid; a second reason does not hide the first. The
+    record is {"why": REASON}; with module_only, the conflict that the refusal of
+    the host module made alone on a path where the answer not_executed of
+    executed is taken (execute), {"why": REASON, "module_only": true}. When a
+    second reason joins, the record is {"why": "FIRST; SECOND"}, without
+    module_only: the conflict is no longer the module's alone."""
     old = st["conflicts"].get(tid)
-    st["conflicts"][tid] = {"why": why if old is None else f"{old['why']}; {why}"}
+    if old is None:
+        st["conflicts"][tid] = dict({"why": why}, **({"module_only": True} if module_only else {}))
+    else:
+        st["conflicts"][tid] = {"why": f"{old['why']}; {why}"}
     later(h, event="conflict", tool_use_id=tid, why=why)
 
 
@@ -1970,7 +2046,13 @@ def resolve(cfg, args, h) -> int:
     operator"). With --executed, --input FILE gives the input of the call for the
     history, exactly where resolve --executed would give it null (a call known
     only by a mark without input, or a pending or unknown call whose input the
-    gate does not have); everywhere else it is refused and nothing changes."""
+    gate does not have); everywhere else it is refused and nothing changes.
+    Of a conflict, --executed gives the fact to the host module again: the answer
+    not_executed of a conflict that only the refusal of the module made at
+    PostToolUse (module_only) takes the call out of the history and records it as
+    not executed, and is refused for any other conflict; --not-executed gives the
+    fact of its history entry to the module, and ends the conflict only when the
+    module answers not_executed. Both then print "not executed ID: REASON"."""
     from decimal import Decimal
     import triel_host
     tid = args.id
@@ -2040,20 +2122,34 @@ def resolve(cfg, args, h) -> int:
                 later(h, event="marks removed", tool_use_id=tid, marks=names)
             save_state(cfg, st, then=(lambda: remove_marks(ks)) if ks else None)
 
+        def leave_history(x, why):
+            """The call in conflict was not executed: out of the history, its conflict
+            ends, recorded as not executed with the keys of its entry; the line is
+            printed once the state is written."""
+            st["history"] = [y for y in st["history"] if y is not x]
+            del st["conflicts"][tid]
+            keys = ("tool_name", "tool_input", "subject", "action", "decided", "data", "mapped")
+            not_executed(st, tid, {k: x[k] for k in keys if k in x}, why, h)
+            done()
+            print(f"not executed {tid}: {why}")
+            sys.stdout.flush()
+            return 0
+
         def refused_by_the_module():
             return Held([st["conflicts"][tid]["why"],
                          f"the conflict on the call {tid} is recorded; gate.py resolve {tid} "
                          "--executed --at TIME gives the fact to the module again"])
 
         if tid in st["conflicts"]:
-            if not args.executed:
+            x = next(x for x in st["history"] if x["tool_use_id"] == tid)
+            if args.not_executed and x.get("effect") is True:
                 raise Held([f"the call {tid} is in the history as executed; end the conflict "
                             "with --executed --at TIME"])
-            x = next(x for x in st["history"] if x["tool_use_id"] == tid)
             if args.input is not None:  # its input is in the history, null or not
                 raise Held([f"the call {tid} is in the history with its input; --input FILE is "
                             "only for a call that resolve --executed puts into the history"])
-            x["executed"] = triel_host.exact(at_time(x["decided"]))
+            if args.executed:
+                x["executed"] = triel_host.exact(at_time(x["decided"]))
             # The host module takes the fact again: the conflict may be that it did not take it.
             e = triel_host.execution_time(Decimal(x["decided"]), Decimal(x["executed"]))
             fact = {"tool_use_id": tid, "tool_name": x["tool_name"], "subject": x["subject"],
@@ -2063,13 +2159,25 @@ def resolve(cfg, args, h) -> int:
                 fact["mapped"] = json_copy(x["mapped"])
             if x.get("effect") is True:  # an effect that was not a call (record-effect)
                 fact["effect"] = True
-            try:
-                with quiet():
-                    host_module(cfg).executed(fact, cfg["host_options"])
-            except Exception as err:  # noqa: B902 - the conflict stays
-                raise Held([f"the host module did not take the execution: "
-                            f"{type(err).__name__}: {err}",
-                            f"the conflict on the call {tid} stays"]) from None
+            kind, said = ask_executed(cfg, fact)
+            if args.not_executed:  # the operator and the module agree, or the conflict stays
+                stays = (f"the conflict on the call {tid} stays; end it with gate.py resolve {tid} "
+                         "--executed --at TIME")
+                if kind == "taken":
+                    raise Held([f"the host module took the fact of the call {tid}: it was executed",
+                                stays])
+                if kind == "refused":
+                    raise Held([said, stays])
+                return leave_history(x, "resolve --not-executed; " + by_the_module(said))
+            if kind == "refused":
+                raise Held([said, f"the conflict on the call {tid} stays"])
+            if kind == "not_executed":
+                # Only a conflict that the refusal of the module alone made at a PostToolUse
+                # with the input of PreToolUse; the event or the operator said that any other
+                # call ran, and an effect that was not a call happened.
+                if st["conflicts"][tid].get("module_only") is not True or x.get("effect") is True:
+                    raise Held([module_says(said), f"the conflict on the call {tid} stays"])
+                return leave_history(x, by_the_module(said))
             del st["conflicts"][tid]
             later(h, event="resolved conflict", tool_use_id=tid, executed=x["executed"])
             done()

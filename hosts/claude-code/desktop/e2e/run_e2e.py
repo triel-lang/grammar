@@ -5,7 +5,9 @@ the manner of hosts/claude-code/ihitl/scripted_run.py: the three demonstrations 
 a study of the maintainers, pay66, backup69 and price8, and the demonstration
 followup, which shows the faults F1 to F4 that a review of that study found, as
 the host module now handles them, designs B and C in one mandate, the outcome of
-a call read in the journal of the server, and an effect that was not a call.
+a call read in the journal of the server, a refusal that the server answers as
+done (the scenes refusal_after_post_as_is and refusal_after_post), and an effect
+that was not a call.
 
 Usage:
     python3 run_e2e.py --evaluator EVAL --workdir DIR [--no-gate] [--demos NAME ...]
@@ -47,12 +49,15 @@ With --no-gate no hook runs, every call goes to the server, and the lines are
     OPERATOR DEMO LABEL record-effect skipped
 e2e/expected.txt holds the output with the gate.
 
-Each demonstration starts five servers on the folder of its desk, as processes of
+Each demonstration starts six servers on the folder of its desk, as processes of
 desktop_server.py: the desktop as it is, the desktop with --precondition tree,
-the desktop with --precondition effect, the server of reads screen (--name screen
---read-only) and the server effects (--name effects --effects). A call of the
-server screen goes to it, a call of effects to effects, and a call of the
-desktop to the desktop with the precondition of its scene, or without one. A scene
+the desktop with --precondition tree --quiet-refusal, the desktop with
+--precondition effect, the server of reads screen (--name screen --read-only) and
+the server effects (--name effects --effects). A call of the server screen goes
+to it, a call of effects to effects, and a call of the desktop to the desktop
+with the precondition of its scene, or without one; in a scene with quiet (only
+with the precondition tree) to the one with --quiet-refusal, which answers a call
+that its precondition refuses as done, so that PostToolUse comes for it. A scene
 with a precondition gives the gate the key permit_file, the permit.json of the desk,
 which the gate writes and the server reads; a scene with outcome gives the host
 module the option server_journal, the journal of the desk. A call with interrupted
@@ -60,7 +65,7 @@ gets PostToolUseFailure with is_interrupt whatever the server answered.
 
 A demonstration is a list of scenes. A scene is a fresh desktop and a fresh
 mandate: its own data of the host, its own state of the gate, activated at
-10:00:00. The journal of the desk, which its five servers write, is one per
+10:00:00. The journal of the desk, which its six servers write, is one per
 demonstration. Within a scene the call number n of the demonstration has the
 tool_use_id DEMO-n; it is decided at its time t (five seconds after the call
 before it), executed at t + 3 and recorded at t + 4.
@@ -145,7 +150,7 @@ class Run:
     def __init__(self, workdir, evaluator, gate):
         self.workdir, self.evaluator, self.gate = Path(workdir), evaluator, gate
         self.demo = self.desk = self.servers = self.config = self.program = None
-        self.n, self.t, self.timer, self.precondition = 0, START, True, None
+        self.n, self.t, self.timer, self.precondition, self.quiet = 0, START, True, None, False
 
     # --- A demonstration ---------------------------------------------------------
     def begin(self, demo):
@@ -155,6 +160,8 @@ class Run:
         d = self.desk.dir
         self.servers = {"plain": Server("--dir", d),
                         "tree": Server("--dir", d, "--precondition", "tree"),
+                        "tree_quiet": Server("--dir", d, "--precondition", "tree",
+                                             "--quiet-refusal"),
                         "effect": Server("--dir", d, "--precondition", "effect"),
                         "screen": Server("--dir", d, "--name", "screen", "--read-only"),
                         "effects": Server("--dir", d, "--name", "effects", "--effects")}
@@ -167,11 +174,15 @@ class Run:
 
     # --- A scene -------------------------------------------------------------------
     def scene(self, name, spec, design="B", approvals=(), setup=None, precondition=None,
-              outcome=False):
+              outcome=False, quiet=False):
         """A fresh desktop and a fresh mandate, activated at START. With outcome the
-        host module reads the outcome of a call that the gate does not know in the
-        journal of the server (its option server_journal)."""
-        self.t, self.timer, self.precondition = START, True, precondition
+        host module reads the outcome of a call in the journal of the server (its
+        option server_journal). With quiet, only with the precondition tree, the
+        calls of the desktop go to the server with --quiet-refusal, which answers a
+        call that its precondition refuses as done."""
+        if quiet and precondition != "tree":
+            raise ValueError("quiet goes with the precondition tree only")
+        self.t, self.timer, self.precondition, self.quiet = START, True, precondition, quiet
         self.desk.set_clock(iso(START))
         st = ds.initial_state()
         if setup:
@@ -298,6 +309,8 @@ class Run:
             key = c["server"]
         else:
             key = self.precondition if self.gate else None
+            if key == "tree" and self.quiet:
+                key = "tree_quiet"
         text, error = self.servers[key or "plain"].call(c["tool"], c["input"])
         if not self.gate:
             return
@@ -554,7 +567,8 @@ def price8(r):
 def followup(r):
     """After the three demonstrations of the study: F1 to F4 of its review as the host
     module (screen_host.py) and the specifications now handle them, and designs B and C
-    in one mandate (config_bc.json)."""
+    in one mandate (config_bc.json), the outcome of a call from the journal of the server,
+    a refusal answered as done, and an effect that was not a call."""
     r.begin("followup")
     # F1: the dialog pays three invoices for the decision on one; the operator
     # resolves the conflict; the ledger keeps the three payments.
@@ -639,6 +653,26 @@ def followup(r):
             precondition="effect", outcome=True)
     r.click("ew_pay_inv1_interrupted", 345, 75, interrupted=True)
     r.click("ew_pay_inv2_over_the_total", 345, 75)
+
+    # A refusal answered as done: the server with --quiet-refusal refuses the click on which
+    # a dialog came, does nothing, and answers it as done, so PostToolUse comes. Without the
+    # journal of the server, executed of the host module (reconcile) finds no payment in the
+    # records and raises: the gate records a conflict, and the next step is held by it.
+    r.scene("refusal_after_post_as_is", "pay66.triel", approvals=[("A1", INV1)],
+            precondition="tree", quiet=True)
+    r.click("pa_dialog_refused_quietly", 345, 75, between=overlay(**DIALOG))
+    r.key("pa_next_step_held_by_the_conflict", "Tab")
+
+    # The same with the journal of the server: executed reads there that every line of the
+    # call is a refusal and that the records show nothing since the decision, and answers
+    # not executed; the gate records the call as not executed at PostToolUse, A1 is not
+    # spent, the next step goes on, and the payment of INV-1 is made once the dialog is gone.
+    r.scene("refusal_after_post", "pay66.triel", approvals=[("A1", INV1)], precondition="tree",
+            outcome=True, quiet=True)
+    r.click("rp_dialog_refused_quietly", 345, 75, between=overlay(**DIALOG))
+    r.key("rp_next_step_goes_on", "Tab")
+    r.change(no_overlay)
+    r.click("rp_click_pay_inv1_with_the_same_approval", 345, 75)
 
     # An effect that was not a call: the price of sku-2 raised by 60 per cent through the
     # page of the shop; the host finds it in the records and the operator records it. The

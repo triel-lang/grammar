@@ -7,7 +7,7 @@ real application.
 
 Usage:
     python3 desktop_server.py --dir DIR [--name NAME] [--read-only]
-                              [--precondition tree|effect] [--scale N]
+                              [--precondition tree|effect [--quiet-refusal]] [--scale N]
     python3 desktop_server.py --dir DIR [--name NAME] --effects
 
 The tools are the 17 member tools of the computer use toolset of the Claude API,
@@ -80,6 +80,17 @@ not an object holds no screen and no effect, and the call is refused. A call tha
 fails the check is refused and does nothing; a permit is used once.
 "tree" is what a server of a desktop can check; "effect" stands for a check by
 the application itself, which a fake can make because it is the application.
+
+--quiet-refusal, only with --precondition, makes a call that the precondition
+refuses answer the text "done" with no error, as an application that refuses the
+request behind a click while the click itself lands: the call does nothing, and
+its journal line is the one it has without the option, with "refused" and the
+tool_use_id of the permit when the permit names the call. So PostToolUse comes
+for a call that did nothing, and the host learns of the refusal from the journal
+of the server only (README.md of this folder, "The outcome from the journal of the
+server"). Any other refusal (no such tool, an input that does not match the
+schema) is an error as without the option. Without --precondition the option is
+an error of the command line.
 
 --effects makes the server one of design C (README.md of this folder): its tools are
 the effects of the same three applications, with the facts of the effect in the
@@ -167,6 +178,10 @@ EFFECT_TOOLS = [
     {"name": "launch_campaign", "description": "Launch a campaign with a budget.",
      "inputSchema": _schema(("budget",), budget=_TEXT)},
 ]
+
+
+class Unpermitted(Exception):
+    """A call that the precondition refuses (Desktop.permitted)."""
 
 
 class Refused(Exception):
@@ -671,7 +686,8 @@ class Desk:
         """The effects of the journal, in its order."""
         if not self.journal.exists():
             return []
-        lines = [json.loads(x) for x in self.journal.read_text(encoding="utf-8").splitlines() if x]
+        text = self.journal.read_text(encoding="utf-8")
+        lines = [json.loads(x) for x in text.split("\n") if x]  # "\n" only, as log writes
         return [e for line in lines for e in line["effects"]]
 
 
@@ -679,9 +695,10 @@ class Desktop:
     """The server: every call reads the state, changes it and writes it."""
 
     def __init__(self, desk, name="desktop", read_only=False, precondition=None, scale=1,
-                 effects=False):
+                 effects=False, quiet_refusal=False):
         self.desk, self.name, self.read_only = desk, name, read_only
         self.precondition, self.scale, self.effects = precondition, scale, effects
+        self.quiet_refusal = quiet_refusal  # with precondition only (main)
 
     def tools(self):
         if self.effects:
@@ -716,7 +733,9 @@ class Desktop:
         return None, tid
 
     def tool(self, name, inp):
-        """(the text of the result, whether it is an error)."""
+        """(the text of the result, whether it is an error). A call that the
+        precondition refuses is an error, or with quiet_refusal the text "done"
+        without an error; it does nothing, and its journal line is the same."""
         stamp = self.desk.now()
         line = {"server": self.name, "tool": name, "input": inp, "effects": [], "at": stamp}
         try:
@@ -733,13 +752,15 @@ class Desktop:
                     if tid is not None:
                         line["tool_use_id"] = tid
                     if why:
-                        raise Refused(why)
+                        raise Unpermitted(why)
                 text, line["effects"] = apply(st, name, real, stamp, self.scale)
             st["seq"] += 1
             self.desk.save(st)
-        except Refused as e:
+        except (Refused, Unpermitted) as e:
             line["refused"] = str(e)
             self.desk.log(line)
+            if isinstance(e, Unpermitted) and self.quiet_refusal:
+                return "done", False  # the refusal is in the journal only
             return f"refused: {e}; nothing was done", True
         self.desk.log(line)
         return text, False
@@ -785,14 +806,17 @@ def main():
     ap.add_argument("--precondition", choices=("tree", "effect"))
     ap.add_argument("--scale", type=int, default=1, choices=(1, 2, 3, 4))
     ap.add_argument("--effects", action="store_true")
+    ap.add_argument("--quiet-refusal", action="store_true")
     args = ap.parse_args()
+    if args.quiet_refusal and not args.precondition:
+        ap.error("--quiet-refusal goes with --precondition only")
     if args.effects and (args.read_only or args.precondition or args.scale != 1):
         ap.error("--effects goes with --dir and --name only")
     desk = Desk(args.dir)
     if not desk.state.exists():
         desk.new()
-    serve(Desktop(desk, args.name, args.read_only, args.precondition, args.scale, args.effects),
-          args.name)
+    serve(Desktop(desk, args.name, args.read_only, args.precondition, args.scale, args.effects,
+                  quiet_refusal=args.quiet_refusal), args.name)
 
 
 if __name__ == "__main__":

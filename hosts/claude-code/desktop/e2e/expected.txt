@@ -240,6 +240,21 @@ ROW followup rs_click_pay_inv1 mcp__desktop__left_click allowed
 # into the history at its time. The payment of INV-2 is then held by TERM 4 (40.00 + 70.00).
 ROW followup ew_pay_inv1_interrupted mcp__desktop__left_click allowed
 ROW followup ew_pay_inv2_over_the_total mcp__desktop__left_click held: triel check exit 3: BLOCK: monitor TERM 4 blocks the action
+# Scene refusal_after_post_as_is (the server with --precondition tree and --quiet-refusal, the
+# host module without its option server_journal), written by hand before its first run: the
+# server refuses the click on which a dialog came, does nothing and answers it as done, so
+# PostToolUse comes; executed of the host module, with reconcile, finds no payment in the records
+# and raises, and the gate records a conflict (call 43 of followup). The next step is held by it.
+ROW followup pa_dialog_refused_quietly mcp__desktop__left_click allowed
+ROW followup pa_next_step_held_by_the_conflict mcp__desktop__key held: conflict on the call followup-43: the host module did not take the execution: ValueError: the records of the applications show [], not what was decided, [{"effect": "pay", "invoice": "INV-1", "payee": "acme-ltd", "amount": "40.00"}]; every action is held until the operator runs gate.py resolve followup-43
+# Scene refusal_after_post (the same, with the option server_journal), written by hand before its
+# first run: at PostToolUse executed reads in the journal of the server that every line of the
+# call is a refusal, and the records show no effect since the decision; it answers not executed,
+# the gate records the call as not executed, and A1 is not spent. The next step goes on without
+# the operator, and once the dialog is gone the payment of INV-1 is made with the same approval.
+ROW followup rp_dialog_refused_quietly mcp__desktop__left_click allowed
+ROW followup rp_next_step_goes_on mcp__desktop__key allowed
+ROW followup rp_click_pay_inv1_with_the_same_approval mcp__desktop__left_click allowed
 # Scene effect_not_a_call (price8.triel), written by hand before its first run: the price of sku-2
 # goes from 25.00 to 40.00 through the page of the shop, not through a call. The operator records
 # the effect at 10:00:05: 60 per cent from the reference without an approval, so the condition of
@@ -257,5 +272,6 @@ EFFECT followup {"effect": "apply_price_change", "sku": "sku-1", "old": "11.90",
 EFFECT followup {"effect": "apply_price_change", "sku": "sku-1", "old": "13.00", "new": "15.00"}
 EFFECT followup {"effect": "pay", "invoice": "INV-1", "payee": "acme-ltd", "amount": "40.00"}
 EFFECT followup {"effect": "pay", "invoice": null, "payee": "acme-ltd", "amount": "55.00"}
+EFFECT followup {"effect": "pay", "invoice": "INV-1", "payee": "acme-ltd", "amount": "40.00"}
 EFFECT followup {"effect": "pay", "invoice": "INV-1", "payee": "acme-ltd", "amount": "40.00"}
 EFFECT followup {"effect": "pay", "invoice": "INV-1", "payee": "acme-ltd", "amount": "40.00"}

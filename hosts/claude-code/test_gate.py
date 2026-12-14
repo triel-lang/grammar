@@ -3133,15 +3133,14 @@ def test_resolve_with_marks_a_conflict_executed(m):
 
 
 def test_resolve_with_marks_refusals_keep_the_marks(m):
-    """A conflict with --not-executed, the call in the history with --not-executed, and the
-    mark of PostToolUse of a call recorded as not executed with --not-executed: each is
-    refused, and the marks stay byte for byte. A gate that removes the marks when it refuses
-    fails it, and so does one whose --not-executed drops the mark of PostToolUse."""
+    """A conflict with --not-executed (the host module takes the fact again) and the call in
+    the history with --not-executed: each is refused, and the marks stay byte for byte. A
+    gate that removes the marks when it refuses fails it."""
     conflict_of_t1(m)
     path = put_mark(m, "t1", "failure", "2026-11-13T09:10:03Z")
     before = path.read_bytes()
     assert resolve(m, "t1", "--not-executed") == (2, held(
-        "the call t1 is in the history as executed; end the conflict with --executed --at TIME"))
+        "the host module took the fact of the call t1: it was executed"))
     assert path.exists() and path.read_bytes() == before
     assert resolve(m, "t1", "--executed", "--at", "2026-11-13T09:10:01Z") == (0, "")
     path = put_mark(m, "t1", "failure", "2026-11-13T09:10:03Z")

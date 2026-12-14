@@ -25,7 +25,9 @@ module has neither: README.md, "The host module"):
       without a value. The gate may give the same fact twice; each file
       that the module writes remembers the tool_use_ids it has taken, and a
       fact given again adds only what a file does not have yet, except the
-      time of execution, which follows the last fact.
+      time of execution, which follows the last fact. It returns None, the
+      fact taken: a host module may also answer {"outcome": "not_executed"}
+      (README.md, "The outcome of a call"), which this one never does.
 
 The options are the host_options of the configuration, in one of two forms.
 

@@ -827,13 +827,22 @@ def test_screen_approval_binds_to_the_effect_not_to_the_point(tmp_path):
     """An approval names an effect. The click on the button that has this effect
     is approved wherever the button is; a click at the point where the button was
     is not; the approval is spent by the execution of the effect and revoked by
-    its id, in design A as in design B. A module that binds an approval to a
-    coordinate, or to the tool, fails it."""
+    its id, in design A as in design B. An approval of another effect whose text
+    has U+2028, U+2029 and U+0085 raw in its line, as the channel may write it,
+    is read, and does not stop the reading of the file. A module that binds an
+    approval to a coordinate, or to the tool, or that splits the file at those
+    characters, whether it then stops or skips the pieces, fails it."""
     for design, spec in (("B", "pay66.triel"), ("A", "pay66_a.triel")):
         desk = new_desk(tmp_path / design, None, T5)
         opts = options(tmp_path / design, desk, design, reconcile=True)
         factors = factors_of(spec)
         approve(opts, "a3", PAY3, "2026-12-11T09:59:00Z")
+        with open(opts["approvals_file"], "a", encoding="utf-8") as f:  # raw, as the channel may write
+            f.write(json.dumps({"type": "approval", "id": "a0", "granted": "2026-12-11T09:58:00Z",
+                                "effect": dict(PAY2, memo="one\u2028two\u2029three\x85four")},
+                               ensure_ascii=False) + "\n")
+        got = sh._approvals(opts)
+        assert got is not None and [a["id"] for a in got[0]] == ["a3", "a0"]
 
         def ask(x, y, tid, now=T5):
             return sh.answers(call_of(design, *click(x, y), opts, tid), now, factors, opts)
@@ -1607,8 +1616,9 @@ def test_screen_outcome_from_the_journal_of_the_server(tmp_path):
     writes from the permit: a refused call was not executed; a call that the server
     ran was executed at the time of its line, effect or not; a call without a line,
     and any call without the option, has no outcome that the module can tell
-    (None). The last line of the call counts. A module that takes a call without a
-    line for one not executed fails it, and so do one that reads the effects of the
+    (None). A later line of the call that the server ran counts, as every line of
+    the call does. A module that takes a call without a line for one not executed
+    fails it, and so do one that reads the effects of the
     line (a step has none and was executed) and one that reads a line of another
     call."""
     desk = new_desk(tmp_path, None, START)
@@ -1683,3 +1693,257 @@ def test_screen_size_exact_and_effect_not_a_call(tmp_path):
     ledger = json.loads(Path(opts["ledger_file"]).read_text())
     assert ledger["executed"]["u2"] == {"effect": effect, "time": "2026-12-11T10:00:05Z"}
     assert ledger["spent"] == {"P9": "u2"} and ledger["reference"]["sku-1"] == "10.00"
+
+
+def journal_line(desk, tid, at, refused=None, effects=()):
+    """A line of the call tid in the journal of the server, as a server with a
+    precondition writes it."""
+    x = {"server": "desktop", "tool": "left_click", "input": {"coordinate": [345, 75]},
+         "effects": list(effects), "at": at, "tool_use_id": tid}
+    if refused is not None:
+        x["refused"] = refused
+    with open(desk.journal, "a", encoding="utf-8") as f:
+        f.write(json.dumps(x) + "\n")
+
+
+def typed_line(desk, tid, text):
+    """A line of the call tid of the tool type, written as the server writes it
+    (Desk.log): ensure_ascii off, so that the text stands raw in the line, which
+    ends with "\n"."""
+    x = {"server": "desktop", "tool": "type", "input": {"text": text}, "effects": [],
+         "at": "2026-12-11T10:00:02Z", "tool_use_id": tid}
+    with open(desk.journal, "a", encoding="utf-8") as f:
+        f.write(json.dumps(x, ensure_ascii=False) + "\n")
+
+
+def test_screen_outcome_reads_every_line_of_the_call(tmp_path):
+    """outcome with the option server_journal reads every line of the call, since
+    one call can make several: a line is a refusal when it has "refused" and no
+    effect; a call whose every line is a refusal was not executed, with the
+    refusal of its last line; any other was executed, at the latest time of its
+    lines that are not refusals, and is None when one of those times cannot be
+    read; a line with "refused" and effects did something. A journal with a line
+    that is not a JSON object cannot be read: None for every call. It fails on a
+    module that reads the last line only, on one that takes the time of the first
+    executed line, and on one that skips a line that is not JSON."""
+    desk = new_desk(tmp_path, None, START)
+    opts = options(tmp_path, desk, server_journal=str(desk.journal))
+
+    def told(tid):
+        return sh.outcome({"tool_use_id": tid}, opts)
+
+    journal_line(desk, "a", "2026-12-11T10:00:03Z", effects=[PAY1])
+    journal_line(desk, "a", "2026-12-11T10:00:04Z", refused="the screen changed")
+    journal_line(desk, "b", "2026-12-11T10:00:03Z", refused="no permit")
+    journal_line(desk, "b", "2026-12-11T10:00:05Z")
+    journal_line(desk, "b", "2026-12-11T10:00:07Z", effects=[PAY1])
+    journal_line(desk, "c", "2026-12-11T10:00:03Z", refused="no permit")
+    journal_line(desk, "c", "2026-12-11T10:00:04Z", refused="the screen changed")
+    journal_line(desk, "d", "not a time", effects=[PAY1])
+    journal_line(desk, "d", "2026-12-11T10:00:04Z", refused="no permit")
+    journal_line(desk, "f", "2026-12-11T10:00:05Z", refused="half done", effects=[PAY1])
+    a = told("a")
+    assert a["outcome"] == "executed" and a["at"].isoformat() == "2026-12-11T10:00:03+00:00"
+    b = told("b")
+    assert b["outcome"] == "executed" and b["at"].isoformat() == "2026-12-11T10:00:07+00:00"
+    assert told("c") == {"outcome": "not_executed",
+                         "why": "the server refused the call: the screen changed"}
+    assert told("d") is None and told("e") is None
+    f = told("f")
+    assert f["outcome"] == "executed" and f["at"].isoformat() == "2026-12-11T10:00:05+00:00"
+    # A text with U+2028, U+2029 or U+0085 stands raw in a line of another call, which
+    # ends at "\n" only: the journal can still be read, and so can Desk.effects.
+    for i, c in enumerate("\u2028\u2029\u0085"):
+        typed_line(desk, f"g{i}", f"a{c}b")
+    assert told("a") == a and told("b") == b and told("f") == f
+    assert told("c") == {"outcome": "not_executed",
+                         "why": "the server refused the call: the screen changed"}
+    assert told("d") is None and told("g0")["outcome"] == "executed"
+    assert desk.effects() == [PAY1] * 4
+    with open(desk.journal, "a", encoding="utf-8") as fh:
+        fh.write("not json\n")
+    assert told("c") is None and told("a") is None
+    desk.journal.write_text(desk.journal.read_text().replace("not json\n", "[1, 2]\n"))
+    assert told("c") is None
+
+
+def test_screen_executed_not_executed_from_the_journal(tmp_path):
+    """executed with the option server_journal: when every line of the call in the
+    journal of the server is a refusal and the call did nothing, it answers
+    {"outcome": "not_executed", "why": "the server refused the call: REFUSAL"},
+    the ledger keeps no entry of the call, and the approval of its decision that
+    the call spent is given back. Not so, and the fact is taken as without the
+    option: without the option (with reconcile it then raises and the approval is
+    spent; given again with the option, the entry and the approval go), with one
+    line that is not a refusal, for an effect that was not a call, when an entry
+    of an earlier fact had records that showed something (effects that are not
+    empty, or records that matched the decision), and with reconcile when the
+    records show an effect since the decision. An approval of the decision that
+    another call spent stays spent; a ledger that cannot be read raises. It fails
+    on a module that answers not executed when one line of several is a refusal,
+    on one that leaves the approval spent, on one that gives back the approval of
+    the decision when another call spent it, on one that gives back the
+    approvals of effects that the records showed, on one that does not compare
+    the records, and on one that answers so for an effect."""
+    desk = new_desk(tmp_path, None, T5)
+    approve(options(tmp_path, desk), "A1", PAY1, "2026-12-11T09:59:00Z")
+    opts = options(tmp_path, desk, reconcile=True, server_journal=str(desk.journal))
+    plain = {k: v for k, v in opts.items() if k != "server_journal"}
+    factors = factors_of("pay66.triel")
+    ledger_file = Path(opts["ledger_file"])
+    refused = {"outcome": "not_executed", "why": "the server refused the call: the screen changed"}
+
+    def ledger():
+        return json.loads(ledger_file.read_text(encoding="utf-8"))
+
+    def decide(tid, effect=False):
+        call = call_of("B", *click(345, 75), opts, tid)
+        if effect:
+            call["effect"] = True
+        sh.answers(call, T5, factors, opts)
+
+    def fact(tid, **more):
+        return dict({"tool_use_id": tid, "time": "2026-12-11T10:00:08Z"}, **more)
+
+    decide("r1")
+    assert ledger()["decided"]["r1"]["approval"] == "A1"
+    typed_line(desk, "g1", "a\u2028b")  # a line of another call: one line
+    journal_line(desk, "r1", "2026-12-11T10:00:06Z", refused="no permit")
+    journal_line(desk, "r1", "2026-12-11T10:00:07Z", refused="the screen changed")
+    assert sh.executed(fact("r1"), opts) == refused
+    assert "r1" not in ledger()["executed"] and ledger()["spent"] == {}
+    with pytest.raises(ValueError, match="not what was decided"):  # without the option
+        sh.executed(fact("r1"), plain)
+    assert ledger()["spent"] == {"A1": "r1"} and ledger()["executed"]["r1"]["effects"] == []
+    assert sh.executed(fact("r1"), opts) == refused  # given again with the option
+    assert "r1" not in ledger()["executed"] and ledger()["spent"] == {}
+    # One line of several is not a refusal: the call ran.
+    decide("r2")
+    ds.Desktop(desk).tool("left_click", {"coordinate": [345, 75]})  # pays INV-1
+    journal_line(desk, "r2", "2026-12-11T10:00:06Z", refused="no permit")
+    journal_line(desk, "r2", "2026-12-11T10:00:07Z", effects=[PAY1])
+    assert sh.executed(fact("r2"), opts) is None
+    assert ledger()["executed"]["r2"]["effect"] == PAY1 and ledger()["spent"] == {"A1": "r2"}
+    # Without reconcile too: a refusal, then a line that is not one, though the records
+    # show nothing (a call can do something that no record shows); the call ran.
+    unreconciled = {k: v for k, v in opts.items() if k != "reconcile"}
+    decide("r9")
+    journal_line(desk, "r9", "2026-12-11T10:00:06Z", refused="no permit")
+    journal_line(desk, "r9", "2026-12-11T10:00:07Z")
+    assert sh.executed(fact("r9"), unreconciled) is None and "r9" in ledger()["executed"]
+    # An effect that was not a call, refused lines or not.
+    decide("e1", effect=True)
+    journal_line(desk, "e1", "2026-12-11T10:00:07Z", refused="no permit")
+    assert sh.executed(fact("e1", effect=True), opts) is None and "e1" in ledger()["executed"]
+    # An earlier entry whose records showed effects: they happened.
+    decide("r5")
+    x = ledger()
+    x["executed"]["r5"] = {"effect": PAY2, "time": "2026-12-11T10:00:08Z", "effects": [PAY2]}
+    x["spent"]["A2"] = "r5"
+    ledger_file.write_text(json.dumps(x), encoding="utf-8")
+    journal_line(desk, "r5", "2026-12-11T10:00:07Z", refused="no permit")
+    assert sh.executed(fact("r5"), opts) is None
+    assert ledger()["executed"]["r5"]["effects"] == [PAY2] and ledger()["spent"]["A2"] == "r5"
+    # An earlier entry whose records matched the decision.
+    decide("r8")
+    x = ledger()
+    x["decided"]["r8"]["approval"] = "A8"
+    x["executed"]["r8"] = {"effect": x["decided"]["r8"]["effect"], "time": "2026-12-11T10:00:08Z"}
+    x["spent"]["A8"] = "r8"
+    ledger_file.write_text(json.dumps(x), encoding="utf-8")
+    journal_line(desk, "r8", "2026-12-11T10:00:07Z", refused="no permit")
+    assert sh.executed(fact("r8"), opts) is None
+    assert "r8" in ledger()["executed"] and ledger()["spent"]["A8"] == "r8"
+    # The approval of the decision spent by another call stays spent.
+    decide("r6")
+    x = ledger()
+    x["decided"]["r6"]["approval"] = "A1"
+    ledger_file.write_text(json.dumps(x), encoding="utf-8")
+    journal_line(desk, "r6", "2026-12-11T10:00:07Z", refused="the screen changed")
+    assert sh.executed(fact("r6"), opts) == refused and ledger()["spent"]["A1"] == "r2"
+    # With reconcile, records that show an effect since the decision.
+    decide("r7")
+    desk.change(lambda st: st["apps"]["pay"]["payments"].append(
+        {"invoice": "INV-3", "payee": "initech", "amount": "10.00", "time": T5}))
+    journal_line(desk, "r7", "2026-12-11T10:00:07Z", refused="no permit")
+    with pytest.raises(ValueError, match="not what was decided"):
+        sh.executed(fact("r7"), opts)
+    assert ledger()["executed"]["r7"]["effects"] == [PAY3]
+    # A ledger that cannot be read raises.
+    journal_line(desk, "r3", "2026-12-11T10:00:07Z", refused="no permit")
+    ledger_file.write_text("{not json")
+    with pytest.raises(ValueError):
+        sh.executed(fact("r3"), opts)
+
+
+def test_screen_server_quiet_refusal(tmp_path):
+    """desktop_server.py with --precondition and --quiet-refusal answers a call that
+    the precondition refuses with the text done and no error, as an application
+    that refuses the request behind a click that lands: the call does nothing (no
+    file of the desk changes but the journal), and its journal line has "refused"
+    and the tool_use_id of the permit. A call that the precondition allows runs; a
+    refusal that is not of the precondition (no such tool, an input that does not
+    match the schema) is an error as without the option, and without the option a
+    refusal of the precondition is an error. --quiet-refusal without
+    --precondition is an error of the command line. A call that the precondition
+    effect refuses is answered done in the same way, and does nothing. It fails on a server that runs the refused call, on one
+    that runs it under the precondition effect, and on one that answers every
+    refusal as done."""
+    inp = {"coordinate": [345, 75]}
+    desk = new_desk(tmp_path, None, T5)
+    opts = options(tmp_path, desk)
+    server = ds.Desktop(desk, precondition="tree", quiet_refusal=True)
+
+    def files():
+        return [p.read_bytes() for p in (desk.state, desk.screen, desk.records)]
+
+    def permit(tid):
+        m = sh.mapped(mcall("mcp__desktop__left_click", inp), opts)
+        e = m["tool_input"]["effect"]
+        desk.permit.write_text(json.dumps({
+            "tool_use_id": tid, "tool_name": "mcp__desktop__left_click", "tool_input": inp,
+            "host": {"screen": view_of(desk), "effects": [e] if e else []}}))
+
+    def last():
+        return json.loads(desk.journal.read_text().splitlines()[-1])
+
+    permit("q1")
+    desk.change(overlay(PAY_ALL))  # a dialog on top after the decision
+    before = files()
+    assert server.tool("left_click", inp) == ("done", False)
+    assert files() == before and desk.effects() == []
+    assert last()["refused"] == "the screen changed since the decision"
+    assert last()["tool_use_id"] == "q1" and last()["effects"] == []
+    assert server.tool("left_click", inp) == ("done", False)  # no permit: quiet as well
+    assert last()["refused"] == "no permit of the gate for this call" and desk.effects() == []
+    text, error = server.tool("no_such_tool", {})
+    assert error and text == "refused: no such tool; nothing was done"
+    text, error = server.tool("left_click", {"coordinate": [345, 75], "button": "left"})
+    assert (text, error) == ("refused: the input does not match the schema of the tool; nothing "
+                             "was done", True) and files() == before
+    loud = ds.Desktop(desk, precondition="tree")
+    permit("q2")
+    desk.change(lambda st: st.update(overlay=[]))
+    assert loud.tool("left_click", inp) == (
+        "refused: the screen changed since the decision; nothing was done", True)
+    # Under the precondition effect as well: the permit names another effect than the click's.
+    by_effect = ds.Desktop(desk, precondition="effect", quiet_refusal=True)
+    desk.permit.write_text(json.dumps({
+        "tool_use_id": "q4", "tool_name": "mcp__desktop__left_click", "tool_input": inp,
+        "host": {"screen": view_of(desk), "effects": [PAY2]}}))
+    before = files()
+    assert by_effect.tool("left_click", inp) == ("done", False)
+    assert files() == before and desk.effects() == []
+    assert last()["refused"] == "the call would not have the effect that was decided"
+    assert last()["tool_use_id"] == "q4" and last()["effects"] == []
+    permit("q3")
+    assert server.tool("left_click", inp) == ("done", False) and desk.effects() == [PAY1]
+    assert last()["tool_use_id"] == "q3" and "refused" not in last()
+    r = subprocess.run([sys.executable, "-I", str(HERE / "desktop_server.py"), "--dir",
+                        str(tmp_path / "other"), "--quiet-refusal"], input="",
+                       capture_output=True, text=True)
+    assert r.returncode == 2 and "--quiet-refusal" in r.stderr
+    r = subprocess.run([sys.executable, "-I", str(HERE / "desktop_server.py"), "--dir",
+                        str(tmp_path / "other"), "--precondition", "tree", "--quiet-refusal"],
+                       input="", capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
