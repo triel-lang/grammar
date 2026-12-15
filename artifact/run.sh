@@ -177,7 +177,7 @@ tests() {
 parse_examples() {
   python3 parser/triel_parser.py --check-ambiguity \
     examples/*.triel examples/eudi/*.triel examples/semantics/*.triel examples/core/*.triel \
-    examples/core/derived/*.triel examples/quantum_era/*.triel
+    examples/core/derived/*.triel examples/quantum_era/*.triel examples/short_lets/*.triel
 }
 
 ambiguity_tests() {
@@ -206,12 +206,14 @@ paper_theorems() {
 
 # evaluator.yml: the conformance suite (examples/core/conformance) with the
 # reference implementation, on both levels, the cases of derived factors, and
-# the scenarios of the worked examples of examples/quantum_era.
+# the scenarios of the worked examples of examples/quantum_era and of
+# examples/short_lets.
 conformance() {
   python3 examples/core/conformance/run.py --level verdicts || return 1
   python3 examples/core/conformance/run.py --level monitor || return 1
   python3 examples/core/derived/run.py || return 1
-  python3 examples/quantum_era/run.py --workdir "$SCRATCH/quantum_era"
+  python3 examples/quantum_era/run.py --workdir "$SCRATCH/quantum_era" || return 1
+  python3 examples/short_lets/run.py --workdir "$SCRATCH/short_lets"
 }
 
 # evaluator.yml: manifest.json names the committed evaluator, every scenario,
@@ -263,7 +265,8 @@ EOF
 # passes on both levels; a command that prints nothing fails on both levels; a
 # command that prints the expected outputs without the MONITOR lines passes on
 # the level verdicts and fails on the level monitor. Then the two probes of
-# examples/quantum_era/run.py and the probe of examples/core/derived/run.py.
+# examples/quantum_era/run.py and of examples/short_lets/run.py, and the probe
+# of examples/core/derived/run.py.
 conformance_self_check() {
   local level
   for level in verdicts monitor; do
@@ -295,7 +298,18 @@ conformance_self_check() {
   fi
   [ "$(tail -n 1 "$SCRATCH/quantum_era.txt")" = "$all4" ] || { echo "on the probe scenarios, not every script failed"; return 1; }
   [ "$(grep -c -E '^FAIL probe_written_block( |$)' "$SCRATCH/quantum_era.txt")" = 4 ] || { echo "not every script failed on its probe scenario"; return 1; }
-  echo "self-check: the probes of examples/core/derived/run.py and examples/quantum_era/run.py failed, as they must"
+  local both="NOT as expected: london.py, paris.py"
+  if python3 examples/short_lets/run.py --first --evaluator /bin/true --workdir "$SCRATCH/short_lets_first" > "$SCRATCH/short_lets.txt"; then
+    echo "examples/short_lets/run.py passed an evaluator that prints nothing"; return 1
+  fi
+  [ "$(tail -n 1 "$SCRATCH/short_lets.txt")" = "$both" ] || { echo "with an evaluator that prints nothing, not both scripts of examples/short_lets failed"; return 1; }
+  [ "$(grep -c -E '^FAIL (l_happy|p_happy)( |$)' "$SCRATCH/short_lets.txt")" = 2 ] || { echo "with an evaluator that prints nothing, not both scripts of examples/short_lets failed on their first scenario"; return 1; }
+  if python3 examples/short_lets/run.py --probe --workdir "$SCRATCH/short_lets_probe" > "$SCRATCH/short_lets.txt"; then
+    echo "examples/short_lets/run.py passed the probe scenarios"; return 1
+  fi
+  [ "$(tail -n 1 "$SCRATCH/short_lets.txt")" = "$both" ] || { echo "on the probe scenarios, not both scripts of examples/short_lets failed"; return 1; }
+  [ "$(grep -c -E '^FAIL probe_written_block( |$)' "$SCRATCH/short_lets.txt")" = 2 ] || { echo "not both scripts of examples/short_lets failed on their probe scenario"; return 1; }
+  echo "self-check: the probes of examples/core/derived/run.py, examples/quantum_era/run.py and examples/short_lets/run.py failed, as they must"
 }
 
 # isabelle.yml: the theories of formal/core/ROOT, read as tools/make_afp_copy.sh
@@ -416,7 +430,7 @@ excerpts=$(sed -nE 's/^All ([0-9]+) excerpts conform to the grammar\.$/\1/p' "$R
   printf '%-44s %s\n' "scenarios matching .expected" "${scn_ok:-0} of $scn_total"
   printf '%-44s %s\n' "examples accepted by the core" "${ex_accepted:-0} of ${ex_total:-0}"
   printf '%-44s %s\n' "translator and driver tests (pytest)" "${tests_line:-?}"
-  printf '%-44s %s\n' "examples parsed with one derivation" "${parsed:-0} of $(ls "$WORK"/examples/*.triel "$WORK"/examples/{eudi,semantics,core,core/derived,quantum_era}/*.triel | wc -l)"
+  printf '%-44s %s\n' "examples parsed with one derivation" "${parsed:-0} of $(ls "$WORK"/examples/*.triel "$WORK"/examples/{eudi,semantics,core,core/derived,quantum_era,short_lets}/*.triel | wc -l)"
   printf '%-44s %s\n' "ambiguity regression checks passed" "${ambiguity:-0}"
   printf '%-44s %s\n' "document excerpts conforming to the grammar" "${excerpts:-0}"
   printf '%-44s %s\n' "wall-clock time" "$total_seconds s"

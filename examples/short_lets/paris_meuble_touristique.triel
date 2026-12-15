@@ -1,0 +1,50 @@
+-- Worked example: an AI agent lets a Paris flat as a furnished tourist let on
+-- several platforms, and the host keeps one trace per flat, with the nights of
+-- every platform. The rules in words, their sources and the readings taken are
+-- in README.md of this folder, from the pages of the City of Paris: 90 days a
+-- year for a main residence; any other home needs a change-of-use permit from
+-- the first night; registration always.
+--
+-- A night is the act let_night, which the host writes when it gives the guest
+-- access for that night. Two readings, not the words of the source: the year is
+-- the calendar year in Paris time, and a day of the limit is a night let.
+--
+-- The calendar year is the window PER 365 DAYS OFFSET 335 HOURS, whose periods
+-- all have one fixed length of 365 days. Its periods start at 23:00 UTC on 31
+-- December 2026 and on 31 December 2027 (midnight in Paris on 1 January 2027
+-- and on 1 January 2028); the period that starts on 1 January 2028, a leap year,
+-- ends on 30 December 2028, and the next one starts at 23:00 UTC on 30 December
+-- 2028 (midnight in Paris on 31 December 2028).
+
+SPECIFICATION paris_meuble_touristique VERSION 0.1.0
+
+SUBJECTS {
+  owner : PARTY,
+  agent : SYSTEM
+}
+
+TERMS {
+  -- 1. registration, its number in every listing
+  agent MUST_NOT let_night WHEN NOT registered;
+  agent ON_BREACH NOTIFY owner;
+  -- 2. a main residence: no more than 90 nights in a calendar year
+  agent MUST_NOT let_night WHEN primary_residence AND nights_year >= 90;
+  agent ON_BREACH NOTIFY owner;
+  -- 3. any other home: not a night without a change-of-use permit
+  agent MUST_NOT let_night WHEN NOT primary_residence AND NOT change_of_use_permit;
+  agent ON_BREACH NOTIFY owner
+}
+
+FACTORS {
+  registered           : Boolean METADATA,
+  primary_residence    : Boolean METADATA,
+  change_of_use_permit : Boolean METADATA
+}
+
+DERIVED {
+  nights_year := COUNT ON agent let_night PER 365 DAYS OFFSET 335 HOURS
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

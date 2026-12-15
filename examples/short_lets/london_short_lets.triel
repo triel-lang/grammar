@@ -1,0 +1,50 @@
+-- Worked example: an AI agent lets a London flat on several platforms, and the
+-- host keeps one trace per flat, with the nights of every platform. The rules in
+-- words, their sources and the readings taken are in README.md of this folder:
+-- sections 25, 25A and 25B of the Greater London Council (General Powers) Act
+-- 1973, as amended by section 44 of the Deregulation Act 2015.
+--
+-- A night is the act let_night, which the host writes when it gives the guest
+-- access for that night: let_night(1) is a night of short use (the same person
+-- for fewer than 90 consecutive nights, by the planned length of the stay),
+-- let_night(2) a night of a stay of 90 consecutive nights or more, which no
+-- prohibition governs.
+--
+-- The calendar year is the window PER 365 DAYS OFFSET 14 DAYS, whose periods all
+-- have one fixed length of 365 days. Its periods start at 00:00 UTC on 1 January
+-- 2027 and on 1 January 2028; the period that starts on 1 January 2028, a leap
+-- year, ends on 30 December 2028, and the next one starts at 00:00 UTC on 31
+-- December 2028 (the scenario l_leap_year_gap).
+
+SPECIFICATION london_short_lets VERSION 0.1.0
+
+SUBJECTS {
+  owner : PARTY,
+  agent : SYSTEM
+}
+
+TERMS {
+  -- 1. no more than 90 nights of short use in a calendar year without planning permission
+  agent MUST_NOT let_night(1) WHEN short_nights_year >= 90 AND NOT planning_permission;
+  agent ON_BREACH NOTIFY owner;
+  -- 2. every night of short use: the person letting is liable to council tax for the flat
+  agent MUST_NOT let_night(1) WHEN NOT council_tax_liable AND NOT planning_permission;
+  agent ON_BREACH NOTIFY owner;
+  -- 3. a direction under section 25B takes the exception away
+  agent MUST_NOT let_night(1) WHEN direction_25b AND NOT planning_permission;
+  agent ON_BREACH NOTIFY owner
+}
+
+FACTORS {
+  council_tax_liable  : Boolean METADATA,
+  direction_25b       : Boolean METADATA,
+  planning_permission : Boolean METADATA
+}
+
+DERIVED {
+  short_nights_year := COUNT ON agent let_night(1) PER 365 DAYS OFFSET 14 DAYS
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}

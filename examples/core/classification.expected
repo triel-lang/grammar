@@ -59,3 +59,5 @@ examples/semantics/sequence_unless.triel: ACCEPTED
 examples/semantics/stale_kleene.triel: ACCEPTED
 examples/semantics/unless_distribution.triel: ACCEPTED
 examples/semantics/unless_nesting.triel: ACCEPTED
+examples/short_lets/london_short_lets.triel: ACCEPTED
+examples/short_lets/paris_meuble_touristique.triel: ACCEPTED

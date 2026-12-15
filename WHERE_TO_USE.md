@@ -43,6 +43,16 @@ The facts of a signature, a balance or an approval come from the host; TRIEL doe
 
 Checked by: the 78 scenarios of `migration_ethereum.py`, `migration_bitcoin.py`, `trading.py` and `joint.py`, run by [`examples/quantum_era/run.py`](examples/quantum_era/run.py), for example `eth_after_retirement_algorithms`, `btc_phase_b_rescue`, `turnover_day` and `joint_held_not_counted`.
 
+## Nights of short lets capped by a city
+
+[`examples/short_lets/`](examples/short_lets/README.md) holds the caps of two cities on the nights of short lets, for an agent that lets a flat on several platforms, with one trace per flat: London, after sections 25 to 25B of the Greater London Council (General Powers) Act 1973 as amended by the Deregulation Act 2015, and Paris, after the pages of the City of Paris. The rules are readings of these sources, which the README names.
+
+- [`london_short_lets.triel`](examples/short_lets/london_short_lets.triel): without planning permission, a night of short use is held after 90 such nights in the calendar year, when the person letting is not liable to council tax for the flat, and under a direction under section 25B. A night of a stay of 90 nights or more is governed by none of them, and the evaluator gives no decision on it.
+- [`paris_meuble_touristique.triel`](examples/short_lets/paris_meuble_touristique.triel): a night is held without registration, after 90 nights in the calendar year for a main residence, and for any other home without a change-of-use permit.
+- The nights of every platform are counted together. The calendar year is a window of periods of 365 days: its periods are exact for 2027, but in the leap year 2028 a new period starts on 31 December, so after 90 nights from 2 October 2028 the night of 31 December 2028 is not held. The README names this gap of the language.
+
+Checked by: the 24 scenarios of `london.py` and `paris.py`, run by [`examples/short_lets/run.py`](examples/short_lets/run.py), for example `l_two_platforms`, `l_long_stay_after_limit`, `p_new_year` and `l_leap_year_gap`.
+
 ## Notification deadlines set by regulation
 
 [`examples/core/gdpr_art33_notification.triel`](examples/core/gdpr_art33_notification.triel) is a stylised reading of Article 33 of the GDPR: the controller must notify the supervisory authority within 72 hours of becoming aware of a personal data breach. A missed deadline is a breach that stays on record; a notification within the next 7 days cures it (`BREACHED … CURE FULFILLED`), and a cure window that passes without one is a second, final breach.
@@ -110,6 +120,7 @@ On every push to `main`, CI ([`.github/workflows/`](.github/workflows)):
 - compares the list of examples that the translator accepts into the core with [`examples/core/classification.expected`](examples/core/classification.expected) (`evaluator.yml`);
 - runs every scenario of [`examples/core/scenarios/`](examples/core/scenarios) and compares its report with the expected report (`evaluator.yml`);
 - runs the scenarios of the worked examples of [`examples/quantum_era/`](examples/quantum_era/README.md), each with the outcome written for every action and obligation (`evaluator.yml`);
+- runs the scenarios of the worked example of [`examples/short_lets/`](examples/short_lets/README.md), each with the outcome written for every night (`evaluator.yml`);
 - runs the tests of the library of a host and of the gate for Claude Code, its example and the scripted run included (`evaluator.yml`).
 
 The expected reports were derived by hand from the text of the specifications; [`examples/core/README.md`](examples/core/README.md) states which of them were committed before the evaluator was run on them. The conformance suite [`examples/core/conformance/`](examples/core/conformance/README.md) lists every scenario with its specification and expected report, and a runner compares the reports of any implementation with them. Passing it means agreement with the reference evaluator on these traces; it does not mean conformance to the Specification.

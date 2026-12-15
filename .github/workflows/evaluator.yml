@@ -334,6 +334,34 @@ jobs:
           test "$n" = 4 || { echo "$n of the 4 scripts failed on their probe scenario"; exit 1; }
           echo "probes: $last"
 
+      # The worked example of examples/short_lets: the scenarios of its two
+      # scripts, each with the outcome written for every night; run.py fails
+      # unless each script exits with 0, prints no FAIL line and ends with "N/N as
+      # expected" for its number of scenarios. Two probes must make both scripts
+      # fail, each on the scenario the probe runs: an evaluator that prints
+      # nothing (--first), and with the evaluator, the probe scenario of each
+      # script, which writes BLOCK for a night that the evaluator allows
+      # (--probe).
+      - name: Scenarios of the worked example of examples/short_lets
+        run: |
+          python3 examples/short_lets/run.py --workdir "$RUNNER_TEMP/short_lets"
+          both="NOT as expected: london.py, paris.py"
+          if python3 examples/short_lets/run.py --first --evaluator /bin/true --workdir "$RUNNER_TEMP/short_lets_first" > /tmp/short_lets_first.txt; then
+            echo "examples/short_lets/run.py passed an evaluator that prints nothing"; exit 1
+          fi
+          last=$(tail -n 1 /tmp/short_lets_first.txt)
+          test "$last" = "$both" || { echo "with an evaluator that prints nothing, not both scripts failed: $last"; exit 1; }
+          n=$(grep -c -E '^FAIL (l_happy|p_happy)( |$)' /tmp/short_lets_first.txt || true)
+          test "$n" = 2 || { echo "with an evaluator that prints nothing, $n of the 2 scripts failed on their first scenario"; exit 1; }
+          if python3 examples/short_lets/run.py --probe --workdir "$RUNNER_TEMP/short_lets_probe" > /tmp/short_lets_probe.txt; then
+            echo "examples/short_lets/run.py passed the probe scenarios"; exit 1
+          fi
+          last=$(tail -n 1 /tmp/short_lets_probe.txt)
+          test "$last" = "$both" || { echo "on the probe scenarios, not both scripts failed: $last"; exit 1; }
+          n=$(grep -c -E '^FAIL probe_written_block( |$)' /tmp/short_lets_probe.txt || true)
+          test "$n" = 2 || { echo "$n of the 2 scripts failed on their probe scenario"; exit 1; }
+          echo "probes: $last"
+
       # manifest.json names the committed evaluator, every scenario, and the
       # sha256 of every file it lists; every level names lines, each with a
       # word (an entry without a word would match every line), and every
