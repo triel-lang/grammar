@@ -127,6 +127,10 @@ This summary changes nothing in [LICENSE.md](LICENSE.md) or in the agreements it
 - **What is outside.** No other patent rights and no trademark rights are granted. Section 1 of LICENSE.md lists what the Specification does not cover. The earlier grammar `TRIEL-grammar-v2.3.3-core.ebnf` keeps the terms stated in its own header. All other files not named in sections 1, 2 and 3 of LICENSE.md, `README.md`, `AGENTS.md`, `RELATED_WORK.md` and `FOUNDATIONS.md` among them, are not licensed under these terms.
 - **Contributions.** A contributor keeps the copyright and the authorship of a contribution and grants the licenses stated in the CLA to the Maintainer and to those who receive the repository or a product of the Maintainer. The Maintainer may use a contribution in any product, open or closed, and may assign the agreement. The contributor's patent license covers the claims that the contribution necessarily infringes, alone or combined with the repository or with the product that includes it; it ends for anyone who starts a patent suit claiming that the contribution or the repository infringes a patent. A contribution to the Specification carries the same OWFa 1.0 commitment as the Specification itself.
 
+## Security
+
+To report a vulnerability, please do not describe it in a public issue: see [SECURITY.md](SECURITY.md).
+
 ## Contact
 
 Dmitri Chistyakov
