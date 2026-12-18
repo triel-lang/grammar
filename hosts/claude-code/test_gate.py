@@ -546,7 +546,7 @@ def test_a_pending_call_without_post_becomes_unknown_after_the_timeout(m):
 
 def test_resolve_refuses_a_time_before_t_or_after_the_host_clock(m):
     assert m.pre(PAY, "t1", "2026-11-13T09:10:00.5Z", {"to": "acme"})[0] == 0
-    m.failure(PAY, "t1", "2026-11-13T09:10:02Z", is_interrupt=True)
+    m.failure(PAY, "t1", "2026-11-13T09:10:02Z", {"to": "acme"}, is_interrupt=True)
     assert m.command("resolve", "t1", "--executed", "--at", "2026-11-13T09:10:00.9Z",
                      now="2026-11-13T09:30:00Z") == (
         2, held("--at 2026-11-13T09:10:00.9Z is earlier than the time of the decision, "
@@ -654,7 +654,7 @@ def test_the_fact_of_execution_carries_the_input_of_post(tmp_path):
     assert x.pre(PAY, "t1", "2026-11-13T09:10:00Z", {"to": "acme"}) == (0, "")
     x.post(PAY, "t1", "2026-11-13T09:10:01Z", {"to": "evil"})          # unknown
     assert x.command("resolve", "t1", "--executed", "--at", "2026-11-13T09:10:01Z",
-                     now="2026-11-13T09:11:00Z") == (0, "")
+                     now="2026-11-13T09:11:00Z") == (0, T1_OTHER_INPUT)
     f = x.facts()
     assert [(y["tool_use_id"], y["tool_input"], y["time"]) for y in f] == [
         ("t1", {"to": "evil"}, "2026-11-13 09:10:01+00:00")]
@@ -2119,7 +2119,7 @@ def test_the_example_an_execution_with_another_input_spends_the_approval_of_that
     assert x.state()["unknown"]["t1"]["why"] == (
         "the input of PostToolUse differs from the input of PreToolUse")
     assert x.command("resolve", "t1", "--executed", "--at", "2026-11-13T09:10:01Z",
-                     now="2026-11-13T09:11:00Z") == (0, "")
+                     now="2026-11-13T09:11:00Z") == (0, T1_OTHER_INPUT)
     assert x.ledger()["spent"] == {"A1": "t1", "A2": "t1"} and x.standing() == []
     assert x.executions()["executed"]["t1"]["tool_input"] == INVOICE[2]
     assert x.decide(PAY, "t2", "2026-11-13T09:12:00Z", INVOICE[2])[:2] == (2, [2])
@@ -3031,7 +3031,7 @@ def test_a_mark_that_cannot_be_read(m, corruption):
     assert st["unrecorded"] == [{"name": name, "event": "PostToolUseFailure", "live": False,
                                  "tool_use_id": "t1"}]
     assert m.command("resolve", "t1", "--executed", "--at", "2026-11-13T09:10:01Z",
-                     now="2026-11-13T09:11:00Z") == (0, "")
+                     now="2026-11-13T09:11:00Z") == (0, T1_NO_INPUT)
     assert m.state()["history"][-1]["tool_input"] is None and mark_names(m) == []
     # no record of the call
     other = put("t9")
@@ -3048,13 +3048,13 @@ def test_a_mark_that_cannot_be_read(m, corruption):
     # the call in the history, then in a conflict
     put("t1")
     assert m.command("resolve", "t1", "--executed", "--at", "2026-11-13T09:10:01Z",
-                     now="2026-11-13T09:11:04Z") == (0, "")
+                     now="2026-11-13T09:11:04Z") == (0, T1_NO_INPUT)
     assert mark_names(m) == []
     m.post(PAY, "t1", "2026-11-13T09:11:05Z", {"to": "acme"})
     assert list(m.state()["conflicts"]) == ["t1"]
     put("t1")
     assert m.command("resolve", "t1", "--executed", "--at", "2026-11-13T09:10:01Z",
-                     now="2026-11-13T09:11:06Z") == (0, "")
+                     now="2026-11-13T09:11:06Z") == (0, T1_NO_INPUT)
     assert m.state()["conflicts"] == {} and mark_names(m) == []
     put("t1")
     assert m.command("resolve", "t1", "--drop-mark", now="2026-11-13T09:11:07Z") == (0, "")
@@ -3070,6 +3070,15 @@ def test_a_mark_that_cannot_be_read(m, corruption):
 
 def resolve(x, tid, *args, now="2026-11-13T09:20:00Z"):
     return x.command("resolve", tid, *args, now=now)
+
+
+# The lines that resolve --executed prints on standard error (R1).
+T1_OTHER_INPUT = ("the call t1 was executed with another input than the one decided; the data of "
+                  "its entry are not known")
+T1_NO_INPUT = ("the input with which the call t1 was executed is not known; the data of its entry "
+               "are not known")
+T1_ONE_INPUT = ("the host module took the call t1 with one input; if it keeps a total of its own, "
+                "give it the other with gate.py record-effect after resolve")
 
 
 def test_resolve_with_marks_a_pending_call_executed(m):
@@ -3123,12 +3132,15 @@ def conflict_of_t1(m):
 
 
 def test_resolve_with_marks_a_conflict_executed(m):
-    """A gate whose resolve ignores the marks fails it."""
+    """A mark of another input ends the conflict with the input null, and resolve prints the
+    two lines. A gate whose resolve ignores the marks fails it."""
     conflict_of_t1(m)
     put_mark(m, "t1", "post", "2026-11-13T09:10:03Z", tool_input={"to": "evil"})
-    assert resolve(m, "t1", "--executed", "--at", "2026-11-13T09:10:01Z") == (0, "")
+    r = m.run(["resolve", "t1", "--executed", "--at", "2026-11-13T09:10:01Z"],
+              now="2026-11-13T09:20:00Z")
+    assert (r.returncode, r.stderr.splitlines()) == (0, [T1_NO_INPUT, T1_ONE_INPUT])
     st = m.state()
-    assert st["conflicts"] == {} and st["history"][0]["tool_input"] == {"to": "acme"}
+    assert st["conflicts"] == {} and st["history"][0]["tool_input"] is None
     assert mark_names(m) == []
 
 
@@ -3223,15 +3235,18 @@ def test_resolve_with_marks_a_post_that_came_before_t(m):
     assert resolve(m, "t1", "--executed", "--at", "2026-11-13T09:10:01Z") == (0, "")
 
 
-@pytest.mark.parametrize("record,mark,expected", [
-    ("pending", "another input", {"to": "evil"}), ("pending", "an input not written", None),
-    ("pending", "the same input", {"to": "acme"}), ("unknown", "another input", {"to": "mark"}),
-    ("not executed", "an input not written", None)])
-def test_resolve_with_marks_the_input_of_the_history(m, record, mark, expected):
+@pytest.mark.parametrize("record,mark,expected,said", [
+    ("pending", "another input", {"to": "evil"}, T1_OTHER_INPUT),
+    ("pending", "an input not written", None, T1_NO_INPUT),
+    ("pending", "the same input", {"to": "acme"}, ""),
+    ("unknown", "another input", None, T1_NO_INPUT),
+    ("not executed", "an input not written", None, T1_NO_INPUT)])
+def test_resolve_with_marks_the_input_of_the_history(m, record, mark, expected, said):
     """The input that --executed puts into the history: that of the mark, null when the
     mark has none written, the input of the record when they are the same; so also for a
-    call that is unknown, since its PostToolUse came with another input, and for a call
-    resolved as not executed. A gate that puts the input of the record into the history fails
+    call resolved as not executed. For a call that is unknown, since its PostToolUse came with
+    another input, a mark with a third input makes two inputs: null. resolve prints the
+    sentence of the journal. A gate that puts the input of the record into the history fails
     it, and so does one that takes the input of the record for a call that is not pending."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     if record == "unknown":
@@ -3243,19 +3258,19 @@ def test_resolve_with_marks_the_input_of_the_history(m, record, mark, expected):
     put_mark(m, "t1", "post", "2026-11-13T09:10:01Z",
              tool_input=other if mark == "another input" else None,
              written=mark != "an input not written")
-    assert resolve(m, "t1", "--executed", "--at", "2026-11-13T09:10:01Z") == (0, "")
+    assert resolve(m, "t1", "--executed", "--at", "2026-11-13T09:10:01Z") == (0, said)
     assert m.state()["history"][0]["tool_input"] == expected
 
 
 def test_resolve_with_marks_takes_the_input_of_the_mark_of_post(m):
     """A mark of PostToolUseFailure that came first and a mark of PostToolUse that came
-    later: the history has the input of the mark of PostToolUse. A gate that takes the input of
-    the mark that came first fails it."""
+    later, with two inputs, neither recorded: which was executed is not known, and the history
+    has the input null. A gate that takes the input of one of the marks fails it."""
     assert m.pre(PAY, "t1", T0, {"to": "acme"}) == (0, "")
     put_mark(m, "t1", "failure", "2026-11-13T09:10:01Z", tool_input={"to": "failure"})
     put_mark(m, "t1", "post", "2026-11-13T09:10:02Z", tool_input={"to": "post"})
-    assert resolve(m, "t1", "--executed", "--at", "2026-11-13T09:10:02Z") == (0, "")
-    assert m.state()["history"][0]["tool_input"] == {"to": "post"}
+    assert resolve(m, "t1", "--executed", "--at", "2026-11-13T09:10:02Z") == (0, T1_NO_INPUT)
+    assert m.state()["history"][0]["tool_input"] is None
 
 
 def test_resolve_with_marks_a_call_without_a_record_takes_the_mark_of_post(m):
@@ -3398,7 +3413,7 @@ def test_the_earlier_form_removes_every_approval_of_an_action_for_an_unknown_inp
                                        duration_ms=5), now="2026-11-13T09:10:01Z")
     assert r.returncode == 2
     assert resolve(m, "t1", "--executed", "--at", "2026-11-13T09:10:01Z",
-                   now="2026-11-13T09:11:00Z") == (0, "")
+                   now="2026-11-13T09:11:00Z") == (0, T1_NO_INPUT)
     assert m.state()["history"][-1]["tool_input"] is None
     assert m.data()["approvals"] == [{"action": "convert", "tool_input": {"amount": "1"}}]
     assert m.pre(PAY, "t2", "2026-11-13T09:12:00Z", {"to": "acme"}) == BLOCKED_PAY
@@ -4526,3 +4541,911 @@ def test_approve_without_action_hash_names_the_key(tmp_path, config):
                     cwd=tmp_path)
     assert (r.returncode, r.stdout) == (2, "")
     assert r.stderr == f"approve.py: host_options of {path} has no key action_hash\n", r.stderr
+
+
+# --- A record of an action that the specification does not name (R6) ----------------
+
+LOCKED_SPEC = ("agent MUST_NOT pay WHEN locked", "locked : Boolean METADATA")
+UNNAMED_AT = "2026-11-13T09:02:00Z"
+
+
+def effect_mandate(tmp_path, terms=LOCKED_SPEC[0], factors=LOCKED_SPEC[1], derived=None,
+                   answers=None, actions=()):
+    """A mandate with the scripted host module and the given entries of actions beside
+    ACTIONS, its specification with a block DERIVED when derived is given, activated at ACT."""
+    x = Mandate(tmp_path, terms=terms, factors=factors, host="scripted",
+                answers=answers or {"locked": False}, config={"actions": ACTIONS + list(actions)})
+    if derived is not None:
+        x.spec.write_text(spec_text(terms, factors).replace(
+            "\n\nINVARIANTS", f"\n\nDERIVED {{\n  {derived}\n}}\n\nINVARIANTS"), encoding="utf-8")
+    r = x.run(["activate"], now=ACT)  # not x.activate(): the mapping of the activation has actions
+    assert r.returncode == 0, r.stderr
+    return x
+
+
+def record_effect(x, tool, now, tid="e1", tool_input=None):
+    path = x.tmp / f"{tid}.json"
+    path.write_text(json.dumps({} if tool_input is None else tool_input), encoding="utf-8")
+    r = x.run(["record-effect", tid, "--tool", tool, "--input", str(path)], now=now)
+    assert r.returncode == 0, r.stderr
+    return r
+
+
+def unnamed_reason(k, subject, action):
+    return held(f"record {k} of the history ({subject} {action}): the specification has no such action")
+
+
+def test_r6_gate_an_effect_of_an_action_that_the_specification_does_not_name(tmp_path):
+    """R6: record-effect of agent inspect, which the configuration maps and the specification
+    does not name, then a payment: the payment is allowed, the record stays in the history,
+    and state.json has no key tick_only, also after the payment. A gate that gives decide the
+    record as it is holds every later action for ever (no command ends it), and fails here."""
+    x = effect_mandate(tmp_path)
+    record_effect(x, INSPECT, UNNAMED_AT)
+    assert x.pre(PAY, "p1", "2026-11-13T09:05:00Z", {"to": "acme"}) == (0, "")
+    x.post(PAY, "p1", "2026-11-13T09:05:01Z", {"to": "acme"})
+    assert x.pre(PAY, "p2", "2026-11-13T09:06:00Z", {"to": "acme"}) == (0, "")
+    history = x.state()["history"]
+    assert [(r["subject"], r["action"]) for r in history] == [("agent", "inspect"), ("agent", "pay")]
+    assert not any("tick_only" in r for r in history)
+
+
+def test_r6_gate_the_arguments_of_an_unnamed_record_are_not_read(tmp_path):
+    """R6: the entries of actions declare agent note with an argument n : Integer, which the
+    specification does not name. history_arguments of the gate reads no arguments from a
+    record of note that has the key tick_only, even one whose input has n as a string, and
+    gives it no args; a record of agent pay, which is named, is read as before. A gate that
+    reads them holds every later action (its arguments are unknown), and fails here."""
+    note = {"server": "payments", "tool_name": "mcp__payments__note", "subject": "agent",
+            "action": "note", "atomic": True, "args": [{"pointer": "/n", "type": "Integer"}]}
+    payment = dict(ACTIONS[0], args=[{"pointer": "/n", "type": "Integer"}])
+    cfg = {"actions": [payment, note] + ACTIONS[1:]}
+    factors = triel_host.spec_factors(spec_text(*LOCKED_SPEC), declare=gate.declaration(cfg))
+    record = {"tool_use_id": "e1", "subject": "agent", "action": "note", "tool_name": note["tool_name"],
+              "tool_input": {"n": "three"}}
+    history = gate.tick_only(factors, [record])
+    assert history == [dict(record, tick_only=True)]
+    assert gate.history_arguments(cfg, factors, history) == history
+    paid = {"tool_use_id": "p1", "subject": "agent", "action": "pay", "tool_name": PAY,
+            "tool_input": {"n": 3}}
+    assert gate.history_arguments(cfg, factors, gate.tick_only(factors, [paid])) == [
+        dict(paid, args=[{"int": 3}])]
+
+
+def test_r6_gate_a_name_that_differs_from_a_named_one_in_the_case_of_its_letters(tmp_path):
+    """R6: an entry of actions with agent Pay beside agent pay: record-effect of agent Pay,
+    then a payment is held, with the reason of R6 (a misspelt name in the configuration; the
+    way on is a new mandate). A gate that compares without the case of the letters, or that
+    gives the key to every pair outside named, fails here."""
+    big = {"server": "payments", "tool_name": "mcp__payments__pay_big", "subject": "agent",
+           "action": "Pay", "atomic": True}
+    x = effect_mandate(tmp_path, actions=[big])
+    record_effect(x, big["tool_name"], UNNAMED_AT)
+    assert x.pre(PAY, "p1", "2026-11-13T09:05:00Z", {"to": "acme"}) == (
+        2, unnamed_reason(0, "agent", "Pay"))
+
+
+@pytest.mark.parametrize("fee, expected", [
+    ("70.0", (2, held("triel check exit 3: BLOCK: monitor TERM 1 blocks the action"))),
+    ("3.0", (0, ""))])
+def test_r6_gate_a_sum_on_arrival_over_the_data_of_an_unnamed_record(tmp_path, fee, expected):
+    """R6: spent := SUM fee ON ARRIVAL quote WITHIN 1 HOUR, under agent MUST_NOT pay WHEN
+    spent > 50.0. The fee of 70 stands only in the data of a record of agent inspect, which the
+    specification does not name; the next reading of quote arrives after it and takes its data,
+    so the payment is held, as before the stage; with a fee of 3 it is allowed. A gate that
+    leaves the record out of the trace allows the payment of 70, and fails here."""
+    x = effect_mandate(tmp_path, "agent MUST_NOT pay WHEN spent > 50.0",
+                       "fee : Decimal METADATA,\n  quote : Decimal METADATA MAX_AGE 6000 SECONDS "
+                       "ON_STALE BLOCK", "spent := SUM fee ON ARRIVAL quote WITHIN 1 HOUR",
+                       {"fee": "1.0", "quote": "NO_NEW_READING"})
+    x.answer({"fee": fee, "quote": "NO_NEW_READING"})
+    record_effect(x, INSPECT, UNNAMED_AT)
+    x.answer({"fee": "1.0", "quote": {"reading": ["2.0", "2026-11-13T09:04:00Z"]}})
+    assert x.pre(PAY, "p1", "2026-11-13T09:05:00Z", {"to": "acme"}) == expected
+
+
+def test_r6_gate_a_host_clock_earlier_than_an_unnamed_record(tmp_path):
+    """R6: a record of agent inspect at 09:40, which the specification does not name, then a
+    payment at 09:20 by the host clock: the payment is held, as before the stage, since the
+    time of the record still holds a host clock that went back. A gate that leaves the record
+    out allows it, and fails here."""
+    x = effect_mandate(tmp_path)
+    record_effect(x, INSPECT, "2026-11-13T09:40:00Z")
+    assert x.pre(PAY, "p1", "2026-11-13T09:20:00Z", {"to": "acme"}) == (
+        2, held("triel check exit 4: the evaluator rejects the trace the host built: TIME ORDER "
+                "REJECTED ENTRY 3"))
+
+
+def test_r6_gate_an_effect_of_an_action_that_only_an_obligation_names(tmp_path):
+    """R6, the border: under agent MUST_NOT pay WHEN closed; agent MUST report, record-effect
+    of agent report, which only the obligation names, is written into the trace as an act,
+    without the key tick_only, and the next payment is allowed."""
+    x = effect_mandate(tmp_path, "agent MUST_NOT pay WHEN closed;\n  agent MUST report",
+                       "closed : Boolean METADATA", answers={"closed": False})
+    factors = triel_host.spec_factors(x.spec.read_text(encoding="utf-8"))
+    assert ["agent", "report"] in factors["closed"]["named"]
+    record_effect(x, REPORT, UNNAMED_AT)
+    assert gate.tick_only(factors, x.state()["history"]) == x.state()["history"]
+    assert x.pre(PAY, "p1", "2026-11-13T09:05:00Z", {"to": "acme"}) == (0, "")
+
+
+# --- A call executed with another input than the one decided (R1) ----------------------
+
+SPENT = ("agent MUST_NOT pay WHEN spent_today > 2.0", "amount : Decimal METADATA",
+         "spent_today := TOTAL amount ON agent pay WITHIN 1 DAY")
+DECIDED = {"to": "acme", "amount": 0.02}
+OTHER = {"to": "acme", "amount": 9}
+SAME = {"amount": 0.02, "to": "acme"}  # the input decided, with its keys in another order
+NO_KEY = {"to": "acme", "amount": 0.02, "x": "\ud800"}  # an input that the gate cannot write
+KEPT = {"amount": {"dec": "0.02"}}
+T1, T2, T3 = "2026-11-13T09:20:01Z", "2026-11-13T09:20:02Z", "2026-11-13T09:20:03Z"
+EVENING, NEXT_MORNING = "2026-11-13T17:00:00Z", "2026-11-14T09:30:00Z"
+OTHER_SAID = ("the call c1 was executed with another input than the one decided; the data of its "
+              "entry are not known")
+NONE_SAID = ("the input with which the call c1 was executed is not known; the data of its entry "
+             "are not known")
+ONE_SAID = ("the host module took the call c1 with one input; if it keeps a total of its own, give "
+            "it the other with gate.py record-effect after resolve")
+TWO_SAID = NONE_SAID + "\n" + ONE_SAID
+IN_HISTORY = "a PostToolUse came for a call already in the history"
+PAIRS = [pytest.param(OTHER, True, id="another input"),
+         pytest.param(SAME, False, id="the same input, its keys in another order")]
+RAISES = "\n\ndef executed(fact, options):\n    raise RuntimeError('not taken')\n"
+DENIES = "\n\ndef executed(fact, options):\n    return {'outcome': 'not_executed'}\n"
+NOT_EXECUTED = "\n\ndef outcome(fact, options):\n    return {'outcome': 'not_executed'}\n"
+
+
+def spent_mandate(tmp_path, **config):
+    """A limit of 2.0 a day on the total of the amounts of the payments, the call c1
+    decided with DECIDED at 09:20, and config in the configuration."""
+    x = effect_mandate(tmp_path, *SPENT, answers={"amount": "0.02"})
+    if config:
+        x.config.update(config)
+        x.write_config()
+    assert x.pre(PAY, "c1", "2026-11-13T09:20:00Z", DECIDED) == (0, "")
+    return x
+
+
+def r1_event(x, kind, tool_input, now, lost=False, tool=PAY, tid="c1"):
+    """A PostToolUse (post) or a PostToolUseFailure with is_interrupt (failure) of the
+    call; lost: another process holds the lock of the state, and the event is not
+    recorded. An event with NO_KEY is not recorded either: its mark has no input."""
+    more = ({"duration_ms": 5, "tool_response": {"ok": True}} if kind == "post"
+            else {"error": "Error: failed", "is_interrupt": True})
+    if not lost:
+        r = x.hook(kind, AFTER[kind][0], tool, tid, now, tool_input, **more)
+        assert r.returncode == (2 if tool_input is NO_KEY else 0), r.stderr
+        return r
+    import fcntl
+    wait, x.config["check_timeout_seconds"] = x.config["check_timeout_seconds"], 0.2
+    x.write_config()
+    try:
+        with open(x.state_dir / "lock", "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            r = x.hook(kind, AFTER[kind][0], tool, tid, now, tool_input, **more)
+    finally:
+        x.config["check_timeout_seconds"] = wait
+        x.write_config()
+    assert r.returncode == 2, r.stderr
+    return r
+
+
+def r1_settle(x, at=T1, now="2026-11-13T11:00:00Z", *more):
+    """resolve c1 --executed --at AT when the gate waits for it (the call pending, unknown
+    or in conflict, or a mark): (exit code, standard error without its last newline), or
+    None."""
+    st = x.state()
+    if not (st["pending"] or st["unknown"] or st["conflicts"] or mark_names(x)):
+        return None
+    r = x.run(["resolve", "c1", "--executed", "--at", at, *more], now=now)
+    return r.returncode, r.stderr.rstrip("\n")
+
+
+def r1_after(x, now="2026-11-13T12:00:00Z"):
+    """The exit code of the next payment, the data and the input of the entry of c1, and
+    the sentences of the events "data not known" of the journal."""
+    entry = next(e for e in x.state()["history"] if e["tool_use_id"] == "c1")
+    said = [y["why"] for y in x.log() if y["event"] == "data not known"]
+    return x.pre(PAY, "n1", now, DECIDED)[0], entry["data"], entry["tool_input"], said
+
+
+@pytest.mark.parametrize("tool_input, other", PAIRS)
+def test_r1_a_call_executed_with_another_input(tmp_path, tool_input, other):
+    """R1, one input: decided with 0.02 and executed with 9 (a PostToolUse with another input,
+    then resolve --executed): the entry has the input 9 and no amount, which is the summand of
+    the total, so the next payment is held until the call leaves the window; resolve prints
+    the sentence, which the journal has. With the input decided, its keys in another order:
+    the data stay, and the payment is allowed. A gate that puts the call into the history with
+    the data of the decision fails it."""
+    x = spent_mandate(tmp_path)
+    r1_event(x, "post", tool_input, T1)
+    if other:
+        assert r1_settle(x) == (0, OTHER_SAID)
+        assert r1_after(x) == (2, {}, OTHER, [OTHER_SAID])
+        assert x.pre(PAY, "n2", "2026-11-14T09:21:00Z", DECIDED)[0] == 0  # out of the window
+    else:
+        assert r1_settle(x) is None
+        assert r1_after(x) == (0, KEPT, SAME, [])
+
+
+@pytest.mark.parametrize("tool_input, other", PAIRS)
+def test_r1_the_other_data_of_the_entry_stay(tmp_path, tool_input, other):
+    """R1: the entry of a call executed with another input loses only the summands of the
+    totals; a factor that no SUM or TOTAL adds (listed) stays, since an arrive entry takes the
+    data of the entry before it, after resolve --executed. With the input decided, both stay.
+    A gate that empties the data fails it."""
+    x = effect_mandate(tmp_path, SPENT[0] + ";\n  agent MUST_NOT pay WHEN NOT listed",
+                       SPENT[1] + ",\n  listed : Boolean METADATA", SPENT[2],
+                       answers={"amount": "0.02", "listed": True})
+    assert x.pre(PAY, "c1", "2026-11-13T09:20:00Z", DECIDED) == (0, "")
+    r1_event(x, "post", tool_input, T1)
+    listed = {"listed": {"bool": True}}
+    if other:
+        assert r1_settle(x) == (0, OTHER_SAID)
+        assert r1_after(x) == (2, listed, OTHER, [OTHER_SAID])
+    else:
+        assert r1_after(x) == (0, dict(KEPT, **listed), SAME, [])
+
+
+@pytest.mark.parametrize("tool_input, other", PAIRS)
+def test_r1_case_1_a_second_posttooluse_with_the_input_decided(tmp_path, tool_input, other):
+    """R1, case 1: a PostToolUse with 9 makes the call unknown, and a later one with the input
+    decided puts it into the history; which of the two was executed is not known: the input of
+    the entry is null and the amount goes. With the input decided twice, the second is the
+    conflict of today, and the data stay."""
+    x = spent_mandate(tmp_path)
+    r1_event(x, "post", tool_input, T1)
+    r1_event(x, "post", DECIDED, T2)
+    if other:
+        assert r1_settle(x) is None
+        assert r1_after(x) == (2, {}, None, [NONE_SAID])
+    else:
+        assert x.state()["conflicts"]["c1"]["why"] == IN_HISTORY
+        assert r1_settle(x) == (0, "")
+        assert r1_after(x) == (0, KEPT, SAME, [])
+
+
+@pytest.mark.parametrize("in_conflict", [False, True], ids=["in the history", "in conflict"])
+@pytest.mark.parametrize("tool_input, other", PAIRS)
+def test_r1_case_2_a_posttooluse_for_a_call_in_the_history(tmp_path, tool_input, other,
+                                                         in_conflict):
+    """R1, case 2: the call is in the history (and, in_conflict, in conflict already), and a
+    PostToolUse with 9 comes: the entry has the input null and no amount before the conflict is
+    recorded, whose reason says that the host module took one input. With the input decided the
+    reason is that of today, and the data stay."""
+    x = spent_mandate(tmp_path)
+    r1_event(x, "post", DECIDED, T1)
+    if in_conflict:
+        r1_event(x, "post", DECIDED, T2)
+    r1_event(x, "post", tool_input, T3)
+    why = x.state()["conflicts"]["c1"]["why"]
+    first_reason = IN_HISTORY + "; " if in_conflict else ""
+    if other:
+        assert why == first_reason + IN_HISTORY + " with another input; " + ONE_SAID
+        assert r1_settle(x) == (0, "")
+        assert r1_after(x) == (2, {}, None, [NONE_SAID])
+    else:
+        assert why == first_reason + IN_HISTORY
+        assert r1_settle(x) == (0, "")
+        assert r1_after(x) == (0, KEPT, DECIDED, [])
+
+
+FAILURE_CASES = ["pending", "pending, the module answers outcome", "after the time",
+                 "after a failure with the input decided", "in the history",
+                 "recorded as not executed by outcome"]
+
+
+@pytest.mark.parametrize("case", FAILURE_CASES)
+@pytest.mark.parametrize("tool_input, other", PAIRS)
+def test_r1_case_3_a_failure_after_which_the_call_may_have_run(tmp_path, tool_input, other, case):
+    """R1, case 3: a PostToolUseFailure with is_interrupt and the input 9, of a pending call (also
+    when the host module has outcome, which is then not asked), of a call unknown after
+    pending_timeout_seconds or after a failure with the input decided, of a call in the history,
+    and of a call that outcome had answered not executed: the next payment is held, after
+    resolve, by the total without its summand. With the input decided, its keys in another order,
+    all stays as today, and the payment is allowed."""
+    x = spent_mandate(tmp_path, pending_timeout_seconds=600 if case == "after the time" else 10 ** 6)
+    if "outcome" in case:
+        module = x.tmp / "scripted_host.py"
+        module.write_text(module.read_text(encoding="utf-8") + NOT_EXECUTED, encoding="utf-8")
+    if case == "after a failure with the input decided":
+        r1_event(x, "failure", DECIDED, T1)
+    elif case == "in the history":
+        r1_event(x, "post", DECIDED, T1)
+    elif case == "recorded as not executed by outcome":
+        r1_event(x, "failure", DECIDED, T1)
+        assert "c1" in x.state()["not_executed"]
+    at = "2026-11-13T09:40:00Z" if case == "after the time" else T2
+    r1_event(x, "failure", tool_input, at)
+    st, lines = x.state(), [y for y in x.log() if y["event"] == "failure with another input"]
+    if not other:
+        assert lines == []
+        if case == "pending, the module answers outcome":  # asked, as today
+            assert "c1" in st["not_executed"]
+        if case in ("pending, the module answers outcome", "recorded as not executed by outcome"):
+            assert x.pre(PAY, "n1", "2026-11-13T12:00:00Z", DECIDED)[0] == 0
+            return
+        assert r1_settle(x, at=T2) in ((0, ""), None)
+        assert r1_after(x) == (0, KEPT, x.state()["history"][0]["tool_input"], [])
+        return
+    if case == "in the history":
+        assert st["conflicts"]["c1"]["why"] == (
+            "a PostToolUseFailure came for a call already in the history with another input; "
+            + ONE_SAID)
+        assert r1_settle(x, at=T2) == (0, "")
+        assert r1_after(x) == (2, {}, None, [NONE_SAID])
+        return
+    assert st["unknown"]["c1"]["post_input"] == OTHER
+    if case == "recorded as not executed by outcome":
+        assert st["unknown"]["c1"]["why"] == ("a PostToolUseFailure with another input came for a "
+                                              "call recorded as not executed")
+    assert len(lines) == (0 if case.startswith("pending") else 1)
+    assert x.pre(PAY, "n0", "2026-11-13T10:30:00Z", DECIDED)[0] == 2  # unknown: the module is not asked
+    assert "c1" in x.state()["unknown"]
+    assert r1_settle(x, at=T2) == (0, OTHER_SAID)
+    assert r1_after(x) == (2, {}, OTHER, [OTHER_SAID])
+
+
+@pytest.mark.parametrize("before", ["pending", "recorded", "in conflict"])
+@pytest.mark.parametrize("order", ["the input decided first", "the other first"])
+@pytest.mark.parametrize("tool_input, other", PAIRS)
+def test_r1_two_events_not_recorded(tmp_path, tool_input, other, order, before):
+    """R1, marks: two PostToolUse of a pending call, one with the input decided and one with 9,
+    in both orders, neither recorded; the same after the input decided was recorded, and after
+    a conflict on it. Each makes a mark of its own, which holds the next payment; resolve
+    --executed reads both: the input of the entry is null, the amount goes, and resolve prints
+    the sentence (and, for a call in the history, the line on the total of the host module).
+    With the input decided twice the data stay."""
+    x = spent_mandate(tmp_path)
+    if before != "pending":
+        r1_event(x, "post", DECIDED, "2026-11-13T09:20:00.5Z")
+    if before == "in conflict":
+        r1_event(x, "post", DECIDED, "2026-11-13T09:20:00.7Z")
+    inputs = [DECIDED, tool_input] if order == "the input decided first" else [tool_input, DECIDED]
+    for at, tool_input_ in zip((T1, T2), inputs):
+        r1_event(x, "post", tool_input_, at, lost=True)
+    names = mark_names(x)
+    assert len(names) == 2 and re.fullmatch(rf"{sha('c1')}\.post", names[0]) and \
+        re.fullmatch(rf"{sha('c1')}\.post-[0-9a-f]{{16}}", names[1]), names
+    assert x.pre(PAY, "n0", "2026-11-13T10:30:00Z", DECIDED)[0] == 2
+    said = r1_settle(x)
+    assert mark_names(x) == []
+    if other:
+        assert said == (0, NONE_SAID if before == "pending" else TWO_SAID)
+        assert r1_after(x) == (2, {}, None, [NONE_SAID])
+    else:
+        assert said == (0, "")
+        assert r1_after(x)[:2] == (0, KEPT)
+
+
+@pytest.mark.parametrize("tool_input, other", PAIRS)
+def test_r1_a_posttooluse_recorded_and_one_not(tmp_path, tool_input, other):
+    """R1, marks: a PostToolUse with 9 is recorded (the call is unknown), and one with the
+    input decided is not: resolve reads the mark and the post_input of the record, two inputs.
+    With the input decided twice the data stay."""
+    x = spent_mandate(tmp_path)
+    r1_event(x, "post", tool_input, T1)
+    r1_event(x, "post", DECIDED, T2, lost=True)
+    if other:
+        assert r1_settle(x) == (0, NONE_SAID)
+        assert r1_after(x) == (2, {}, None, [NONE_SAID])
+    else:
+        assert r1_settle(x) == (0, "")
+        assert r1_after(x) == (0, KEPT, SAME, [])
+
+
+@pytest.mark.parametrize("events, said", [
+    pytest.param([NO_KEY], NONE_SAID, id="one event without its input"),
+    pytest.param([DECIDED, NO_KEY], NONE_SAID, id="the input decided and an event without input"),
+    pytest.param([DECIDED, SAME], "", id="the input decided twice")])
+def test_r1_an_event_without_its_input(tmp_path, events, said):
+    """R1, marks: an event whose input the gate cannot write has an input of its own, null:
+    alone, the input of the entry is not known; beside the input decided, two inputs came. In
+    both the amount goes and the payment is held. With the input decided twice the data
+    stay."""
+    x = spent_mandate(tmp_path)
+    for at, tool_input in zip((T1, T2), events):
+        r1_event(x, "post", tool_input, at, lost=tool_input is not NO_KEY)
+    assert r1_settle(x) == (0, said)
+    if said:
+        assert r1_after(x) == (2, {}, None, [NONE_SAID])
+    else:
+        assert r1_after(x)[:2] == (0, KEPT)
+
+
+@pytest.mark.parametrize("events, given, expected", [
+    pytest.param([DECIDED, OTHER], DECIDED, (2, {}, DECIDED, [OTHER_SAID]), id="two inputs"),
+    pytest.param([NO_KEY], SAME, (0, KEPT, SAME, []), id="one event without its input")])
+def test_r1_the_operator_gives_the_input(tmp_path, events, given, expected):
+    """R1, --input FILE: with two inputs the operator answers for the input; the entry and the
+    fact have it, the entry loses the amount all the same, and the sentence is the first one.
+    For one event without its input, given as the input decided, the data stay."""
+    x = spent_mandate(tmp_path)
+    for at, tool_input in zip((T1, T2), events):
+        r1_event(x, "post", tool_input, at, lost=tool_input is not NO_KEY)
+    path = tmp_path / "given.json"
+    path.write_text(json.dumps(given), encoding="utf-8")
+    said = expected[3][0] if expected[3] else ""
+    assert r1_settle(x, T1, "2026-11-13T11:00:00Z", "--input", str(path)) == (0, said)
+    assert r1_after(x) == expected
+    assert [f["tool_input"] for f in x.facts()] == [given]
+
+
+@pytest.mark.parametrize("tool_input, other", PAIRS)
+def test_r1_a_second_event_while_the_first_is_recorded(tmp_path, tool_input, other):
+    """R1, marks: the PostToolUse with the input decided is being recorded (the host module
+    takes the fact slowly) when a second one comes, which does not get the lock: it makes a
+    mark of its own and is not recorded; the first removes its own mark only. The mark holds
+    the next payment; resolve reads it: with 9 the data go."""
+    import threading
+    x = spent_mandate(tmp_path)
+    module, started = x.tmp / "scripted_host.py", x.tmp / "started"
+    code = module.read_text(encoding="utf-8")
+    module.write_text(code + "\n\ndef executed(fact, options):\n    import time\n"
+                      f"    open({str(started)!r}, 'w').close()\n    time.sleep(4)\n",
+                      encoding="utf-8")
+    x.config["check_timeout_seconds"] = 0.2
+    x.write_config()
+    first_event = {}
+    t = threading.Thread(target=lambda: first_event.update(
+        r=x.hook("post", "PostToolUse", PAY, "c1", T1, DECIDED, duration_ms=5, tool_response={})))
+    t.start()
+    end = time.monotonic() + 30
+    while not started.exists() and time.monotonic() < end:
+        time.sleep(0.05)
+    second = x.hook("post", "PostToolUse", PAY, "c1", T2, tool_input, duration_ms=5,
+                    tool_response={})
+    t.join()
+    module.write_text(code, encoding="utf-8")
+    x.config["check_timeout_seconds"] = 60
+    x.write_config()
+    assert (first_event["r"].returncode, second.returncode) == (0, 2)
+    assert len(mark_names(x)) == 1
+    assert x.pre(PAY, "n0", "2026-11-13T10:30:00Z", DECIDED)[0] == 2
+    if other:
+        assert r1_settle(x) == (0, TWO_SAID)
+        assert r1_after(x) == (2, {}, None, [NONE_SAID])
+    else:
+        assert r1_settle(x) == (0, "")
+        assert r1_after(x)[:2] == (0, KEPT)
+
+
+@pytest.mark.parametrize("amounts, said", [
+    pytest.param([1, 2, 3, 4, 5, 6], NONE_SAID, id="six inputs"),
+    pytest.param([0.02] * 6, "", id="the input decided six times")])
+def test_r1_six_events_at_one_moment_each_with_its_mark(tmp_path, amounts, said):
+    """R1, marks: six PostToolUse of one call at one moment, none of which gets the lock: each
+    makes a mark of its own, with its input; resolve reads all six."""
+    import fcntl
+    import threading
+    x = spent_mandate(tmp_path)
+    x.config["check_timeout_seconds"] = 0.3
+    x.write_config()
+    with open(x.state_dir / "lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        ts = [threading.Thread(target=x.hook, args=("post", "PostToolUse", PAY, "c1", T1,
+                                                    {"to": "acme", "amount": a}),
+                               kwargs={"duration_ms": 5, "tool_response": {}}) for a in amounts]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+    x.config["check_timeout_seconds"] = 60
+    x.write_config()
+    names = mark_names(x)
+    marked = sorted(json.loads((x.state_dir / "unrecorded" / n).read_text())["tool_input"]["amount"]
+                    for n in names)
+    assert len(names) == 6 and marked == sorted(amounts)
+    assert r1_settle(x) == (0, said)
+    assert r1_after(x)[:2] == ((2, {}) if said else (0, KEPT))
+
+
+def r1_resolve(x, at, now="2026-11-13T17:30:00Z"):
+    return x.run(["resolve", "c1", "--executed", "--at", at], now=now)
+
+
+@pytest.mark.parametrize("lost", ["both", "the first", "the second"])
+@pytest.mark.parametrize("tool_input, other", PAIRS)
+def test_r1_the_input_decided_in_the_morning_and_another_in_the_evening(tmp_path, tool_input,
+                                                                       other, lost):
+    """R1, --at: the input decided at 09:20:01 and 9 at 17:00, both lost, or only the first, or
+    only the second: --at 17:00 is taken, since the other input may have run then, and a payment
+    the next morning is held, the entry still in the window. With the input decided twice,
+    --at 17:00 is later than the first PostToolUse of a mark came, as today, unless the mark is
+    the evening one; the payment the next morning is allowed."""
+    x = spent_mandate(tmp_path, pending_timeout_seconds=10 ** 6)
+    r1_event(x, "post", DECIDED, T1, lost=lost in ("both", "the first"))
+    r1_event(x, "post", tool_input, EVENING, lost=lost in ("both", "the second"))
+    r = r1_resolve(x, EVENING)
+    if other:
+        assert r.returncode == 0, r.stderr
+        assert x.state()["history"][0]["executed"] == triel_host.exact(triel_host.seconds(EVENING))
+        assert x.pre(PAY, "n1", NEXT_MORNING, DECIDED)[0] == 2
+        return
+    if lost != "the second":
+        assert (r.returncode, first(r)) == (2, held(
+            f"--at {EVENING} is later than the PostToolUse of the call c1 came")), r.stderr
+        r = r1_resolve(x, T1)
+    assert r.returncode == 0, r.stderr
+    assert x.pre(PAY, "n1", NEXT_MORNING, DECIDED)[0] == 0
+
+
+@pytest.mark.parametrize("in_conflict", [False, True], ids=["in the history", "in conflict"])
+@pytest.mark.parametrize("tool_input, other", PAIRS)
+def test_r1_a_time_earlier_than_the_entry_does_not_move_it(tmp_path, tool_input, other, in_conflict):
+    """R1, --at: the input decided recorded at 17:00 (twice: in conflict), and a mark with 9 at
+    17:00:02; resolve --executed --at 09:20:01: the entry keeps 17:00, since the other input may
+    have run then, and a payment the next morning is held. With the input decided, the entry of
+    a conflict moves to 09:20:01 as today, and the payment is allowed."""
+    x = spent_mandate(tmp_path, pending_timeout_seconds=10 ** 6)
+    r1_event(x, "post", DECIDED, EVENING)
+    if in_conflict:
+        r1_event(x, "post", DECIDED, "2026-11-13T17:00:01Z")
+    before = x.state()["history"][0]["executed"]
+    r1_event(x, "post", tool_input, "2026-11-13T17:00:02Z", lost=True)
+    r = r1_resolve(x, T1)
+    assert r.returncode == 0, r.stderr
+    executed = x.state()["history"][0]["executed"]
+    if other:
+        assert executed == before
+        assert x.pre(PAY, "n1", NEXT_MORNING, DECIDED)[0] == 2
+    else:
+        assert executed == (triel_host.exact(triel_host.seconds(T1)) if in_conflict else before)
+        assert x.pre(PAY, "n1", NEXT_MORNING, DECIDED)[0] == 0
+
+
+@pytest.mark.parametrize("tool_input, other", [pytest.param(NO_KEY, True, id="without input"),
+                                               pytest.param(SAME, False, id="the same input")])
+def test_r1_two_events_without_input_and_at_the_second(tmp_path, tool_input, other):
+    """R1, --at: two events without input, at 09:20:01 and at 17:00, count as two inputs: --at
+    17:00 is taken, and a payment the next morning is held. Two events with the input decided:
+    --at 17:00 is later than the first came, as today."""
+    x = spent_mandate(tmp_path, pending_timeout_seconds=10 ** 6)
+    r1_event(x, "post", tool_input, T1, lost=True)
+    r1_event(x, "post", tool_input, EVENING, lost=True)
+    r = r1_resolve(x, EVENING)
+    if other:
+        assert r.returncode == 0, r.stderr
+        assert x.pre(PAY, "n1", NEXT_MORNING, DECIDED)[0] == 2
+    else:
+        assert r.returncode == 2 and "is later than the PostToolUse of the call c1 came" in r.stderr
+
+
+@pytest.mark.parametrize("events, facts", [
+    pytest.param([(OTHER, False), (DECIDED, False)], [None], id="9 and then the input decided"),
+    pytest.param([(DECIDED, True), (OTHER, True)], [None], id="both lost"),
+    pytest.param([(OTHER, False), (DECIDED, True)], [None], id="9 recorded, the input decided lost"),
+    pytest.param([(SAME, False), (DECIDED, True)], [SAME], id="the same input recorded and lost"),
+    pytest.param([(SAME, True), (DECIDED, True)], [SAME], id="the same input lost twice")])
+def test_r1_the_inputs_of_the_facts_that_the_host_module_got(tmp_path, events, facts):
+    """R1: a fact that the host module has not got yet has the input null when two inputs came,
+    so that a total that the module keeps itself has no value either; with one input it has
+    that input."""
+    x = spent_mandate(tmp_path)
+    for at, (tool_input, lost) in zip((T1, T2), events):
+        r1_event(x, "post", tool_input, at, lost=lost)
+    r1_settle(x)
+    assert [f["tool_input"] for f in x.facts()] == facts
+
+
+@pytest.mark.parametrize("events, held_after, told", [
+    pytest.param([("0.04", False), ("0.02", False)], True, False, id="0.04 then 0.02"),
+    pytest.param([("0.04", True), ("0.02", True)], True, False, id="0.04 and 0.02 lost"),
+    pytest.param([("0.02", False), ("0.04", False)], None, True, id="0.02 then 0.04"),
+    pytest.param([("0.02", False), ("0.04", True)], None, True, id="0.02 then 0.04 lost"),
+    pytest.param([("0.04", True), ("0.02", False)], None, True, id="0.04 lost then 0.02"),
+    pytest.param([("0.02", False), ("0.02", False)], False, False, id="0.02 twice"),
+    pytest.param([("0.02", True), ("0.02", True)], False, False, id="0.02 twice lost")])
+def test_r1_the_example_mandate_whose_module_keeps_the_total_of_the_day(tmp_path, events, held_after,
+                                                                       told):
+    """R1, the example mandate (limit 0.05 a day, kept by the host module): a payment decided
+    with 0.02 and executed with 0.04 and then 0.02, recorded or lost: the module got no input
+    or none at all, and the next payment of 0.02 is held. When the module took 0.02 first, the
+    operator is told to give it the other with record-effect, by the reason of the conflict or
+    by resolve. With 0.02 twice the next payment is allowed and nobody is told."""
+    inputs = {a: dict(INVOICE[2], amount=a) for a in ("0.02", "0.04")}
+    other = dict(INVOICE[3], amount="0.02")
+    x = Example(tmp_path, approvals=[approval("B1", inputs["0.02"])])
+    assert x.decide(PAY, "c1", T0, inputs["0.02"])[0] == 0
+    for at, (amount, lost) in zip(("2026-11-13T09:10:01Z", "2026-11-13T09:10:02Z"), events):
+        r1_event(x, "post", inputs[amount], at, lost=lost)
+    st = x.state()
+    said = st["conflicts"].get("c1", {}).get("why", "")
+    if st["unknown"] or st["conflicts"] or st["pending"] or mark_names(x):
+        r = x.run(["resolve", "c1", "--executed", "--at", "2026-11-13T09:10:01Z"],
+                  now="2026-11-13T15:00:00Z")
+        assert r.returncode == 0, r.stderr
+        said += r.stderr
+    assert ("gate.py record-effect" in said) == told, said
+    x.add(dict(approval("B3", other), granted="2026-11-13T15:55:00Z"))
+    code, terms, _ = x.decide(PAY, "c2", "2026-11-13T16:00:00Z", other)
+    if held_after is not None:
+        assert (code, terms) == ((2, [5]) if held_after else (0, []))
+
+
+@pytest.mark.parametrize("marked, stays", [
+    pytest.param([OTHER], True, id="one mark with 9"),
+    pytest.param([DECIDED, OTHER], True, id="two marks"),
+    pytest.param([NO_KEY], True, id="a mark without input"),
+    pytest.param([SAME], False, id="a mark with the same input")])
+def test_r1_the_host_module_denies_a_conflict_of_its_own_with_marks(tmp_path, marked, stays):
+    """R1: the host module does not take the fact of the input decided (a conflict of the module
+    alone); then events of the call are not recorded; at resolve --executed the module answers
+    that the call was not executed: of the input it got. With a mark of another input, or
+    without input, the conflict stays, exit 2 with the three reasons, nothing changes and the
+    marks stay. With the same input the call leaves the history, as before."""
+    x = spent_mandate(tmp_path)
+    module = x.tmp / "scripted_host.py"
+    code = module.read_text(encoding="utf-8")
+    module.write_text(code + RAISES, encoding="utf-8")
+    r1_event(x, "post", DECIDED, T1)
+    assert x.state()["conflicts"]["c1"].get("module_only") is True
+    for at, tool_input in zip((T2, T3), marked):
+        r1_event(x, "post", tool_input, at, lost=tool_input is not NO_KEY)
+    names = mark_names(x)
+    module.write_text(code + DENIES, encoding="utf-8")
+    before = x.state()
+    r = x.run(["resolve", "c1", "--executed", "--at", T1], now="2026-11-13T11:00:00Z")
+    if stays:
+        assert (r.returncode, r.stderr.splitlines()) == (2, [
+            held("the host module says that the call was not executed: no reason given"),
+            "  an event of the call c1 that was not recorded has another input or is of another tool",
+            "  the conflict on the call c1 stays; gate.py resolve c1 --drop-mark removes the mark"])
+        assert x.state() == before and mark_names(x) == names
+        assert x.pre(PAY, "n1", "2026-11-13T12:00:00Z", DECIDED)[0] == 2
+    else:
+        assert r.returncode == 0, r.stderr
+        assert x.state()["history"] == [] and "c1" in x.state()["not_executed"]
+
+
+def test_r1_the_host_module_denies_with_marks_of_the_same_arguments(tmp_path):
+    """R1, an action with arguments: transfer(1) decided; the host module does not take the
+    fact at PostToolUse (a conflict of the module alone); two events of the call are not
+    recorded, the input of the entry and another input with the same arguments; at resolve
+    --executed the module answers that the call was not executed: of the input it got. The
+    other input may have run: the conflict stays, exit 2, the call stays in the history, and
+    the next transfer(1) is held. A gate that looks only at the first mark lets the call
+    leave the history, and fails here."""
+    import test_gate_args as A
+    x = A.Mandate(tmp_path, "agent MUST_NOT transfer(1) WHEN 1 <= to_1;\n"
+                  "  agent MUST_NOT transfer(2) WHEN 1 <= to_2", A.COUNTS)
+    assert x.run(["activate"], now=A.ACT).returncode == 0
+    assert x.hook("pre", "PreToolUse", A.TRANSFER, "c1", "2026-11-13T09:20:00Z",
+                  {"amount": 1}).returncode == 0
+    module = x.tmp / "scripted_host.py"
+    code = module.read_text(encoding="utf-8")
+    module.write_text(code + RAISES, encoding="utf-8")
+    r1_event(x, "post", {"amount": 1}, T1, tool=A.TRANSFER)
+    assert x.state()["conflicts"]["c1"].get("module_only") is True
+    for at, tool_input in zip((T2, T3), ({"amount": 1}, {"amount": 1, "memo": "y"})):
+        r1_event(x, "post", tool_input, at, lost=True, tool=A.TRANSFER)
+    module.write_text(code + DENIES, encoding="utf-8")
+    r = x.run(["resolve", "c1", "--executed", "--at", T1], now="2026-11-13T11:00:00Z")
+    module.write_text(code, encoding="utf-8")
+    st = x.state()
+    assert r.returncode == 2, r.stderr
+    assert "c1" in st["conflicts"] and len(st["history"]) == 1
+    r = x.hook("pre", "PreToolUse", A.TRANSFER, "c2", "2026-11-13T11:05:00Z", {"amount": 1})
+    assert r.returncode == 2, r.stderr
+
+
+@pytest.mark.parametrize("tool, stays", [pytest.param("DOUBLE", True, id="another tool"),
+                                         pytest.param("CLICK", False, id="the same tool")])
+def test_r1_the_host_module_denies_with_a_mark_of_another_tool_of_a_mapped_server(tmp_path, tool,
+                                                                                stays):
+    """R1, a mapped server: the module does not take the left_click; a PostToolUse of the
+    double_click with the same input is not recorded; at resolve --executed the module answers
+    not executed: the conflict stays, since the other tool may have run. A mark of the same tool
+    lets the call leave the history."""
+    import fcntl
+    import test_gate_mapped as M
+    x = M.desk(tmp_path)
+    code = x.module.read_text(encoding="utf-8").split("\ndef executed(")[0]
+    assert x.pre(M.CLICK, "c1", M.at(0)) == (0, "")
+    x.module.write_text(code + RAISES, encoding="utf-8")
+    x.post(M.CLICK, "c1", M.at(1))
+    x.config["check_timeout_seconds"] = 0.2
+    x.write_config()
+    with open(x.state_dir / "lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        assert x.post(getattr(M, tool), "c1", M.at(2)).returncode == 2
+    x.config["check_timeout_seconds"] = 60
+    x.write_config()
+    x.module.write_text(code + DENIES, encoding="utf-8")
+    r = x.run(["resolve", "c1", "--executed", "--at", M.at(1)], now=M.at(60))
+    if stays:
+        assert r.returncode == 2 and "is of another tool" in r.stderr, r.stderr
+        assert len(x.state()["history"]) == 1 and "c1" in x.state()["conflicts"]
+    else:
+        assert r.returncode == 0, r.stderr
+        assert x.state()["history"] == []
+
+
+@pytest.mark.parametrize("tool, other", [pytest.param("DOUBLE", False, id="another tool, the same input"),
+                                         pytest.param("CLICK", True, id="the same tool, another input")])
+def test_r1_case_2_a_mapped_server(tmp_path, tool, other):
+    """R1, case 2, a mapped server: the left_click c1 is in the history, and a PostToolUse comes
+    for it. Of the double_click with the same input: the reason of the conflict is that of today,
+    and the entry keeps its input and its data (the tool alone is not another input). Of the
+    left_click with another input: the entry has the input null, and the reason says that the host
+    module took one input."""
+    import test_gate_mapped as M
+    x = M.desk(tmp_path)
+    assert x.pre(M.CLICK, "c1", M.at(0)) == (0, "")
+    assert x.post(M.CLICK, "c1", M.at(1)).returncode == 0
+    before = x.history("c1")
+    moved = dict(M.POINT, coordinate=[10, 10])
+    assert x.post(getattr(M, tool), "c1", M.at(2), moved if other else None).returncode == 0
+    why = x.state()["conflicts"]["c1"]["why"]
+    if other:
+        assert why == IN_HISTORY + " with another input; " + ONE_SAID
+        assert x.history("c1")["tool_input"] is None
+    else:
+        assert why == IN_HISTORY and x.history("c1") == before
+
+
+@pytest.mark.parametrize("events, held_after", [
+    pytest.param([(1, False), (2, False)], True, id="1 and then 2, both recorded"),
+    pytest.param([(1, False), (2, True)], True, id="only the first recorded"),
+    pytest.param([(2, False), (1, False)], True, id="2 and then 1"),
+    pytest.param([(1, True), (2, True)], True, id="both lost"),
+    pytest.param([(1, False), (1, True)], False, id="1 twice")])
+def test_r1_an_action_with_arguments(tmp_path, events, held_after):
+    """R1, an action with arguments: a limit of one transfer(2) in an hour, transfer(1)
+    decided; the events say 1 and 2: the entry is null, its arguments are unknown, and a
+    transfer(2) is held (a limit on the action with the other arguments would not see it).
+    The events say 1 twice: a transfer(2) is allowed."""
+    import test_gate_args as A
+    x = A.Mandate(tmp_path, "agent MUST_NOT transfer(2) WHEN to_2 >= 1;\n"
+                  "  agent MUST_NOT transfer(1) WHEN to_1 >= 9", A.COUNTS)
+    assert x.run(["activate"], now=A.ACT).returncode == 0
+    assert x.hook("pre", "PreToolUse", A.TRANSFER, "c1", "2026-11-13T09:20:00Z",
+                  {"amount": 1}).returncode == 0
+    for at, (n, lost) in zip((T1, T2), events):
+        r1_event(x, "post", {"amount": n}, at, lost=lost, tool=A.TRANSFER)
+    st = x.state()
+    if st["unknown"] or st["conflicts"] or mark_names(x):
+        r = x.run(["resolve", "c1", "--executed", "--at", T1], now="2026-11-13T11:00:00Z")
+        assert r.returncode == 0, r.stderr
+    r = x.hook("pre", "PreToolUse", A.TRANSFER, "c2", "2026-11-13T11:10:00Z", {"amount": 2})
+    assert r.returncode == (2 if held_after else 0), r.stderr
+    assert ("has unknown arguments" in r.stderr) == held_after
+
+
+def test_r1_two_events_with_the_same_arguments_and_two_memos(tmp_path):
+    """R1, an action with arguments: transfer(1) decided, two PostToolUse with the amount 1 and
+    two memos: the inputs are two, the arguments the same; the entry keeps the first input, and
+    a transfer(2) is allowed."""
+    import test_gate_args as A
+    x = A.Mandate(tmp_path, "agent MUST_NOT transfer(2) WHEN to_2 >= 1;\n"
+                  "  agent MUST_NOT transfer(1) WHEN to_1 >= 9", A.COUNTS)
+    assert x.run(["activate"], now=A.ACT).returncode == 0
+    assert x.hook("pre", "PreToolUse", A.TRANSFER, "c1", "2026-11-13T09:20:00Z",
+                  {"amount": 1}).returncode == 0
+    for at, memo in zip((T1, T2), ("rent", "deposit")):
+        r1_event(x, "post", {"amount": 1, "memo": memo}, at, tool=A.TRANSFER)
+    st = x.state()
+    if st["unknown"] or st["conflicts"]:
+        assert x.run(["resolve", "c1", "--executed", "--at", T1],
+                     now="2026-11-13T11:00:00Z").returncode == 0
+    assert x.state()["history"][0]["tool_input"] == {"amount": 1, "memo": "rent"}
+    r = x.hook("pre", "PreToolUse", A.TRANSFER, "c2", "2026-11-13T11:10:00Z", {"amount": 2})
+    assert r.returncode == 0, r.stderr
+
+
+def test_r1_the_operator_gives_the_input_of_two_with_the_same_arguments(tmp_path):
+    """R1, --input FILE with two inputs whose arguments are the same: the gate has an input for
+    the entry (the first), and --input is taken all the same, since two inputs came; the entry
+    and the fact have the input of FILE, and resolve prints the first sentence. A gate that
+    takes --input only for a call whose input it does not have refuses it, and fails here."""
+    import test_gate_args as A
+    x = A.Mandate(tmp_path, "agent MUST_NOT transfer(2) WHEN to_2 >= 1;\n"
+                  "  agent MUST_NOT transfer(1) WHEN to_1 >= 9", A.COUNTS)
+    assert x.run(["activate"], now=A.ACT).returncode == 0
+    assert x.hook("pre", "PreToolUse", A.TRANSFER, "c1", "2026-11-13T09:20:00Z",
+                  {"amount": 1}).returncode == 0
+    for at, memo in zip((T1, T2), ("rent", "deposit")):
+        r1_event(x, "post", {"amount": 1, "memo": memo}, at, lost=True, tool=A.TRANSFER)
+    given = {"amount": 1, "memo": "rent and deposit"}
+    path = tmp_path / "given.json"
+    path.write_text(json.dumps(given), encoding="utf-8")
+    r = x.run(["resolve", "c1", "--executed", "--at", T1, "--input", str(path)],
+              now="2026-11-13T11:00:00Z")
+    assert (r.returncode, r.stderr) == (0, OTHER_SAID + "\n")
+    assert x.state()["history"][0]["tool_input"] == given
+    r = x.hook("pre", "PreToolUse", A.TRANSFER, "c2", "2026-11-13T11:10:00Z", {"amount": 2})
+    assert r.returncode == 0, r.stderr
+
+
+# --- A second activation after the state was lost (R9) ----------------------------------
+
+LOST_SAID = ("the state of the mandate is lost: log.jsonl of state_dir is that of a mandate that "
+             "was activated, and state.json is not there; put state.json back, or begin a new "
+             "state_dir")
+JOURNAL_EVENTS = ("activated", "allowed", "executed", "unknown", "not executed",
+                  "resolved conflict", "breached")
+NO_ACTIVATION = "the mandate has no activation: the operator runs gate.py activate"
+
+
+def journal_only(tmp_path, lines):
+    """A mandate whose state_dir has log.jsonl with these lines and no state.json."""
+    x = Mandate(tmp_path, data={"approvals": []})
+    x.state_dir.mkdir()
+    (x.state_dir / "log.jsonl").write_text("".join(y + "\n" for y in lines), encoding="utf-8")
+    return x
+
+
+def files_of(x):
+    """The files of state_dir with their bytes, and its folders by name."""
+    return {n: (x.state_dir / n).read_bytes() if (x.state_dir / n).is_file() else "folder"
+            for n in sorted(os.listdir(x.state_dir))}
+
+
+def last_line(x):
+    return json.loads((x.state_dir / "log.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+
+
+def r9_commands(x):
+    """activate, pre, record-effect: the exit code and the first line of each, and whether
+    activate and record-effect left state_dir as it was."""
+    inp = x.tmp / "effect.json"
+    inp.write_text("{}", encoding="utf-8")
+    before = files_of(x)
+    a = x.run(["activate"], now=ACT)
+    a_same = files_of(x) == before
+    if a.returncode == 0:  # back to no state, and the journal of before
+        (x.state_dir / "state.json").unlink()
+        if "log.jsonl" in before:
+            (x.state_dir / "log.jsonl").write_bytes(before["log.jsonl"])
+        else:
+            (x.state_dir / "log.jsonl").unlink()
+    before = files_of(x)
+    e = x.run(["record-effect", "e1", "--tool", PAY, "--input", str(inp)], now=T0)
+    e_same = files_of(x) == before
+    p = x.pre(PAY, "c1", T0, {"to": "acme"})
+    return (a.returncode, first(a), a_same), (e.returncode, first(e), e_same), p
+
+
+@pytest.mark.parametrize("event", JOURNAL_EVENTS)
+def test_r9_a_journal_of_a_mandate_that_was_activated_without_its_state(tmp_path, event):
+    """R9: state.json is not there and log.jsonl has a line with the event (after a line that
+    cannot be read, which does not stop the reading): activate is refused with the message and
+    writes nothing into state_dir; record-effect gives the same message and writes nothing; pre
+    gives it in place of the advice to run activate, and the line held of the journal has it."""
+    x = journal_only(tmp_path, ["not JSON", '{"event": "held"}',
+                                json.dumps({"at": "1794560401", "event": event})])
+    assert r9_commands(x) == ((2, held(LOST_SAID), True), (2, held(LOST_SAID), True),
+                              (2, held(LOST_SAID)))
+    assert (last_line(x)["event"], last_line(x)["reasons"]) == ("held", [LOST_SAID])
+
+
+@pytest.mark.parametrize("lines", [
+    pytest.param(None, id="no journal"),
+    pytest.param(['{"event": "held"}', '{"event": "allowed tool"}', '{"event": "activated "}',
+                  '{"event": ["activated"]}', '["activated"]', '"activated"', "not JSON"],
+                 id="a journal without the seven events")])
+def test_r9_a_journal_without_the_events_of_a_mandate_that_was_activated(tmp_path, lines):
+    """R9, the border: without log.jsonl, or with one that has none of the seven events (an
+    event with a space, an event in a list, a line that is not an object), pre and record-effect
+    say what they say today, and activate begins the mandate."""
+    x = journal_only(tmp_path, lines or [])
+    if lines is None:
+        (x.state_dir / "log.jsonl").unlink()
+    activate, effect, pre = r9_commands(x)
+    assert activate[0] == 0
+    assert effect[:2] == pre == (2, held(NO_ACTIVATION))
+
+
+def test_r9_the_state_lost_after_a_payment(tmp_path):
+    """R9: a limit of one payment, the payment made, state.json lost: a second activate is
+    refused, since it would begin an empty history and the limit at zero; pre holds with the
+    message."""
+    x = Mandate(tmp_path, *COUNTER_SPEC, host="scripted", answers={"paid": 0})
+    assert x.run(["activate"], now=ACT).returncode == 0
+    assert x.pre(PAY, "c1", T0, {"to": "acme"}) == (0, "")
+    x.post(PAY, "c1", "2026-11-13T09:10:01Z", {"to": "acme"})
+    (x.state_dir / "state.json").unlink()
+    before = files_of(x)
+    r = x.run(["activate"], now="2026-11-13T10:00:00Z")
+    assert (r.returncode, first(r), files_of(x) == before) == (2, held(LOST_SAID), True)
+    assert x.pre(PAY, "c2", "2026-11-13T10:01:00Z", {"to": "acme"}) == (2, held(LOST_SAID))

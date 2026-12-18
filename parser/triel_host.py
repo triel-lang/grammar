@@ -333,7 +333,11 @@ of the monitors, under the key "monitors", as {"actions": [...], "form":
 "triel-host-monitors/1"}, for a specification with a block DERIVED its
 derived factors under the key "derived", and, with a declaration of the host,
 the declaration under the key "declared" ({"signatures", "reasons",
-"actions"}; a dict without it at any factor has no declaration). decide and
+"actions"}; a dict without it at any factor has no declaration), and the
+actions that the specification names under the key "named", a sorted list of
+[subject, action] (named_pairs; a dict without it at any factor is not
+checked by unnamed_records). The host reads the factors again with
+spec_factors whenever the file of the specification changes. decide and
 activation hold every action, with a reason that says to read the
 specification again with spec_factors, for a dict that does not keep these
 keys in this form (form_reasons), whatever they hold and never with an
@@ -356,9 +360,9 @@ What the host gives for each declared factor (answers):
     its value and the unrounded time its source stamped it, or NO_NEW_READING.
 A name that is not a declared factor, a field that its record type does not
 declare, a declared factor without an answer and a value of another type are
-errors, never coerced: triel check does not reject an unknown name in the
+errors, never coerced: triel check only warns of an unknown name in the
 data, and under DEFAULT(f, d) or PRESENT(f) AND ... a factor that is missing
-or misspelt would allow the action. A derived name of the block DERIVED has no
+or misspelt would still allow the action. A derived name of the block DERIVED has no
 answer: its value is computed by the evaluator from the trace, which removes
 whatever is sent under it (run_xe_sent_ignored); an answer under it is refused
 with a reason that says so, since the host that sends it believes it is read.
@@ -366,7 +370,11 @@ with a reason that says so, since the host that sends it believes it is read.
 The readings of the factors with MAX_AGE are kept in a store (a dict that the
 host keeps between decisions): for each factor the accepted readings, their
 unrounded times in increasing order, and the time of two readings with one
-time and different values, if any.
+time and different values, if any. A reading stamped earlier than the last
+accepted one is not accepted, without a reason to hold, so a host gives the
+readings of one factor in the order of their stamps; decide and activation
+hold the action on a store given with the readings of a factor out of the
+order of their times (store_order).
 
 judge reads the answer of triel check SPEC TRACE --last --json: from the exit
 code, the standard output and standard error, the trace and the element of
@@ -710,7 +718,48 @@ def spec_factors(source: str, declare=None) -> dict:
         info = json.loads(json.dumps(_declaration(tr.core, declare)))
         for f in out.values():
             f["declared"] = info
+    info = named_pairs(tr.core)
+    for f in out.values():
+        f["named"] = json.loads(json.dumps(info))
     return out
+
+
+def named_pairs(core) -> list:
+    """The subjects and the names of the actions that the specification names, a sorted
+    list of [subject, action]: those of every term (a prohibition, an obligation and the
+    obligation of its ELSE, a permission, also inside a composite term), those of every
+    event of the block DERIVED, and, for S ON_BREACH ... ESCALATE_TO R, the subject R with
+    the action of every top-level obligation of S, which the escalation gives R (formal/
+    core/CORE.md, section 8.1). The arguments are not part of a pair."""
+    def name(a):
+        return str(a if isinstance(a, str) else a[1])
+    terms = next(x[1:] for x in core[1:] if x[0] == "terms")
+    pairs = set()
+
+    def walk(t):
+        if t[0] in ("must", "must_not", "may"):
+            pairs.add((str(t[1]), name(t[2])))
+        elif t[0] == "must_else":
+            pairs.update({(str(t[1]), name(t[2])), (str(t[4]), name(t[5]))})
+        elif t[0] in ("then", "or", "and"):
+            walk(t[1])
+            walk(t[2])
+        elif t[0] == "unless":
+            walk(t[1])
+            walk(t[3])
+        elif t[0] == "if":
+            walk(t[2])
+            walk(t[3])
+    for t in terms:
+        walk(t)
+    for t in terms:
+        if t[0] == "on_breach":
+            for b in t[2:]:
+                if b[0] == "escalate_to":
+                    pairs |= {(str(b[1]), name(u[2])) for u in terms if u[0] == "must" and str(u[1]) == str(t[1])}
+    for e in next((x[1:] for x in core[1:] if x[0] == "derived"), []):
+        pairs |= {(str(ev[1]), name(ev[2])) for ev in events(e) if ev[0] == "act"}
+    return [list(x) for x in sorted(pairs)]
 
 
 def _int(x) -> bool:
@@ -852,9 +901,11 @@ def form_reasons(factors, subject: str = None, action: str = None) -> list:
     host) is with every factor or with none, with equal values, {"signatures",
     "reasons", "actions"} as declared gives them, and a dict without it at any
     factor is a dict without a declaration; every action of derived["actions"]
-    has an element of the monitors with a condition; and, for the action that is
-    decided, every name that the conditions of its monitors read is a declared
-    factor or a derived name of the table. A dict in this form whose conditions
+    has an element of the monitors with a condition; the key "named" (the actions
+    that the specification names) is with every factor or with none, with equal
+    values, a list of [subject, action]; and, for the action that is decided,
+    every name that the conditions of its monitors read is a declared factor or a
+    derived name of the table. A dict in this form whose conditions
     or table were changed by hand, or that was read from another specification,
     is not detected: nothing in the dict says which specification it is of."""
     def again(why):
@@ -886,6 +937,13 @@ def form_reasons(factors, subject: str = None, action: str = None) -> list:
     if dstate == "all" and not _declared_ok(dec):
         return again("the key declared is not {signatures, reasons, actions} as spec_factors writes "
                      "the declaration of the host")
+    nstate, named = _kept(factors, "named")
+    if nstate in ("some", "differ"):
+        return again("the key named is not with every factor" if nstate == "some" else
+                     "the values of the key named differ")
+    if nstate == "all" and not (isinstance(named, list) and all(
+            isinstance(x, list) and len(x) == 2 and all(isinstance(n, str) for n in x) for x in named)):
+        return again("the key named is not a list of [subject, action]")
     names = set(factors)
     if state == "all":
         names |= {e[1][1] for e in d["table"]}
@@ -1343,8 +1401,10 @@ def history_arguments(factors: dict, history: list) -> list:
     with arguments that are not values of the trace of the declared types, and a
     record with arguments of an action that the host does not declare, with a
     declaration or without one. One reason, for the first such record in the
-    order of the list."""
+    order of the list. A record written as a tick (tick_only) is not read."""
     for k, x in enumerate(history):
+        if tick_only(factors, x):
+            continue
         types = signature(factors, x["subject"], x["action"])
         who = f"record {k} of the history ({x['subject']} {x['action']})"
         if types is None and "args" in x:
@@ -1358,6 +1418,53 @@ def history_arguments(factors: dict, history: list) -> list:
             return [f"{who}: its arguments are not values of the trace for "
                     f"{_signature_text(x['subject'], types, x['action'])}: {x['args']!r}"]
     return []
+
+
+def named(factors: dict):
+    """The pairs (subject, action) that the specification names (named_pairs), as a set,
+    or None for a dict without the key "named" (that of an older library)."""
+    state, pairs = _kept(factors, "named")
+    return {(s, a) for s, a in pairs} if state == "all" else None
+
+
+def tick_only(factors: dict, record: dict) -> bool:
+    """Whether decide writes the act of a record of the history as a tick with its time
+    and its data: the record has "tick_only": true and the specification names no such
+    action (named). The key changes nothing for an action that it names, and nothing
+    for a dict without "named"."""
+    pairs = named(factors)
+    return (record.get("tick_only") is True and pairs is not None
+            and (record["subject"], record["action"]) not in pairs)
+
+
+def unnamed_records(factors: dict, history: list) -> list:
+    """The reason to hold every action on a history with a record of an action that
+    the specification does not name (named): no term and no event of a derived factor
+    names its subject and its action, and triel check refuses a trace with its act.
+    One reason, for the first such record in the order of the list; none for a record
+    written as a tick (tick_only) and none for a dict without "named"."""
+    pairs = named(factors)
+    for k, x in enumerate(history if pairs is not None else []):
+        if (x["subject"], x["action"]) not in pairs and not tick_only(factors, x):
+            return [f"record {k} of the history ({x['subject']} {x['action']}): the specification has "
+                    "no such action"]
+    return []
+
+
+def store_order(factors: dict, store) -> list:
+    """The reasons to hold an action on a store whose readings of a factor of the
+    specification are not in the order of their times: for each such factor, one
+    reason, for the first reading whose time is earlier than the time of the reading
+    before it, both times as they stand in the store. Equal times are left alone."""
+    reasons = []
+    for name in factors:
+        accepted = (store or {}).get(name, {"accepted": []})["accepted"]
+        for (t1, _), (t2, _) in zip(accepted, accepted[1:]):
+            if _decimal(t2) < _decimal(t1):
+                reasons.append(f"factor {name}: the readings of the store are not in the order of their "
+                               f"times: {t2} stands after {t1}")
+                break
+    return reasons
 
 
 def written_action(action: str, args):
@@ -1800,8 +1907,10 @@ def _groups(factors: dict, activation_record: dict, history: list, store: dict, 
         decided = Decimal(x["decided"])
         rows.append((decided, ("tick",), x["data"], k))
         executed = max(decided, Decimal(x["executed"]))
-        rows.append((executed, ("act", x["subject"], written_action(x["action"], x.get("args"))),
-                     x["data"], k))
+        # The act of a record written as a tick keeps its place in the model, where it
+        # matches no event; the trace writes it as a tick (TICK_ONLY, _json_entry).
+        act = ("act", x["subject"], written_action(x["action"], x.get("args")))
+        rows.append((executed, act + ((TICK_ONLY,) if tick_only(factors, x) else ()), x["data"], k))
     for r in rows:
         at.setdefault(r[0], ([], {}))[0].append(r)
     for name in written(factors):
@@ -2126,7 +2235,8 @@ def placed_entries(groups: list, activation_record: dict, history: list, earlier
                           f"than the entry before its tick in the trace, at {iso(out[-1][0])}"]
         at = max(own, out[-1][0])
         data = dict(out[-1][2], **{ev[1]: p}) if ev[0] == "arrive" else dict(p)
-        if ev[0] == "act" and not (out[-1][1] == ("tick",) and out[-1][0] == at and out[-1][2] == data):
+        if ev[0] == "act" and TICK_ONLY not in ev and \
+                not (out[-1][1] == ("tick",) and out[-1][0] == at and out[-1][2] == data):
             out.append((at, ("tick",), data))
         out.append((at, ev, data))
         if ev[0] == "tick" and k in placed:
@@ -2134,9 +2244,14 @@ def placed_entries(groups: list, activation_record: dict, history: list, earlier
     return out, []
 
 
+TICK_ONLY = "tick_only"  # the mark of the act of a record that the trace writes as a tick
+
+
 def _json_entry(x: tuple) -> dict:
     t, ev, d = x
-    if ev[0] == "act":
+    if ev[0] == "act" and TICK_ONLY in ev:
+        event = {"kind": "tick"}
+    elif ev[0] == "act":
         event = _act(ev[1], ev[2])
     elif ev[0] == "arrive":
         event = {"kind": "arrive", "factor": ev[1]}
@@ -2286,12 +2401,14 @@ def activation(factors: dict, answers: dict, h: Decimal, store: dict = None,
     an int of seconds (unprintable), there is no record: (None, the store as it
     was given, {} for None, reasons), and the answers are not read. The reasons
     of the declaration of the host (declaration) hold the activation, as they
-    hold every decision."""
+    hold every decision, and so does a store given with the readings of a
+    factor out of the order of their times (store_order)."""
     reasons = form_reasons(factors) + declaration(factors) + unwritten(factors)
     times = unprintable(h, store=store, until=until)
     if times:
         return None, store or {}, reasons + times
     h, until = _clock(h), _clock(until)
+    reasons += store_order(factors, store)
     check_names(factors, answers, reasons)
     store, more = accept(factors, store or {}, answers, h if until is None else until)
     reasons += more
@@ -2337,7 +2454,12 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
     "data": the data of its tick entry} and, when the host keeps it (settle),
     "placed": the time of the tick of its decision in the trace written for it,
     and, for an action that the host declares with arguments, "args": its
-    arguments as values of the trace.
+    arguments as values of the trace. A record of an action that the
+    specification does not name (named) and that the host keeps all the same,
+    an effect that its configuration maps for instance, has "tick_only": true:
+    its act is written as a tick with the same time and the same data, and
+    neither unnamed_records nor history_arguments reads it; the key changes
+    nothing for a record of an action that the specification names.
 
     args: the arguments of the action, values of the host (arguments), for an
     action that the host declares with arguments; None otherwise. The act of
@@ -2373,9 +2495,13 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
       - for the reasons of the declaration of the host (declaration), on
         arguments that are not those of the declaration (arguments: another
         number, a value of another type, a float, a string not in NFC, none for
-        a declared action, some for another action), and on a history that does
-        not say which action was executed (history_arguments); no trace is then
-        tried;
+        a declared action, some for another action), on a history that does
+        not say which action was executed (history_arguments), and on a record
+        of the history whose subject and action the specification does not
+        name and that has no "tick_only" (unnamed_records: triel check refuses a
+        trace with its act); no trace is then tried;
+      - on a store whose readings of a factor are not in the order of their
+        times (store_order), read as it was given, before the new answers;
     and for the reasons of unwritten, check_names, accept and state_data."""
     form = form_reasons(factors, subject, action)
     times = unprintable(h, activation_record, history, store)
@@ -2386,12 +2512,12 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
     h = _clock(h)
     if form:
         # nothing of the monitors, of the derived factors and of the declaration is read
-        factors = {n: {k: v for k, v in f.items() if k not in ("monitors", "derived", "declared")}
+        factors = {n: {k: v for k, v in f.items() if k not in ("monitors", "derived", "declared", "named")}
                    for n, f in factors.items()}
     reasons = form + declaration(factors) + unwritten(factors)
     values, which = (None, []) if form else arguments(factors, subject, action, args)
-    which += [] if form else history_arguments(factors, history)
-    reasons += which
+    which += [] if form else history_arguments(factors, history) + unnamed_records(factors, history)
+    reasons += which + store_order(factors, store)
     conditions = None if form or which else monitor_conditions(factors, subject, action)
     check_names(factors, answers, reasons)
     store, more = accept(factors, store, answers, h)

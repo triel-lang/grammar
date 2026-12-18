@@ -31,7 +31,7 @@ CI runs them in the job `check-conformance` of `.github/workflows/evaluator.yml`
 | `grace_after_end` | a period of 90 days that starts with the notice of the end of a basis (`since`) |
 | `grace_reset` | the same period after a reset by the notice of a restoration |
 | `sent_undeclared` | a number, a string and a record sent under a derived name that is not declared: removed |
-| `overlap_60s` | overlapping executions of a host that does not follow the contract: no decision blocks while 16 is paid in four seconds under a limit of 10 |
+| `overlap_60s` | overlapping executions of a host that does not follow the contract: no decision blocks while 16 is paid in four seconds under a limit of 10. `triel check` refuses this trace (the entry before an action is itself a payment, so `TOTAL` does not add its amount); its report is that of `parser/triel_eval.py` |
 | `sequential_60s` | the same payments by a host that follows the contract: the second is blocked |
 | `decided_before_window` | decided before the window, executed inside it: counted (decision 5 of section 12.3) |
 | `executed_after_window_inside` | decided at +10 s, executed at +80 s: a decision at +140 s still counts it |

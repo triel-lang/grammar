@@ -26,9 +26,10 @@ variable TRIEL_EVALUATOR, else evaluator/triel-eval (triel-eval.exe on Windows).
 
 --core FILE keeps the translation of the specification in FILE, a UTF-8 JSON
 object with the keys key, header (the lines SPEC and METADATA as the report
-prints them), rejected (the reasons of the line REJECTED:, in its order) and
-core (the core term as the evaluator reads it, or null when the specification
-is rejected). The key is the sha256 of the version of lark, the version of
+prints them), rejected (the reasons of the line REJECTED:, in its order), core
+(the core term as the evaluator reads it, or null when the specification is
+rejected) and subjects (the names of the block SUBJECTS, in alphabetical order,
+which the checks of the trace read). The key is the sha256 of the version of lark, the version of
 Python, the bytes of the specification and the bytes of triel_to_core.py,
 triel.lark, triel.py and triel_eval.py, each part with its length before it, as
 the gate makes the key of its cache (hosts/claude-code/gate.py, cache_key). The
@@ -53,6 +54,12 @@ Exit codes, read from the words of the report lines, checked in this order:
      missing or not recognised, or with --last no LAST line;
   4  the evaluator rejects the trace (TIME ORDER REJECTED, ACTIVATION
      REJECTED, BLOCK REJECTED or TYPES ILL-TYPED);
+  1  a refusal: the trace shows a fault itself (trace_faults): an entry
+     before an action that is itself an event of a TOTAL that its monitor
+     reads, an entry before the action that differs from the action in what
+     the condition reads, or an earlier action that nothing in the
+     specification names; one line TRACE: MESSAGE on standard error for each
+     fault, and no report;
   3  a monitor blocks an action: BLOCK in a MONITOR line; with --last, BLOCK
      in the LAST line;
   6  without --last: a violation in the report (a TERM line whose verdict is
@@ -61,7 +68,10 @@ Exit codes, read from the words of the report lines, checked in this order:
      action;
   0  without --last: none of these; with --last: the LAST line has ALLOW.
 With --last the code answers only the question about the last action: a
-violation earlier in the trace does not change it. A usage error of the
+violation earlier in the trace does not change it. A trace that is not refused
+may get warnings, lines TRACE: warning: MESSAGE on standard error, which change
+neither the report nor the code (evaluator/README.md, "Refusals and
+warnings"). A usage error of the
 command (a missing argument, an unknown option) comes before all of these and
 exits 2, with a usage message on standard error and no REJECTED: line.
 """
@@ -72,6 +82,8 @@ import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
+from fractions import Fraction
 from pathlib import Path
 
 import lark
@@ -603,14 +615,255 @@ def exit_code(lines, last: bool) -> int:
     return VIOLATION if any(violation(o) for o in objs) else EVALUATED
 
 
+# --- The checks of the trace around the evaluator ------------------------------
+#
+# On a trace that the evaluator does not reject, check reads the core term and the
+# entries of the trace for a fault that the input itself shows, which the report
+# would answer as if the input were right. A refusal (R2, R4, R7) gives exit code 1,
+# no report, and one line on standard error for each fault; a warning (the weaker
+# form of R7, R3, R5, R8) is one line on standard error and changes neither the
+# report nor the exit code (evaluator/README.md, "Exit codes"). The checks decide
+# nothing about the norms: every verdict and every decision is still in the lines
+# of the evaluator. Entry J is numbered as in the report, the activation being
+# entry 0. The core term is read from its text, also when it was just translated,
+# so that a translation kept by --core is checked as the one that was not.
+
+# The order of the rules within one entry; then the names, in alphabetical order.
+R2, R4, R7, R3, R5, R8 = range(6)
+
+
+def _value_key(v):
+    """A value of the trace or of the core term as the evaluator compares it: a
+    number by its value (5, 5.0 and 5.00 are one number), a record by its fields,
+    and a name (path) by its parts."""
+    k = str(v[0])
+    if k == "int":
+        return ("num", Fraction(int(v[1])))
+    if k == "dec":
+        return ("num", Fraction(int(v[1]), 10 ** int(v[2])))
+    if k == "record":
+        return ("record", tuple(sorted((str(f[0]), _value_key(f[1])) for f in v[1:])))
+    if k == "path":
+        return ("path", tuple(str(n) for n in v[1:]))
+    if k == "time":
+        return ("time", int(v[1]))
+    return (k, str(v[1]))  # bool and str
+
+
+def _action_key(a):
+    """An action as the evaluator matches it (formal/core/CORE.md 10.6, rule 14): its
+    name and its arguments, an action without arguments being the action with none."""
+    if not isinstance(a, list):
+        return (str(a), ())
+    return (str(a[1]), tuple(_value_key(x) for x in a[2:]))
+
+
+def _path(p) -> tuple:
+    return tuple(str(n) for n in p[1:])
+
+
+def _reads(c) -> set:
+    """The paths that a condition reads, each a tuple of names: those of (name P),
+    both of (default P V), and that of (present P)."""
+    k = str(c[0])
+    if k in ("eq", "lt", "le"):
+        return _value_reads(c[1]) | _value_reads(c[2])
+    if k == "not":
+        return _reads(c[1])
+    if k in ("and", "or", "implies"):
+        return _reads(c[1]) | _reads(c[2])
+    if k == "present":
+        return {_path(c[1])}
+    return set()
+
+
+def _value_reads(v) -> set:
+    k = str(v[0])
+    if k == "name":
+        return {_path(v[1])}
+    if k == "default":
+        return {_path(v[1])} | _value_reads(v[2])
+    return set()
+
+
+def _derived_events(d) -> list:
+    """The events of a derived factor of the core term: (act S A) or (arrive F)."""
+    k = str(d[0])
+    if k in ("sum", "tot"):
+        return [d[4]]
+    if k == "cnt":
+        return [d[3]]
+    if k in ("recent", "running", "over"):
+        return [d[2]]
+    if k == "since":
+        return [d[2], d[3]]
+    return []  # past
+
+
+class _Core:
+    """What the checks read of a specification: its core term, read from its text,
+    and the names of its block SUBJECTS."""
+
+    def __init__(self, text: str, subjects):
+        parts = {str(p[0]): p[1:] for p in read_sexp(text)[1:]}
+        self.subjects = set(subjects)
+        # A factor and whether it is under MAX_AGE ... ON_STALE BLOCK.
+        self.factors = {str(f[1]): str(f[3][0]) == "block" for f in parts.get("factors", [])}
+        self.derived = {str(d[1][1]): d for d in parts.get("derived", [])}
+        terms = parts.get("terms", [])
+        self.monitors = [(str(t[1]), _action_key(t[2]), _reads(t[3]))
+                         for t in terms if str(t[0]) == "must_not"]
+        self.named = set()  # (subject, action key) that a term or a derived factor names
+
+        def walk(t):
+            k = str(t[0])
+            if k in ("must", "must_not", "may"):
+                self.named.add((str(t[1]), _action_key(t[2])))
+            elif k == "must_else":
+                self.named.add((str(t[1]), _action_key(t[2])))
+                self.named.add((str(t[4]), _action_key(t[5])))
+            elif k in ("then", "or", "and"):
+                walk(t[1])
+                walk(t[2])
+            elif k == "unless":
+                walk(t[1])
+                walk(t[3])
+            elif k == "if":
+                walk(t[2])
+                walk(t[3])
+
+        for t in terms:
+            walk(t)
+        # S ON_BREACH ... ESCALATE_TO R gives R an obligation for the same action
+        # (formal/core/CORE.md, section 8.1): R is named with the actions of the
+        # top-level obligations of S.
+        for t in terms:
+            if str(t[0]) == "on_breach":
+                for b in t[2:]:
+                    if str(b[0]) == "escalate_to":
+                        self.named |= {(str(b[1]), _action_key(u[2])) for u in terms
+                                       if str(u[0]) == "must" and str(u[1]) == str(t[1])}
+        self.arrivals = set()  # the factors F of ON ARRIVAL F
+        for d in self.derived.values():
+            for e in _derived_events(d):
+                if str(e[0]) == "act":
+                    self.named.add((str(e[1]), _action_key(e[2])))
+                else:
+                    self.arrivals.add(str(e[1]))
+        self.names = {a for _, (a, _) in self.named}
+
+
+def _iso(t: int) -> str:
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _at(data: dict, path: tuple):
+    """The value at a path of the data of an entry, as the evaluator compares it, or
+    None when it is not there."""
+    v = data.get(path[0])
+    for n in path[1:]:
+        if v is None or str(v[0]) != "record":
+            return None
+        v = {str(f[0]): f[1] for f in v[1:]}.get(n)
+    return None if v is None else _value_key(v)
+
+
+def _kinds(action) -> tuple:
+    return (action[0], tuple(k for k, _ in action[1]))
+
+
+def trace_faults(text: str, subjects, trace, last: bool):
+    """The refusals and the warnings of a trace that the evaluator did not reject:
+    two lists of messages, in the order of the entries, then of the rules R2, R4,
+    R7, R3, R5, R8, then of the names. text is the core term as the evaluator reads
+    it, subjects the names of the block SUBJECTS, trace the list (trace ENTRY ...)
+    of the input of the evaluator."""
+    core = _Core(text, subjects)
+    entries = trace[1:]
+    data = [{str(f[0]): f[1] for f in e[3][1:]} for e in entries]
+    found = []  # (entry, rule, name, refusal, message)
+
+    def matches(j, ev):
+        """Entry j is the action of the event (act S A) of a derived factor."""
+        e = entries[j][2]
+        return (str(e[0]) == "act" and str(ev[0]) == "act" and str(e[1]) == str(ev[1])
+                and _action_key(e[2]) == _action_key(ev[2]))
+
+    seen_names, last_value = set(), {}
+    watched = {f for f, aged in core.factors.items() if aged} | core.arrivals
+    for j, entry in enumerate(entries):
+        ev = entry[2]
+        act = str(ev[0]) == "act"
+        if act and j >= 1:
+            subject, action = str(ev[1]), _action_key(ev[2])
+            monitors = [reads for s, a, reads in core.monitors if s == subject and a == action]
+            totals, compared, aged_or_derived = set(), set(), False
+            for reads in monitors:
+                for p in reads:
+                    d = core.derived.get(p[0])
+                    if d is None:
+                        compared.add(p)
+                        aged_or_derived |= core.factors.get(p[0], False)
+                        continue
+                    aged_or_derived = True
+                    if str(d[0]) == "tot":
+                        compared.add(_path(d[2]))
+                        if matches(j, d[4]) and matches(j - 1, d[4]):
+                            totals.add(p[0])
+                    elif str(d[0]) == "past":
+                        compared.add(_path(d[2]))
+            for name in totals:
+                found.append((j, R2, name, True, f"entry {j}: the entry before the action is itself an "
+                              f"event of {name}; TOTAL does not add the amount of the action"))
+            for p in compared:
+                if _at(data[j - 1], p) != _at(data[j], p):
+                    name = ".".join(p)
+                    found.append((j, R4, name, True, f"entry {j}: the entry before the action and the "
+                                  f"action differ in {name}"))
+            t1, t2 = entries[j - 1][1], entry[1]
+            if aged_or_derived and t1 != t2:
+                found.append((j, R3, "", False, f"entry {j}: the entry before the action has the time "
+                              f"{_iso(t1)}, the action {_iso(t2)}; freshness and windows are read at "
+                              f"{_iso(t1)}"))
+        if act and not (last and j == len(entries) - 1):
+            subject, action = str(ev[1]), _action_key(ev[2])
+            message = f"entry {j}: no rule and no derived factor names the action {action[0]} of {subject}"
+            if subject not in core.subjects or action[0] not in core.names:
+                found.append((j, R7, "", True, message))
+            elif not any(s == subject and _kinds(a) == _kinds(action) for s, a in core.named):
+                found.append((j, R7, "", False, message + "; they name it for another subject or with "
+                              "other arguments"))
+        for name in sorted(data[j]):
+            if name not in core.factors and name not in core.derived and name not in seen_names:
+                seen_names.add(name)
+                found.append((j, R5, name, False, f"entry {j}: the data name {name} is not a factor of "
+                              "the specification"))
+        arrived = str(ev[1]) if str(ev[0]) == "arrive" else None
+        if arrived is not None and arrived not in core.factors:
+            found.append((j, R8, arrived, False, f"entry {j}: the entry is (arrive {arrived}), and "
+                          f"{arrived} is not a factor of the specification"))
+        for f in sorted(watched):
+            if f not in data[j]:
+                continue
+            v = _value_key(data[j][f])
+            if j >= 1 and arrived != f and (f not in last_value or last_value[f] != v):
+                found.append((j, R8, f, False, f"entry {j}: {f} has a new value but the entry is "
+                              f"not (arrive {f})"))
+            last_value[f] = v
+    found.sort(key=lambda x: x[:3])
+    return [m for *_, r, m in found if r], [m for *_, r, m in found if not r]
+
+
 # --- The translation, kept by --core FILE -------------------------------------------
 #
-# A translation is (header, rejected, core): the lines SPEC and METADATA, the
-# reasons of the line REJECTED: in the order in which it prints them, and the core
+# A translation is (header, rejected, core, subjects): the lines SPEC and METADATA,
+# the reasons of the line REJECTED: in the order in which it prints them, the core
 # term as the evaluator reads it (the text that sexp writes), None when the
-# specification is rejected. It is all that check takes from the translator.
+# specification is rejected, and the names of the block SUBJECTS in alphabetical
+# order, which the checks of the trace read beside the core term (trace_faults). It
+# is all that check takes from the translator.
 
-KEPT_KEYS = ("key", "header", "rejected", "core")
+KEPT_KEYS = ("key", "header", "rejected", "core", "subjects")
 
 
 def specification_text(data: bytes) -> str:
@@ -626,7 +879,7 @@ def translation(data: bytes):
     """The translation of the specification whose bytes are data."""
     tr = translate(specification_text(data))
     rejected = sorted(tr.rejected)
-    return header(tr), rejected, None if rejected else sexp(tr.core)
+    return header(tr), rejected, None if rejected else sexp(tr.core), sorted(tr.subject_names)
 
 
 def kept_key(data: bytes) -> str:
@@ -655,9 +908,9 @@ def kept(path, key: str):
     none: the path is missing, is not a regular file (a folder, a pipe, a
     device: none is opened) or cannot be read, the file is not UTF-8 JSON (NaN,
     Infinity and -Infinity included), is not an object with exactly the keys of
-    KEPT_KEYS and their types (header and rejected lists of strings; core a
-    string, or null exactly when rejected is not empty), has another key, or has
-    a string that UTF-8 cannot write."""
+    KEPT_KEYS and their types (header, rejected and subjects lists of strings;
+    core a string, or null exactly when rejected is not empty), has another key,
+    or has a string that UTF-8 cannot write."""
     try:
         if not os.path.isfile(path):
             return None
@@ -668,18 +921,18 @@ def kept(path, key: str):
         return None
     if not (isinstance(x, dict) and set(x) == set(KEPT_KEYS) and x["key"] == key):
         return None
-    head, rejected, core = x["header"], x["rejected"], x["core"]
+    head, rejected, core, subjects = x["header"], x["rejected"], x["core"], x["subjects"]
     if not all(isinstance(xs, list) and all(isinstance(s, str) for s in xs)
-               for xs in (head, rejected)):
+               for xs in (head, rejected, subjects)):
         return None
     if not (core is None if rejected else isinstance(core, str)):
         return None
     try:  # a lone surrogate, which \ud800 in JSON gives, could not be printed
-        for s in head + rejected + ([] if core is None else [core]):
+        for s in head + rejected + subjects + ([] if core is None else [core]):
             s.encode("utf-8")
     except UnicodeEncodeError:
         return None
-    return head, rejected, core
+    return head, rejected, core, subjects
 
 
 def keep(path, key: str, tr) -> None:
@@ -687,13 +940,13 @@ def keep(path, key: str, tr) -> None:
     temporary name .NAME.PID.tmp in the same folder, synced, then renamed over
     path. A file that cannot be written is not written, and the temporary file
     is removed; nothing is raised."""
-    head, rejected, core = tr
+    head, rejected, core, subjects = tr
     tmp = None
     try:
         p = Path(path)
         tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
-        data = json.dumps({"key": key, "header": head, "rejected": rejected, "core": core},
-                          ensure_ascii=False).encode("utf-8")
+        data = json.dumps({"key": key, "header": head, "rejected": rejected, "core": core,
+                           "subjects": subjects}, ensure_ascii=False).encode("utf-8")
         with open(tmp, "wb") as f:
             f.write(data)
             f.flush()
@@ -748,7 +1001,7 @@ def check(spec: str, trace: str, evaluator=None, last: bool = False, core=None):
         return error(f"the specification does not parse (line {e.line}, column {e.column})")
     except RecursionError:
         return error("nested too deeply")
-    head, rejected, term = tr
+    head, rejected, term, subjects = tr
     lines = list(head)
     if rejected:
         return REJECTED, lines + ["REJECTED: " + "; ".join(rejected)]
@@ -769,9 +1022,19 @@ def check(spec: str, trace: str, evaluator=None, last: bool = False, core=None):
         # An evaluator built before --last ignores the option.
         return error(f"the evaluator {ev} printed no LAST line; rebuild it (evaluator/README.md)")
     try:
-        return exit_code(lines, last), lines
+        code = exit_code(lines, last)
     except BadLine as e:
         return error(f"cannot read the report: {e}")
+    if code == TRACE_REJECTED:  # the report of the evaluator, and no line of the checks
+        return code, lines
+    refusals, warnings = trace_faults(term, subjects, entries, last)
+    for m in refusals:
+        print(f"{trace}: {m}", file=sys.stderr)
+    if refusals:  # no report, and no warning
+        return ERROR, []
+    for m in warnings:
+        print(f"{trace}: warning: {m}", file=sys.stderr)
+    return code, lines
 
 
 def main(argv=None) -> int:

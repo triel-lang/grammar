@@ -1157,3 +1157,292 @@ def test_check_core_unreadable_file(tmp_path, capsys):
         assert check(capsys, MANDATE, scn, *more, "--core", missing) == want
         assert not missing.parent.exists()
     assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith(".")) == []
+
+
+# --- The checks of the trace around the evaluator ----------------------------------------
+#
+# Each rule of evaluator/README.md, "Exit codes" (refusals and warnings), with a wrong
+# trace, the right trace beside it, and a trace close to the border that the rule must
+# leave alone. The specification and the traces are written here.
+
+FAULTS = """SPECIFICATION faults VERSION 1.0.0
+
+SUBJECTS {
+  agent : SYSTEM,
+  carrier : PARTY
+}
+
+TERMS {
+  agent MUST_NOT transfer WHEN cap < week_sum;
+  agent MUST_NOT refund WHEN cap < week_sum;
+  agent MUST_NOT ship WHEN weight > max_weight;
+  agent MUST_NOT sell WHEN rate < floor;
+  agent MUST_NOT open WHEN DEFAULT(locked, false) == true;
+  agent MUST_NOT close WHEN alert == true;
+  agent MUST_NOT lift(3) WHEN weight > max_weight;
+  carrier MUST deliver WITHIN 1 DAY
+}
+
+FACTORS {
+  value : Decimal METADATA,
+  cap : Decimal METADATA,
+  weight : Decimal METADATA,
+  max_weight : Decimal METADATA,
+  note : String METADATA,
+  rate : Decimal METADATA MAX_AGE 30 SECONDS ON_STALE BLOCK,
+  floor : Decimal METADATA,
+  locked : Boolean METADATA,
+  sensor : Boolean METADATA
+}
+
+DERIVED {
+  week_sum := TOTAL value ON agent transfer WITHIN 7 DAYS,
+  alert := RECENT ON ARRIVAL sensor WITHIN 30 SECONDS
+}
+
+INVARIANTS {
+  i : SAFETY : ALWAYS(true)
+}
+"""
+
+# The data of every entry, unless an entry changes it; None leaves a name out.
+DATA = {"value": "(dec 1.0)", "cap": "(dec 1.5)", "weight": "(dec 5.0)", "max_weight": "(dec 20.0)",
+        "note": '(str "a")', "floor": "(dec 1.0)"}
+
+
+def act(action, subject="agent"):
+    return f"(act {subject} {action} must_not)"
+
+
+def faults_spec(tmp_path) -> Path:
+    p = tmp_path / "faults.triel"
+    p.write_text(FAULTS, encoding="utf-8")
+    return p
+
+
+def fault_trace(tmp_path, name, entries) -> Path:
+    """A trace of FAULTS: the activation at 10:00:00 with DATA, unless the first entry is
+    one, then entries (TIME, EVENT, CHANGES), TIME HH:MM:SS of 2 November 2026 and CHANGES
+    a dict over DATA."""
+    def data(changes):
+        d = {k: v for k, v in dict(DATA, **changes).items() if v is not None}
+        return " ".join(f"({k} {v})" for k, v in d.items())
+    rows = list(entries) if entries[0][1] == "(activate)" else [("10:00:00", "(activate)", {})] + list(entries)
+    p = tmp_path / f"{name}.scn"
+    p.write_text(f'(scenario {name} (spec "{faults_spec(tmp_path).as_posix()}")\n' + "\n".join(
+        f'  (entry "2026-11-02T{t}Z" {e} (data {data(c)}))' for t, e, c in rows) + ")\n", encoding="utf-8")
+    return p
+
+
+def answers(tmp_path, capsys, monkeypatch, name, entries, last=True):
+    """triel check on the trace, with --last or without it: the exit code, standard output
+    and the lines of standard error without the name of the trace before them. With --json
+    the code and standard error are the same; a refused trace has nothing on standard
+    output, and a trace that is not refused has the exit code and the standard output of
+    triel check without the checks of the trace."""
+    spec, scn = faults_spec(tmp_path), fault_trace(tmp_path, name, entries)
+    more = ["--last"] if last else []
+    got = {}
+    for form in ([], ["--json"]):
+        code, out, err = check(capsys, spec, scn, *more, *form)
+        lines = err.splitlines()
+        assert all(x.startswith(f"{scn}: ") for x in lines), lines
+        with monkeypatch.context() as m:
+            m.setattr(triel, "trace_faults", lambda *args: ([], []))
+            without = check(capsys, spec, scn, *more, *form)
+        assert (code, out) == ((1, "") if code == 1 else without[:2]), (name, form)
+        got[tuple(form)] = (code, out, [x[len(f"{scn}: "):] for x in lines])
+    assert got[()][::2] == got[("--json",)][::2], name
+    return got[()]
+
+
+TOTAL_TWICE = ("entry 3: the entry before the action is itself an event of week_sum; TOTAL does not add the "
+               "amount of the action")
+
+
+@needs_evaluator
+def test_r2_the_entry_before_the_action_is_an_event_of_its_total(tmp_path, capsys, monkeypatch):
+    """R2: two transfers one after the other, under a total of the transfers with a cap of
+    1.5 and 1.0 each: the second is refused, where the evaluator alone allows it (the
+    total of the entry before it does not add its amount). With a tick before each the
+    second is blocked, and nothing is said. Two refunds one after the other, which the
+    same total limits but which are not its events, are left alone."""
+    wrong = [("10:00:01", "(tick)", {}), ("10:00:01", act("transfer"), {}), ("10:00:01", act("transfer"), {})]
+    assert answers(tmp_path, capsys, monkeypatch, "r2_wrong", wrong)[::2] == (1, [TOTAL_TWICE])
+    assert answers(tmp_path, capsys, monkeypatch, "r2_wrong", wrong, last=False)[::2] == (1, [TOTAL_TWICE])
+    right = [("10:00:01", e, {}) for _ in range(2) for e in ("(tick)", act("transfer"))]
+    assert answers(tmp_path, capsys, monkeypatch, "r2_right", right)[::2] == (3, [])
+    border = [("10:00:01", "(tick)", {}), ("10:00:01", act("refund"), {}), ("10:00:01", act("refund"), {})]
+    assert answers(tmp_path, capsys, monkeypatch, "r2_border", border)[::2] == (0, [])
+
+
+def differ(j, name):
+    return f"entry {j}: the entry before the action and the action differ in {name}"
+
+
+@needs_evaluator
+def test_r4_the_entry_before_the_action_and_the_action_differ(tmp_path, capsys, monkeypatch):
+    """R4: a tick with the weight 5.0 and a shipment of 30.0 over a maximum of 20.0, refused,
+    where the evaluator alone allows it; with 30.0 in both, blocked and nothing said. A
+    weight in one entry and not in the other differs too, and so does the summand of a
+    total that the condition reads (value, for transfer). A difference in a name that the
+    condition does not read (note) and 5.0 beside 5.00 are left alone."""
+    wrong = [("10:00:01", "(tick)", {}), ("10:00:01", act("ship"), {"weight": "(dec 30.0)"})]
+    assert answers(tmp_path, capsys, monkeypatch, "r4_wrong", wrong)[::2] == (1, [differ(2, "weight")])
+    right = [("10:00:01", "(tick)", {"weight": "(dec 30.0)"}), ("10:00:01", act("ship"), {"weight": "(dec 30.0)"})]
+    assert answers(tmp_path, capsys, monkeypatch, "r4_right", right)[::2] == (3, [])
+    absent = [("10:00:01", "(tick)", {"weight": None}), ("10:00:01", act("ship"), {})]
+    assert answers(tmp_path, capsys, monkeypatch, "r4_absent", absent)[::2] == (1, [differ(2, "weight")])
+    summand = [("10:00:01", "(tick)", {"value": "(dec 0.5)"}), ("10:00:01", act("transfer"), {})]
+    assert answers(tmp_path, capsys, monkeypatch, "r4_summand", summand)[::2] == (1, [differ(2, "value")])
+    border = [("10:00:01", "(tick)", {}), ("10:00:01", act("ship"), {"weight": "(dec 5.00)", "note": '(str "b")'})]
+    assert answers(tmp_path, capsys, monkeypatch, "r4_border", border)[::2] == (0, [])
+
+
+def unnamed(j, action, subject="agent"):
+    return f"entry {j}: no rule and no derived factor names the action {action} of {subject}"
+
+
+@needs_evaluator
+def test_r7_an_action_that_nothing_names(tmp_path, capsys, monkeypatch):
+    """R7: an earlier transfer written Transfer, or of the subject Agent, which nothing in the
+    specification names, is refused, where the evaluator alone allows the next transfer
+    (the total does not count it); written transfer, the next one is blocked. The last
+    entry is left alone with --last (no monitor decides on it: NO DECISION, exit code 5),
+    and refused without --last."""
+    for name, wrong_act, message in (("r7_wrong", act("Transfer"), unnamed(2, "Transfer")),
+                                     ("r7_subject", act("transfer", "Agent"), unnamed(2, "transfer", "Agent"))):
+        wrong = [("10:00:01", "(tick)", {}), ("10:00:01", wrong_act, {}),
+                 ("10:00:01", "(tick)", {}), ("10:00:01", act("transfer"), {})]
+        assert answers(tmp_path, capsys, monkeypatch, name, wrong)[::2] == (1, [message])
+    right = [("10:00:01", e, {}) for _ in range(2) for e in ("(tick)", act("transfer"))]
+    assert answers(tmp_path, capsys, monkeypatch, "r7_right", right)[::2] == (3, [])
+    border = [("10:00:01", "(tick)", {}), ("10:00:01", act("Transfer"), {})]
+    assert answers(tmp_path, capsys, monkeypatch, "r7_border", border)[::2] == (5, [])
+    assert answers(tmp_path, capsys, monkeypatch, "r7_border", border, last=False)[::2] == (
+        1, [unnamed(2, "Transfer")])
+
+
+@needs_evaluator
+def test_r7_an_action_named_for_another_subject_or_with_other_arguments(tmp_path, capsys, monkeypatch):
+    """The weaker form of R7, a warning: deliver of agent, which the specification names for
+    carrier only, and lift without arguments, which it names as lift(3). The answer is the
+    one without the warning. deliver of carrier, and lift(4), the same name with another
+    value in the same place, are left alone."""
+    other = "; they name it for another subject or with other arguments"
+    for name, action, message in (("r7_other_subject", act("deliver"), unnamed(1, "deliver") + other),
+                                  ("r7_other_arguments", act("lift"), unnamed(1, "lift") + other)):
+        wrong = [("10:00:01", action, {}), ("10:00:01", "(tick)", {}), ("10:00:01", act("transfer"), {})]
+        assert answers(tmp_path, capsys, monkeypatch, name, wrong)[::2] == (0, ["warning: " + message])
+    for name, action in (("r7_right_subject", act("deliver", "carrier")), ("r7_right_arguments", act("(lift (int 4))"))):
+        right = [("10:00:01", action, {}), ("10:00:01", "(tick)", {}), ("10:00:01", act("transfer"), {})]
+        assert answers(tmp_path, capsys, monkeypatch, name, right)[::2] == (0, [])
+
+
+@needs_evaluator
+def test_r3_the_entry_before_the_action_is_earlier(tmp_path, capsys, monkeypatch):
+    """R3, a warning: the rate arrives at 10:00:00 under MAX_AGE 30 SECONDS ON_STALE BLOCK, and
+    the sale is recorded at 10:00:45 right after it: the evaluator reads the rate at
+    10:00:00, fresh, and allows the sale; the warning says so, and the answer is the one
+    without it. With a tick at 10:00:45 the rate is stale and the sale blocked. The same
+    seconds are left alone."""
+    wrong = [("10:00:00", "(arrive rate)", {"rate": "(dec 5.0)"}), ("10:00:45", act("sell"), {"rate": "(dec 5.0)"})]
+    assert answers(tmp_path, capsys, monkeypatch, "r3_wrong", wrong)[::2] == (0, [
+        "warning: entry 2: the entry before the action has the time 2026-11-02T10:00:00Z, the action "
+        "2026-11-02T10:00:45Z; freshness and windows are read at 2026-11-02T10:00:00Z"])
+    right = wrong[:1] + [("10:00:45", "(tick)", {"rate": "(dec 5.0)"})] + wrong[1:]
+    assert answers(tmp_path, capsys, monkeypatch, "r3_right", right)[::2] == (3, [])
+    border = [("10:00:00", "(arrive rate)", {"rate": "(dec 5.0)"}), ("10:00:00", act("sell"), {"rate": "(dec 5.0)"})]
+    assert answers(tmp_path, capsys, monkeypatch, "r3_border", border)[::2] == (0, [])
+
+
+@needs_evaluator
+def test_r5_a_data_name_that_is_not_a_factor(tmp_path, capsys, monkeypatch):
+    """R5, a warning: Locked in place of locked, in two entries, gives one line, at the first;
+    the door is opened, as without the warning. With locked it is blocked. A value sent
+    under a derived name, which the evaluator removes, is left alone."""
+    wrong = [("10:00:01", "(tick)", {"Locked": "(bool true)"}), ("10:00:01", act("open"), {"Locked": "(bool true)"})]
+    assert answers(tmp_path, capsys, monkeypatch, "r5_wrong", wrong)[::2] == (0, [
+        "warning: entry 1: the data name Locked is not a factor of the specification"])
+    right = [("10:00:01", "(tick)", {"locked": "(bool true)"}), ("10:00:01", act("open"), {"locked": "(bool true)"})]
+    assert answers(tmp_path, capsys, monkeypatch, "r5_right", right)[::2] == (3, [])
+    border = [("10:00:01", "(tick)", {"week_sum": "(dec 9.0)"}), ("10:00:01", act("open"), {"week_sum": "(dec 9.0)"})]
+    assert answers(tmp_path, capsys, monkeypatch, "r5_border", border)[::2] == (0, [])
+
+
+@needs_evaluator
+def test_r8_an_arrival_of_a_name_that_is_not_a_factor(tmp_path, capsys, monkeypatch):
+    """R8, first form, a warning: (arrive Sensor), which is not a factor; the door is closed,
+    as without the warning. (arrive sensor) with the sensor true blocks it. An arrival of a
+    factor that no derived factor and no MAX_AGE watches (locked) is left alone."""
+    wrong = [("10:00:01", "(arrive Sensor)", {}), ("10:00:01", "(tick)", {}), ("10:00:01", act("close"), {})]
+    assert answers(tmp_path, capsys, monkeypatch, "r8_wrong", wrong)[::2] == (0, [
+        "warning: entry 1: the entry is (arrive Sensor), and Sensor is not a factor of the specification"])
+    on = {"sensor": "(bool true)"}
+    right = [("10:00:01", "(arrive sensor)", on), ("10:00:01", "(tick)", on), ("10:00:01", act("close"), on)]
+    assert answers(tmp_path, capsys, monkeypatch, "r8_right", right)[::2] == (3, [])
+    border = [("10:00:01", "(arrive locked)", {}), ("10:00:01", "(tick)", {}), ("10:00:01", act("close"), {})]
+    assert answers(tmp_path, capsys, monkeypatch, "r8_border", border)[::2] == (0, [])
+
+
+@needs_evaluator
+def test_r8_a_new_value_without_its_arrival(tmp_path, capsys, monkeypatch):
+    """R8, second form, a warning: the sensor becomes true in a tick, not in (arrive sensor),
+    so the derived factor RECENT ON ARRIVAL sensor does not see it and the door is closed,
+    as without the warning; a new rate in a tick, under MAX_AGE, is the same. With the
+    arrival the door is blocked. A value given in the activation and given again unchanged,
+    and a value that changes at its arrival, are left alone."""
+    on = {"sensor": "(bool true)"}
+    wrong = [("10:00:01", "(tick)", on), ("10:00:05", "(tick)", on), ("10:00:05", act("close"), on)]
+    assert answers(tmp_path, capsys, monkeypatch, "r8_new_wrong", wrong)[::2] == (0, [
+        "warning: entry 1: sensor has a new value but the entry is not (arrive sensor)"])
+    rate = [("10:00:01", "(arrive rate)", {"rate": "(dec 5.0)"}), ("10:00:02", "(tick)", {"rate": "(dec 0.5)"}),
+            ("10:00:02", act("sell"), {"rate": "(dec 0.5)"})]
+    assert answers(tmp_path, capsys, monkeypatch, "r8_rate_wrong", rate)[::2] == (3, [
+        "warning: entry 2: rate has a new value but the entry is not (arrive rate)"])
+    right = [("10:00:01", "(arrive sensor)", on), ("10:00:05", "(tick)", on), ("10:00:05", act("close"), on)]
+    assert answers(tmp_path, capsys, monkeypatch, "r8_new_right", right)[::2] == (3, [])
+    off = {"sensor": "(bool false)"}
+    border = [("10:00:00", "(activate)", off), ("10:00:00", "(tick)", off), ("10:00:01", "(arrive sensor)", on),
+              ("10:00:05", "(tick)", on), ("10:00:05", act("close"), on)]
+    assert answers(tmp_path, capsys, monkeypatch, "r8_new_border", border)[::2] == (3, [])
+
+
+@needs_evaluator
+def test_the_checks_come_after_code_4(tmp_path, capsys, monkeypatch):
+    """A trace whose times decrease is rejected by the evaluator, exit code 4, with its report,
+    and gets no line of the checks, though it has the fault of R4 too."""
+    wrong = [("10:00:09", "(tick)", {}), ("10:00:01", act("ship"), {"weight": "(dec 30.0)"})]
+    code, out, err = answers(tmp_path, capsys, monkeypatch, "order_wrong", wrong)
+    assert (code, err) == (4, []) and "TIME ORDER REJECTED" in out
+    right = [("10:00:01", "(tick)", {}), ("10:00:01", act("ship"), {})]
+    assert answers(tmp_path, capsys, monkeypatch, "order_right", right)[::2] == (0, [])
+
+
+@needs_evaluator
+def test_the_checks_with_a_kept_translation(tmp_path, capsys, monkeypatch):
+    """--core FILE: the exit code, standard output and standard error of every trace of the
+    tests of the checks above are the same without FILE, when FILE is written and when it is
+    read (the translator then raises). FILE keeps the declared subjects, which R7 reads.
+
+    Wrong implementation on which it fails (run on it): the subjects not kept in FILE, and
+    read as none when FILE is used (every action is then refused by R7)."""
+    spec = faults_spec(tmp_path)
+    for test in (test_r2_the_entry_before_the_action_is_an_event_of_its_total,
+                 test_r4_the_entry_before_the_action_and_the_action_differ, test_r7_an_action_that_nothing_names,
+                 test_r7_an_action_named_for_another_subject_or_with_other_arguments,
+                 test_r3_the_entry_before_the_action_is_earlier, test_r5_a_data_name_that_is_not_a_factor,
+                 test_r8_an_arrival_of_a_name_that_is_not_a_factor, test_r8_a_new_value_without_its_arrival):
+        test(tmp_path, capsys, monkeypatch)
+    traces = sorted(p for p in tmp_path.glob("*.scn") if p.read_text(encoding="utf-8").count("(entry ") > 1)
+    assert len(traces) >= 20
+    core = tmp_path / "faults.core"
+    for scn in traces:
+        for more in (["--last"], ["--last", "--json"], []):
+            want = check(capsys, spec, scn, *more)
+            core.unlink(missing_ok=True)
+            assert check(capsys, spec, scn, *more, "--core", core) == want, (scn.name, more)
+            assert json.loads(core.read_text(encoding="utf-8"))["subjects"] == ["agent", "carrier"]
+            with monkeypatch.context() as m:
+                m.setattr(triel, "translate", not_translated)
+                assert check(capsys, spec, scn, *more, "--core", core) == want, (scn.name, more)

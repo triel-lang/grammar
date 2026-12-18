@@ -65,9 +65,20 @@ that were not calls").
 An event after a call (post, failure, denied) of a managed server creates its
 mark, state_dir/unrecorded/<sha256 of the tool_use_id>.<post|failure|denied>,
 before it waits for the lock, and removes it once the state with the event is
-written. While a mark is there every action is held: a mark whose event still
-runs, until the event ends; a mark whose event ended without recording it,
-until the operator runs resolve.
+written. Each post and each failure has a mark of its own: when a mark of that
+name is there, made by another event of the call, it creates
+<sha256 of the tool_use_id>.post-<16 hexadecimal digits> (failure-...) at
+random; a denied that finds its mark makes none. An event removes its own mark
+and no other. While a mark is there every action is held: a mark whose event
+still runs, until the event ends; a mark whose event ended without recording
+it, until the operator runs resolve, which reads every mark of the call.
+
+A call executed with another input than the one decided, or for which the
+events after it give two inputs, enters the history with the executed input or
+null and without the summands of the totals over an action (README.md,
+"Another input than the one decided"). activate is refused, and pre and
+record-effect give the reason, when state.json is not there and log.jsonl is
+that of a mandate that was activated (state_lost).
 
 Exit code: 0 lets the call go on to the permission flow of Claude Code, with
 nothing on standard output, or a command succeeded. 2 gives the reason on
@@ -513,13 +524,14 @@ def history_arguments(cfg, factors, history):
     every action is held, for as long as the record is in the history. A record of
     a call of a mapped server that keeps the mapping of its pre (the key mapped)
     is read in that mapping: the tool is the mapped tool, the input the mapped
-    input."""
+    input. A record that decide writes as a tick ("tick_only", tick_only) keeps
+    no arguments and is not read."""
     import json
     import triel_host
     declared = {(d["subject"], d["action"]) for d in declaration(cfg)}
     out = []
     for x in history:
-        if (x["subject"], x["action"]) not in declared:
+        if x.get("tick_only") is True or (x["subject"], x["action"]) not in declared:
             out.append(x)
             continue
         tool, tool_input = ((x["mapped"]["tool_name"], x["mapped"]["tool_input"]) if "mapped" in x
@@ -547,6 +559,26 @@ def history_arguments(cfg, factors, history):
                          f"has unknown arguments: {why}; every action is held"])
         out.append(dict(x, args=values))
     return out
+
+
+def tick_only(factors, history):
+    """The history for triel_host.decide: a copy of every record, and the key
+    "tick_only": true in the copy of a record whose subject and action the
+    specification does not name (the key named of the factors), so that decide
+    writes its act as a tick with its time and its data: its action is needed by no
+    verdict, and triel check refuses a trace with it. A record whose subject and
+    action are those of a named pair when the case of the letters is ignored does not
+    get the key, and holds every action (a misspelt name in the configuration: the
+    way on is a new mandate); nor does any record when the factors have no key
+    named. The state does not change."""
+    import triel_host
+    pairs = triel_host.named(factors)
+    if pairs is None:
+        return [dict(x) for x in history]
+    folded = {(s.casefold(), a.casefold()) for s, a in pairs}
+    return [dict(x, tick_only=True) if (x["subject"], x["action"]) not in pairs
+            and (x["subject"].casefold(), x["action"].casefold()) not in folded else dict(x)
+            for x in history]
 
 
 # --- One mapping for one mandate ------------------------------------------------------
@@ -1078,7 +1110,9 @@ def find(st, tid):
 # --- Marks of the events after a call -------------------------------------------------
 
 def mark_name(tid, event) -> str:
-    """<sha256 of the UTF-8 of tool_use_id, 64 hexadecimal digits>.<post|failure|denied>."""
+    """<sha256 of the UTF-8 of tool_use_id, 64 hexadecimal digits>.<post|failure|denied>; EVENT
+    may also be post-<16 hexadecimal digits> or failure-<16 hexadecimal digits>, the name of the
+    mark of a PostToolUse or a PostToolUseFailure that found a mark of the first name (after)."""
     import hashlib
     return hashlib.sha256(tid.encode("utf-8")).hexdigest() + "." + event
 
@@ -1201,9 +1235,9 @@ def mark_fields(data, name):
         return None
     if not (isinstance(x, dict) and set(x) == set(MARK_KEYS)) or unwritable(x, "") is not None:
         return None
-    sha, event = name.split(".")
-    if not (isinstance(x["tool_use_id"], str) and mark_name(x["tool_use_id"], event) == name
-            and x["event"] == EVENTS[event]):
+    sha, kind = name.split(".")
+    if not (isinstance(x["tool_use_id"], str) and mark_name(x["tool_use_id"], kind) == name
+            and x["event"] == EVENTS[kind.split("-")[0]]):
         return None
     if not all(isinstance(x[k], str) for k in ("came", "tool_name", "subject", "action")):
         return None
@@ -1221,14 +1255,15 @@ def marks(cfg, tid=None):
     """The marks in state_dir/unrecorded, of the call tid or of every call: each
     {"name", "path", "event", "live", "fields"} (fields None when the mark cannot
     be read), the readable ones by came, then by name, then the others by name.
-    Only a name <64 hexadecimal digits>.<post|failure|denied> is a mark; a mark
-    that is removed while it is read is left out."""
+    Only a name <64 hexadecimal digits>.<post|failure|denied>, or
+    <64 hexadecimal digits>.<post|failure>-<16 hexadecimal digits>, is a mark; a
+    mark that is removed while it is read is left out."""
     import os
     import re
     d = state_dir(cfg) / "unrecorded"
     if not os.path.lexists(d):
         return []
-    pattern = re.compile(r"[0-9a-f]{64}\.(post|failure|denied)")
+    pattern = re.compile(r"[0-9a-f]{64}\.(?:(post|failure)(?:-[0-9a-f]{16})?|(denied))")
     prefix = None if tid is None else mark_name(tid, "")
     found = []
     for name in os.listdir(d):
@@ -1239,7 +1274,8 @@ def marks(cfg, tid=None):
             live, data = probe_mark(d / name)
         except FileNotFoundError:
             continue
-        found.append({"name": name, "path": d / name, "event": EVENTS[m.group(1)], "live": live,
+        found.append({"name": name, "path": d / name, "event": EVENTS[m.group(1) or m.group(2)],
+                      "live": live,
                       "fields": mark_fields(data, name)})
     readable = sorted((k for k in found if k["fields"] is not None),
                       key=lambda k: (k["fields"]["exact"], k["name"]))
@@ -1390,7 +1426,8 @@ def pre(cfg, hook, h, now) -> int:
         h = now()
         st = load_state(cfg)
         if st is None or st["activation"] is None:
-            reasons = ["the mandate has no activation: the operator runs gate.py activate"]
+            reasons = [LOST if st is None and state_lost(cfg) else
+                       "the mandate has no activation: the operator runs gate.py activate"]
             log(cfg, h, event="held", tool_use_id=tid, tool_name=tool, reasons=reasons)
             raise Held(reasons)
         try:
@@ -1433,12 +1470,12 @@ def pre(cfg, hook, h, now) -> int:
             factors, actions = spec_info(cfg, st)
             pair = next((a for a in actions if a["subject"] == m["subject"]
                          and a["action"] == m["action"]), None)
-            history, written = st["history"], {}
+            history, written = tick_only(factors, st["history"]), {}
             if declaration(cfg) is not None:  # actions with arguments
                 if "args" in m:
                     written["args"] = call_arguments(
                         m, mapping["tool_input"] if mapping else hook.get("tool_input"))
-                history = history_arguments(cfg, factors, st["history"])
+                history = history_arguments(cfg, factors, history)
             # Copies: what the module does to them does not change what is kept.
             call = {"tool_use_id": tid, "tool_name": tool,
                     "tool_input": json_copy(hook.get("tool_input")),
@@ -1604,7 +1641,8 @@ WHY_NOT_ATOMIC = "PostToolUseFailure of a tool that the configuration does not d
 
 def settle_unknown(cfg, st, h, only=None):
     """Ask outcome(fact, options) of the host module, when it has that function,
-    for every unknown call whose reason is a failure or no event in time (asked_why),
+    for every unknown call whose reason is a failure or no event in time (asked_why)
+    and that has no post_input (another input came: the operator resolves it),
     or only for the call only. A call that the module says was not executed is
     recorded as not executed; one it says was executed at a time not earlier than
     its decision and not later than h goes into the history at that time, and
@@ -1613,8 +1651,9 @@ def settle_unknown(cfg, st, h, only=None):
     from datetime import datetime
     from decimal import Decimal
     import triel_host
-    ids = [t for t, x in st["unknown"].items()
-           if (only is None or t == only) and asked_why(cfg, x.get("why"))]
+    ids = [t for t, x in st["unknown"].items()  # not with post_input: it would be asked
+           if (only is None or t == only) and asked_why(cfg, x.get("why"))  # of the input decided
+           and "post_input" not in x]
     if not ids:
         return
     try:
@@ -1740,15 +1779,97 @@ def judge(cfg, code, out, err, trace, pair):
 
 # --- PostToolUse, PostToolUseFailure, PermissionDenied ---------------------------
 
+# The sentences of an entry whose data are not known (README.md, "Another input than the
+# one decided"), in the journal as the why of the event "data not known".
+OTHER_INPUT = ("the call {} was executed with another input than the one decided; the data of its "
+               "entry are not known")
+NO_INPUT = "the input with which the call {} was executed is not known; the data of its entry are not known"
+ONE_INPUT = ("the host module took the call {} with one input; if it keeps a total of its own, "
+             "give it the other with gate.py record-effect after resolve")
+FAILURE_AFTER_NOT_EXECUTED = ("a PostToolUseFailure with another input came for a call recorded as "
+                              "not executed")
+
+
+def distinct_inputs(inputs):
+    """The inputs that differ by canonical, in their order; null is an input of its own."""
+    out = []
+    for x in inputs:
+        if all(canonical(x) != canonical(y) for y in out):
+            out.append(x)
+    return out
+
+
+def without_summands(st, data):
+    """The data of an entry without the summands of every SUM and TOTAL whose event is
+    an action, from the derived factors of the factors that the state keeps; its
+    other data stay (an arrive entry takes the data of the entry before it). Empty
+    when the state keeps no factors."""
+    import triel_host
+    if not st["cache"]:
+        return {}
+    d = triel_host.derived(st["cache"]["factors"])
+    names = {e[2][1] for e in (d["table"] if d else [])
+             if e[0] in ("sum", "tot") and e[4][0] == "act"}
+    return {k: v for k, v in data.items() if k not in names}
+
+
+def same_arguments(cfg, rec, inputs) -> bool:
+    """Whether the inputs of a call of an action with arguments, not of a mapped
+    server, are all there (none null) and all give the same arguments in the
+    mapping of its tool: the entry then keeps the first one (README.md, "Actions
+    with arguments")."""
+    if "mapped" in rec or any(x is None for x in inputs):
+        return False
+    maps = [a["args"] for a in cfg["actions"] if "args" in a and (
+        a["tool_name"], a["subject"], a["action"]) == (rec["tool_name"], rec["subject"], rec["action"])]
+    if not maps or any(m != maps[0] for m in maps):
+        return False
+    found = set()
+    for x in inputs:
+        raw, j = input_arguments(maps[0], x)
+        if j is not None:
+            return False
+        found.add(canonical(raw))
+    return len(found) == 1
+
+
+def merged_input(cfg, rec, inputs):
+    """(the input of the entry, two): the one input of the events after the call;
+    with two inputs, which of them was executed, or whether both were, is not
+    known: null, or the first one when same_arguments."""
+    inputs = distinct_inputs(inputs)
+    if len(inputs) == 1:
+        return inputs[0], False
+    return (inputs[0] if same_arguments(cfg, rec, inputs) else None), True
+
+
+def unknown_data(cfg, st, tid, x, inputs, h):
+    """A call in the history for which another input came (a PostToolUse, a
+    PostToolUseFailure after which it may have run, or a mark): its entry x gets
+    the input of merged_input of its own input and the others, and loses the
+    summands (without_summands); the journal has the event "data not known".
+    Returns the sentence."""
+    x["tool_input"], _ = merged_input(cfg, x, [x["tool_input"]] + inputs)
+    x["data"] = without_summands(st, x["data"])
+    said = NO_INPUT.format(tid)
+    later(h, event="data not known", tool_use_id=tid, why=said)
+    return said
+
+
 def after(cfg, hook, h, event) -> int:
     """Record the outcome of a call of a mapped tool of a managed server, or of
     any call of a mapped server (never "ignored"; mapped is not asked).
     The mark of the event is created before the wait for the lock and removed once
     the state with the event is written; an event that is not recorded leaves
     its mark and a line "EVENT not recorded" in the journal, if it can be
-    written. The mark of an event of a mapped server holds the subject and the
-    action of the kept mapping of the call when the state read before the lock
-    has a record of it, else those of the entry of its unknown_tool."""
+    written. Each PostToolUse and each PostToolUseFailure has a mark of its own:
+    when a mark of the name <sha256>.post (.failure) is there, created by another
+    event of the call, the mark gets the name <sha256>.post-<16 hexadecimal digits>
+    (.failure-...), at random; a PermissionDenied that finds its mark makes none.
+    An event that is recorded removes its own mark and no other. The mark of an
+    event of a mapped server holds the subject and the action of the kept mapping
+    of the call when the state read before the lock has a record of it, else
+    those of the entry of its unknown_tool."""
     import triel_host
     kind, m = classify(cfg, hook)
     tid, tool = hook.get("tool_use_id"), hook.get("tool_name")
@@ -1771,10 +1892,13 @@ def after(cfg, hook, h, event) -> int:
     if unknown is not None:  # the subject and the action of the mark
         m = marked_entry(cfg, tid, unknown)
     try:
-        mark = create_mark(cfg, event, {
-            "tool_use_id": tid, "event": EVENTS[event], "came": triel_host.exact(h),
-            "tool_name": tool, "subject": m["subject"], "action": m["action"],
-            "tool_input": None if bad else tool_input, "input_written": bad is None})
+        fields = {"tool_use_id": tid, "event": EVENTS[event], "came": triel_host.exact(h),
+                  "tool_name": tool, "subject": m["subject"], "action": m["action"],
+                  "tool_input": None if bad else tool_input, "input_written": bad is None}
+        mark = create_mark(cfg, event, fields)
+        if mark is None and event in ("post", "failure"):  # a mark of another event is there
+            import secrets
+            mark = create_mark(cfg, f"{event}-{secrets.token_hex(8)}", fields)
     except Exception as e:  # noqa: B902 - the event goes on without its mark
         no_mark.append(f"the mark of the event was not created: {described(e) or 'an exception'}")
     try:
@@ -1819,7 +1943,9 @@ def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
     server: an event of a call with a record is recorded under the entry of its
     kept mapping (kept_entry), and a PostToolUse of another tool than its
     PreToolUse is one with another input; an event of a call without a record is
-    recorded as at the base, under unknown (m)."""
+    recorded as at the base, under unknown (m). For a call already in the history
+    only the input is compared: another tool with the same input leaves its data
+    (README.md, "Another input than the one decided")."""
     import math
     from decimal import Decimal, InvalidOperation
     import triel_host
@@ -1872,7 +1998,13 @@ def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
             elif not same:
                 conflict(st, tid, h, "the late PostToolUse has another input than PreToolUse")
         elif any(x["tool_use_id"] == tid for x in st["history"]):
-            conflict(st, tid, h, "a PostToolUse came for a call already in the history")
+            x = next(x for x in st["history"] if x["tool_use_id"] == tid)
+            if canonical(hook.get("tool_input")) != canonical(x["tool_input"]):
+                unknown_data(cfg, st, tid, x, [hook.get("tool_input")], h)
+                conflict(st, tid, h, "a PostToolUse came for a call already in the history with "
+                                     "another input; " + ONE_INPUT.format(tid))
+            else:
+                conflict(st, tid, h, "a PostToolUse came for a call already in the history")
         else:
             rec = {"tool_name": tool, "tool_input": hook.get("tool_input"),
                    "subject": m["subject"], "action": m["action"],
@@ -1887,8 +2019,7 @@ def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
             later(h, event="not executed", tool_use_id=tid, tool_name=rec["tool_name"], why=why)
         elif hook.get("is_interrupt") is True:
             why = WHY_INTERRUPT
-            st["unknown"][tid] = dict(rec, why=why)
-            later(h, event="unknown", tool_use_id=tid, tool_name=rec["tool_name"], why=why)
+            unknown_by_failure(st, tid, rec, why, hook, h)
             settle_unknown(cfg, st, h, only=tid)
         elif m["atomic"]:
             why = "PostToolUseFailure of a tool that the configuration declares atomic"
@@ -1898,16 +2029,65 @@ def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
                   why=why, error=error if writable_text(error) else None)
         else:
             why = WHY_NOT_ATOMIC
-            st["unknown"][tid] = dict(rec, why=why)
-            later(h, event="unknown", tool_use_id=tid, tool_name=rec["tool_name"], why=why)
+            unknown_by_failure(st, tid, rec, why, hook, h)
             settle_unknown(cfg, st, h, only=tid)
+    elif event == "failure" and (hook.get("is_interrupt") is True or not m["atomic"]) and \
+            late_failure(cfg, st, tid, rec, where, hook, h):
+        pass  # the call may have run with another input than the one known
     else:
         return {"event": f"{event} for a call that is not pending", "tool_use_id": tid,
                 "tool_name": tool, "recorded_as": where}
     return None
 
 
-def execute(cfg, st, tid, rec, executed_at, tool_input, h, may_not=False):
+def unknown_by_failure(st, tid, rec, why, hook, h):
+    """A pending call becomes unknown by a PostToolUseFailure after which it may
+    have run; with another input than that of PreToolUse, the record keeps it as
+    post_input (the host module is then not asked: settle_unknown)."""
+    x = dict(rec, why=why)
+    more = {}
+    if canonical(hook.get("tool_input")) != canonical(rec["tool_input"]):
+        x["post_input"] = more["post_input"] = hook.get("tool_input")
+    st["unknown"][tid] = x
+    later(h, event="unknown", tool_use_id=tid, tool_name=rec["tool_name"], why=why, **more)
+
+
+def late_failure(cfg, st, tid, rec, where, hook, h) -> bool:
+    """A PostToolUseFailure after which the call may have run, for a call that is not
+    pending, with another input than the one known; False, and nothing changes, for
+    an equal input and for a call without a record. Of an unknown call: the record
+    keeps the input as post_input, or null when it has another post_input; its why
+    stays. Of a call recorded as not executed: it becomes unknown again, with the
+    input as post_input. Of a call in the history: its entry loses its data
+    (unknown_data), and a conflict says that the host module took one input."""
+    given = hook.get("tool_input")
+    if where == "unknown":
+        if canonical(given) == canonical(rec.get("post_input", rec["tool_input"])):
+            return False
+        rec["post_input"] = None if "post_input" in rec else given
+        later(h, event="failure with another input", tool_use_id=tid, tool_name=rec["tool_name"],
+              post_input=rec["post_input"])
+        return True
+    if where == "not_executed":
+        if canonical(given) == canonical(rec["tool_input"]):
+            return False
+        del st["not_executed"][tid]
+        x = {k: v for k, v in rec.items() if k != "why"}
+        st["unknown"][tid] = dict(x, why=FAILURE_AFTER_NOT_EXECUTED, post_input=given)
+        later(h, event="failure with another input", tool_use_id=tid, tool_name=rec["tool_name"],
+              why=FAILURE_AFTER_NOT_EXECUTED, post_input=given)
+        return True
+    x = next((x for x in st["history"] if x["tool_use_id"] == tid), None)
+    if x is None or canonical(given) == canonical(x["tool_input"]):
+        return False
+    unknown_data(cfg, st, tid, x, [given], h)
+    conflict(st, tid, h, "a PostToolUseFailure came for a call already in the history with another "
+                         "input; " + ONE_INPUT.format(tid))
+    return True
+
+
+def execute(cfg, st, tid, rec, executed_at, tool_input, h, may_not=False, inputs=None,
+            given=None):
     """The call is executed: the fact of the execution to the host module, and
     then the call into the history with the time of execution E; a record with a
     mapping (the key mapped) gives it to both. The module is asked before the
@@ -1915,13 +2095,39 @@ def execute(cfg, st, tid, rec, executed_at, tool_input, h, may_not=False):
     and the input of PreToolUse of a pending call, or of a call that is unknown by
     a failure or by the time (record), the answer {"outcome": "not_executed"}
     keeps the call out of the history: it is recorded as not executed, with the
-    reason "the host module: TEXT", and execute returns True. Everywhere else
+    reason "the host module: TEXT". Everywhere else
     that answer is a refusal of the fact, as an exception or any other answer is:
     the call enters the history with a conflict. A conflict that the refusal of
     the module made alone on a path with may_not has the record module_only
-    (conflict), which resolve --executed reads."""
+    (conflict), which resolve --executed reads.
+
+    The input of the entry and of the fact (README.md, "Another input than the one
+    decided"): inputs are the inputs of the events after the call, by default the
+    post_input of the record, when it has one, and tool_input. With one input,
+    another one than that of the record, the entry loses the summands of the
+    totals (without_summands) when the record has data, and the journal has the
+    event "data not known" with OTHER_INPUT. With two inputs the entry and the
+    fact have the input of merged_input (null, or the first one), the entry loses
+    the summands, also when one of them is the input decided, and the journal has
+    NO_INPUT, as for one input that is null. given, the input of resolve --input,
+    takes the place of an input that is not known, with OTHER_INPUT. Returns the
+    sentence of the journal, or None."""
     from decimal import Decimal
     import triel_host
+    if inputs is None:
+        inputs = ([rec["post_input"]] if "post_input" in rec else []) + [tool_input]
+    tool_input, two = merged_input(cfg, rec, inputs)
+    data, said = rec["data"], None
+    if given is not None:  # the operator answers for the input
+        tool_input = given
+        if two or (rec["data"] and canonical(given) != canonical(rec["tool_input"])):
+            said = OTHER_INPUT.format(tid)
+    elif two or (rec["data"] and tool_input is None):
+        said = NO_INPUT.format(tid)
+    elif rec["data"] and canonical(tool_input) != canonical(rec["tool_input"]):
+        said = OTHER_INPUT.format(tid)
+    if said is not None:
+        data = without_summands(st, rec["data"])
     decided = Decimal(rec["decided"])
     executed_at = max(executed_at, decided)
     t = triel_host.decision_time(decided)
@@ -1932,14 +2138,14 @@ def execute(cfg, st, tid, rec, executed_at, tool_input, h, may_not=False):
         fact["mapped"] = json_copy(rec["mapped"])
     if rec.get("effect") is True:
         fact["effect"] = True
-    kind, said = ask_executed(cfg, fact)
+    kind, answer = ask_executed(cfg, fact)
     if kind == "not_executed" and may_not:
-        not_executed(st, tid, rec, by_the_module(said), h)
-        return True
+        not_executed(st, tid, rec, by_the_module(answer), h)
+        return None
     st["history"].append({"tool_use_id": tid, "tool_name": rec["tool_name"],
                           "subject": rec["subject"], "action": rec["action"],
                           "decided": rec["decided"], "executed": triel_host.exact(executed_at),
-                          "data": rec["data"], "tool_input": tool_input})
+                          "data": data, "tool_input": tool_input})
     if "mapped" in rec:  # the mapping of pre, kept beside the call of the agent
         st["history"][-1]["mapped"] = rec["mapped"]
     if rec.get("effect") is True:  # an effect that was not a call (record-effect)
@@ -1947,11 +2153,13 @@ def execute(cfg, st, tid, rec, executed_at, tool_input, h, may_not=False):
     flag = e - t > cfg["execution_delay_flag_seconds"]
     later(h, event="executed", tool_use_id=tid, tool_name=rec["tool_name"], T=iso(t), E=iso(e),
           delay_flagged=flag)
+    if said is not None:
+        later(h, event="data not known", tool_use_id=tid, why=said)
     if kind == "not_executed":  # an approval left in place must not allow a repeat
-        conflict(st, tid, h, module_says(said))
+        conflict(st, tid, h, module_says(answer))
     elif kind == "refused":
-        conflict(st, tid, h, said, module_only=may_not)
-    return False
+        conflict(st, tid, h, answer, module_only=may_not)
+    return said
 
 
 NOT_THE_FORM = ('the answer of executed is not None or {"outcome": "not_executed"} with a "why" '
@@ -2014,12 +2222,53 @@ def conflict(st, tid, h, why, module_only=False):
 
 # --- Commands of the operator ----------------------------------------------------
 
+LOST = ("the state of the mandate is lost: log.jsonl of state_dir is that of a mandate that was "
+        "activated, and state.json is not there; put state.json back, or begin a new state_dir")
+# The events of the journal that only a mandate that was activated writes.
+ACTIVATED_EVENTS = ("activated", "allowed", "executed", "unknown", "not executed",
+                    "resolved conflict", "breached")
+
+
+def state_lost(cfg) -> bool:
+    """Whether the state of the mandate is lost: state_dir has no state.json, and its
+    log.jsonl has a line that is a JSON object with an event of ACTIVATED_EVENTS
+    (after a rotation of the journal the line activated may be gone). A line that
+    cannot be read does not count, and the reading goes on. Nothing is written,
+    and state_dir is not created."""
+    import json
+    from pathlib import Path
+    d = Path(cfg["state_dir"])
+    if (d / "state.json").exists():
+        return False
+    try:
+        with open(d / "log.jsonl", "rb") as f:
+            for line in f:
+                try:
+                    x = json.loads(line.decode("utf-8"), parse_constant=no_constant)
+                except (ValueError, RecursionError):
+                    continue
+                if isinstance(x, dict) and isinstance(x.get("event"), str) and \
+                        x["event"] in ACTIVATED_EVENTS:
+                    return True
+    except OSError:
+        return False
+    return False
+
+
 def activate(cfg, now) -> int:
+    """Activate the mandate: the first state. Refused while the mandate has a
+    state, and when the state is lost (state_lost): a second activation would
+    begin an empty history, and every limit at zero; then nothing is written into
+    state_dir."""
     import triel_host
+    if state_lost(cfg):
+        raise Held([LOST])
     with locked(cfg):
         if load_state(cfg) is not None:
             raise Held(["the mandate already has a state; a second activation is refused and "
                         "the history is kept"])
+        if state_lost(cfg):
+            raise Held([LOST])
         st = empty_state()
         st["mapping"] = mapping(cfg)  # one mapping for one mandate: pre compares every call with it
         if mapped_servers(cfg):  # and one list of mapped servers
@@ -2045,8 +2294,17 @@ def resolve(cfg, args, h) -> int:
     marks of events that were not recorded (README.md, "Commands of the
     operator"). With --executed, --input FILE gives the input of the call for the
     history, exactly where resolve --executed would give it null (a call known
-    only by a mark without input, or a pending or unknown call whose input the
-    gate does not have); everywhere else it is refused and nothing changes.
+    only by a mark without input, a pending or unknown call whose input the gate
+    does not have, and a call whose marks and record give two inputs); everywhere
+    else it is refused and nothing changes. --executed reads every mark of
+    PostToolUse and PostToolUseFailure of the call: for a call in the history or
+    in conflict, a mark with another input than the entry, or none, gives the
+    entry the input of merged_input and no summand of the totals, and the later
+    one of its time and TIME (unknown_data); a conflict of the module alone stays
+    when the module answers not executed and a mark has another input, none, or
+    another tool of a mapped server. resolve prints the sentence of the entry on
+    standard error when it records the outcome (README.md, "Another input than
+    the one decided").
     Of a conflict, --executed gives the fact to the host module again: the answer
     not_executed of a conflict that only the refusal of the module made at
     PostToolUse (module_only) takes the call out of the history and records it as
@@ -2066,13 +2324,13 @@ def resolve(cfg, args, h) -> int:
         raise Held(["--input FILE goes with --executed, and only with it"])
     given = None if args.input is None else operator_input(args.input)
 
-    def with_input(known):
-        """The input that the history gets: known, the input that resolve --executed
-        gives it, or the input of --input FILE, which is taken only when known is
-        null (the gate does not have the input of the call)."""
+    def with_input(known, two):
+        """The input of --input FILE, or None without it. It is taken only when the
+        gate does not have the input of the call: known, the input of the events
+        (merged_input), is null, or two inputs came."""
         if args.input is None:
-            return known
-        if known is not None:
+            return None
+        if known is not None and not two:
             raise Held([f"the gate has the input of the call {tid}; --input FILE is only for a call "
                         "whose input it does not have, which resolve --executed would give the "
                         "history as null"])
@@ -2099,8 +2357,65 @@ def resolve(cfg, args, h) -> int:
         if post is not None and args.not_executed:
             raise Held([f"the PostToolUse of the call {tid} came: it was executed; resolve it with "
                         "--executed --at TIME"])
+        # The marks of PostToolUse and PostToolUseFailure: a mark does not say whether the
+        # call may have run, so every failure counts here.
+        ran = [k for k in ks if k["event"] != "PermissionDenied"]
 
-        def at_time(decided):
+        def mark_input(k):  # null for a mark without its input and one that cannot be read
+            f = k["fields"]
+            return f["tool_input"] if f is not None and f["input_written"] else None
+
+        def event_inputs(rec):
+            """The inputs of the events after the call: its marks and the post_input of
+            the record; a mark of PermissionDenied only when there is no other; else the
+            input of the record."""
+            got = [mark_input(k) for k in ran]
+            if rec is not None and "post_input" in rec:
+                got.append(rec["post_input"])
+            if not got and ks:
+                got = [mark_input(ks[0])]
+            return got or [rec["tool_input"]]
+
+        def one_input(rec, entry=None):
+            """One input in all: the marks, the post_input of the record and the input of
+            the entry are equal; two events without input count as two inputs."""
+            got = [mark_input(k) for k in ran] + (
+                [rec["post_input"]] if rec is not None and "post_input" in rec else []) + (
+                [entry["tool_input"]] if entry is not None else [])
+            return len(distinct_inputs([x for x in got if x is not None])) + got.count(None) <= 1
+
+        def other_input(k, x):
+            """A mark with another input than the entry x, or none."""
+            return mark_input(k) is None or canonical(mark_input(k)) != canonical(x["tool_input"])
+
+        def differs(k, x):
+            """A mark with another input than the entry x, or none, or, for a call of a
+            mapped server, of another tool (a mark that cannot be read has no tool)."""
+            f = k["fields"]
+            return other_input(k, x) or ("mapped" in x and f["tool_name"] != x["tool_name"])
+
+        def told(said, one=False):  # the outcome is recorded: the sentence, on standard error
+            if said is not None:
+                print(said, file=sys.stderr)
+                if one:
+                    print(ONE_INPUT.format(tid), file=sys.stderr)
+                sys.stderr.flush()
+
+        def fact_of(x):
+            e = triel_host.execution_time(Decimal(x["decided"]), Decimal(x["executed"]))
+            fact = {"tool_use_id": tid, "tool_name": x["tool_name"], "subject": x["subject"],
+                    "action": x["action"], "tool_input": x["tool_input"],
+                    "time": moment(Decimal(e))}
+            if "mapped" in x:
+                fact["mapped"] = json_copy(x["mapped"])
+            if x.get("effect") is True:  # an effect that was not a call (record-effect)
+                fact["effect"] = True
+            return fact
+
+        def at_time(decided, one=True):
+            """TIME of --at: not earlier than the decision (or the activation), not later
+            than the host clock, and, only when there is one input in all (one), not
+            later than the first PostToolUse of a mark came."""
             at = triel_host.seconds(args.at)
             t = None if decided is None else triel_host.decision_time(Decimal(decided))
             if t is not None and at < t:
@@ -2109,7 +2424,7 @@ def resolve(cfg, args, h) -> int:
                 raise Held([f"--at {args.at} is earlier than the activation"])
             if at > h:
                 raise Held([f"--at {args.at} is later than the host clock"])
-            if post is not None and post["fields"] is not None:
+            if one and post is not None and post["fields"] is not None:
                 came = post["fields"]["exact"]
                 if at > (came if t is None else max(came, t)):
                     raise Held([f"--at {args.at} is later than the PostToolUse of the call {tid} "
@@ -2148,18 +2463,15 @@ def resolve(cfg, args, h) -> int:
             if args.input is not None:  # its input is in the history, null or not
                 raise Held([f"the call {tid} is in the history with its input; --input FILE is "
                             "only for a call that resolve --executed puts into the history"])
+            # A mark with another input: which input was executed, or whether both were, is
+            # not known, and the other may have run later (unknown_data).
+            other = args.executed and any(other_input(k, x) for k in ran)
             if args.executed:
-                x["executed"] = triel_host.exact(at_time(x["decided"]))
+                at = at_time(x["decided"], one_input(None, x))
+                x["executed"] = triel_host.exact(max(Decimal(x["executed"]), at) if other else at)
+            by_mark = unknown_data(cfg, st, tid, x, [mark_input(k) for k in ran], h) if other else None
             # The host module takes the fact again: the conflict may be that it did not take it.
-            e = triel_host.execution_time(Decimal(x["decided"]), Decimal(x["executed"]))
-            fact = {"tool_use_id": tid, "tool_name": x["tool_name"], "subject": x["subject"],
-                    "action": x["action"], "tool_input": x["tool_input"],
-                    "time": moment(Decimal(e))}
-            if "mapped" in x:
-                fact["mapped"] = json_copy(x["mapped"])
-            if x.get("effect") is True:  # an effect that was not a call (record-effect)
-                fact["effect"] = True
-            kind, said = ask_executed(cfg, fact)
+            kind, said = ask_executed(cfg, fact_of(x))
             if args.not_executed:  # the operator and the module agree, or the conflict stays
                 stays = (f"the conflict on the call {tid} stays; end it with gate.py resolve {tid} "
                          "--executed --at TIME")
@@ -2177,10 +2489,17 @@ def resolve(cfg, args, h) -> int:
                 # call ran, and an effect that was not a call happened.
                 if st["conflicts"][tid].get("module_only") is not True or x.get("effect") is True:
                     raise Held([module_says(said), f"the conflict on the call {tid} stays"])
+                if any(differs(k, x) for k in ran):  # the module says it of the input it got;
+                    # the other input, or the other tool, may have run
+                    raise Held([module_says(said), f"an event of the call {tid} that was not "
+                                "recorded has another input or is of another tool",
+                                f"the conflict on the call {tid} stays; gate.py resolve {tid} "
+                                "--drop-mark removes the mark"])
                 return leave_history(x, by_the_module(said))
             del st["conflicts"][tid]
             later(h, event="resolved conflict", tool_use_id=tid, executed=x["executed"])
             done()
+            told(by_mark, one=True)
             return 0
         rec, where = find(st, tid)
         executed = next((x for x in st["history"] if x["tool_use_id"] == tid), None)
@@ -2190,8 +2509,21 @@ def resolve(cfg, args, h) -> int:
             if args.input is not None:
                 raise Held([f"the call {tid} is in the history with its input; --input FILE is "
                             "only for a call that resolve --executed puts into the history"])
-            at_time(executed["decided"])
+            at = at_time(executed["decided"], one_input(None, executed))
+            if not any(other_input(k, executed) for k in ran):
+                done()
+                return 0
+            # A mark with another input: the entry loses its data, its time is the later one of
+            # its own and TIME, and the host module gets the fact again, with its input.
+            executed["executed"] = triel_host.exact(max(Decimal(executed["executed"]), at))
+            by_mark = unknown_data(cfg, st, tid, executed, [mark_input(k) for k in ran], h)
+            kind, said = ask_executed(cfg, fact_of(executed))
+            if kind != "taken":
+                conflict(st, tid, h, module_says(said) if kind == "not_executed" else said)
+                done()
+                raise refused_by_the_module()
             done()
+            told(by_mark, one=True)
             return 0
         if ks and rec is None:  # no record of the call: only its marks
             if args.executed:
@@ -2200,25 +2532,30 @@ def resolve(cfg, args, h) -> int:
                     raise Held([f"the mark unrecorded/{k['name']} cannot be read, so the tool, the "
                                 f"subject and the action of the call {tid} are not known; the "
                                 f"operator decides, and may run gate.py resolve {tid} --drop-mark"])
-                at = at_time(None)
+                at = at_time(None, one_input(None))
                 f = k["fields"]
-                tool_input = with_input(history_input(ks, None))
                 rec = {"tool_name": f["tool_name"], "tool_input": None, "subject": f["subject"],
                        "action": f["action"], "decided": triel_host.exact(at), "data": {}}
-                execute(cfg, st, tid, rec, at, tool_input, h)
+                inputs = event_inputs(None)
+                said = execute(cfg, st, tid, rec, at, None, h, inputs=inputs,
+                               given=with_input(*merged_input(cfg, rec, inputs)))
                 if tid in st["conflicts"]:  # the host module did not take the fact
                     done()
                     raise refused_by_the_module()
+                done()
+                told(said)
+                return 0
             done()
             return 0
         if where not in ("pending", "unknown") and not (ks and where == "not_executed"):
             raise Held([f"no pending or unknown call {tid}"])
+        said = None
         if args.executed:
-            at = at_time(rec["decided"])
-            tool_input = with_input(history_input(ks, rec) if ks
-                                    else rec.get("post_input", rec["tool_input"]))
+            at = at_time(rec["decided"], one_input(rec))
+            inputs = event_inputs(rec)
+            taken = with_input(*merged_input(cfg, rec, inputs))
             del st[where][tid]
-            execute(cfg, st, tid, rec, at, tool_input, h)
+            said = execute(cfg, st, tid, rec, at, None, h, inputs=inputs, given=taken)
             if tid in st["conflicts"]:  # the host module did not take the fact
                 done()
                 raise refused_by_the_module()
@@ -2227,6 +2564,7 @@ def resolve(cfg, args, h) -> int:
             st["not_executed"][tid] = dict(rec, why="resolve --not-executed")
             later(h, event="not executed", tool_use_id=tid, why="resolve --not-executed")
         done()
+        told(said)
     return 0
 
 
@@ -2263,6 +2601,8 @@ def record_effect(cfg, args, now) -> int:
     m = entries[0]
     source = next(x["source"] for x in cfg["managed_servers"] if x["name"] == m["server"])
     mapped = m["server"] in mapped_servers(cfg)
+    if state_lost(cfg):  # before the lock: nothing is written into state_dir
+        raise Held([LOST])
     with locked(cfg):
         # A whole second: the act of the effect is written at the same time in its own
         # trace and in the history of every later decision, and a breach is kept once.
@@ -2287,11 +2627,11 @@ def record_effect(cfg, args, now) -> int:
         factors, actions = spec_info(cfg, st)
         pair = next((a for a in actions if a["subject"] == m["subject"]
                      and a["action"] == m["action"]), None)
-        history, written = st["history"], {}
+        history, written = tick_only(factors, st["history"]), {}
         if declaration(cfg) is not None:
             if "args" in m:
                 written["args"] = call_arguments(m, given)
-            history = history_arguments(cfg, factors, st["history"])
+            history = history_arguments(cfg, factors, history)
         call = {"tool_use_id": tid, "tool_name": args.tool, "tool_input": json_copy(given),
                 "subject": m["subject"], "action": m["action"],
                 "mcp_server": {"name": m["server"], "source": source}, "effect": True}
@@ -2358,23 +2698,6 @@ def operator_input(path):
     if bad:
         raise Held([f"--input: {input_reason(bad)}"])
     return x
-
-
-def history_input(ks, rec):
-    """The input that resolve --executed gives the history of a call with marks:
-    that of its mark of PostToolUse, or else of its other mark, when it is
-    written; null when it is not written or the mark cannot be read, never the
-    input of the record, since the host module would count an input the call may
-    not have had."""
-    k = next((k for k in ks if k["event"] == "PostToolUse"), ks[0])
-    f = k["fields"]
-    if f is None or not f["input_written"]:
-        return None
-    if rec is not None:
-        recorded = rec.get("post_input", rec["tool_input"])
-        if canonical(recorded) == canonical(f["tool_input"]):
-            return recorded
-    return f["tool_input"]
 
 
 def state_missing(cfg) -> bool:

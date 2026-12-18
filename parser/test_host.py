@@ -1125,6 +1125,18 @@ def seq_factors():
     return th.spec_factors(SEQ_SPEC)
 
 
+# SEQ_SPEC with two terms that name the actions refund of agent and ship of supplier: a
+# record of the history of an action that the specification does not name holds every
+# action (stage 2.6y, R6).
+SEQ_NAMED_SPEC = spec_text("agent MUST_NOT pay WHEN DEFAULT(f, false);\n  agent MUST refund;\n  supplier MUST ship",
+                           "f : Boolean METADATA MAX_AGE 60 SECONDS ON_STALE BLOCK")
+
+
+@functools.lru_cache(maxsize=None)
+def seq_named_factors():
+    return th.spec_factors(SEQ_NAMED_SPEC)
+
+
 def test_turn_decide_holds_a_history_out_of_turn_and_keeps_the_reading():
     factors = seq_factors()
     act, store, _ = th.activation(factors, {"f": NO_NEW_READING}, H0)
@@ -1161,8 +1173,8 @@ class Seq:
     the history between the calls; json=True passes them, and the tickets,
     through JSON at every step, as a host that restarts."""
 
-    def __init__(self, json_=False):
-        self.factors = seq_factors()
+    def __init__(self, json_=False, factors=None):
+        self.factors = factors or seq_factors()
         self.activation, self.store, _ = th.activation(self.factors, {"f": NO_NEW_READING}, H0)
         self.seq, self.history, self.json = {}, [], json_
 
@@ -1280,7 +1292,8 @@ def test_turn_the_host_clock_earlier_than_an_execution_holds():
     assert host.next(39) == (None, [early(0)])
     assert host.next(40)[1] == []
     # one reason, for the first record of the list; with a waiting action, both, waiting first
-    host = Seq()
+    # (stage 2.6y: a specification that names ship of supplier, R6)
+    host = Seq(factors=seq_named_factors())
     t1, _ = host.next(10)
     host.admit(t1)
     host.settle(t1, H0 + 100)
@@ -1458,8 +1471,9 @@ def test_derived_spec_factors_gives_the_table_with_every_factor():
     # A specification without a block DERIVED: the entries of the library before stage 2.6e
     # and, since stage 2.6e, second part, the conditions of the monitors, which every
     # specification has (decide reads the factors that the monitors of the action read from
-    # them); since the third part with the name of their form.
-    assert all(set(f) == {"type", "stale", "max_age", "monitors"} for f in seq_factors().values())
+    # them); since the third part with the name of their form; since stage 2.6y the actions
+    # that the specification names (the key named).
+    assert all(set(f) == {"type", "stale", "max_age", "monitors", "named"} for f in seq_factors().values())
     assert th.derived(seq_factors()) is None and th.derived_names(seq_factors()) == []
     assert factors["amount"]["monitors"] == factors["daily_limit"]["monitors"] == {"actions": [
         ["agent", "pay", [["lt", ["default", ["path", "daily_limit"], ["const", ["dec", 10000, 2]]],
@@ -1669,7 +1683,7 @@ def test_derived_an_action_out_of_a_window_by_the_exact_times_is_out_of_it_in_th
 
 def test_turn_the_entries_at_one_exact_time_are_in_the_order_of_the_decisions():
     import itertools
-    factors = seq_factors()
+    factors = seq_named_factors()  # stage 2.6y: a specification that names refund (R6)
     act, store, _ = th.activation(factors, {"f": NO_NEW_READING}, H0)
     # a decided at 10 and executed at 20; b decided and executed at 20; c decided at 20, executed at 20.5.
     a = done(10, 20, data={"f": {"bool": True}})
@@ -3729,11 +3743,12 @@ def test_without_a_declaration_spec_factors_and_unwritten_are_those_of_the_base(
     """Without a declaration a factor has no key "declared".
 
     stage 2.6k: since stage 2.6e every factor also keeps the monitors (the key
-    "monitors"), which the base of the study did not have."""
+    "monitors"), which the base of the study did not have; since stage 2.6y the
+    actions that the specification names (the key "named")."""
     spec = write_derived(tmp_path, f"agent MUST_NOT transfer(1) WHEN f == true;\n  {GUARD}",
                          "f : Boolean METADATA", "n := COUNT ON agent transfer(1) WITHIN 1 HOUR")
     fs = th.spec_factors(spec.read_text(encoding="utf-8"))
-    assert {k: sorted(f) for k, f in fs.items()} == {"f": ["derived", "max_age", "monitors", "stale", "type"]}
+    assert {k: sorted(f) for k, f in fs.items()} == {"f": ["derived", "max_age", "monitors", "named", "stale", "type"]}
     assert th.unwritten(fs) == [UNWRITTEN_ARGS.format("transfer(1)")]
     record = {"time": th.exact(H0), "data": F_DATA}
     trace, _, reasons, _ = th.decide(fs, str(spec), record, [], {}, {"f": False}, "agent", "transfer",
@@ -4540,3 +4555,105 @@ def test_args_the_declaration_is_kept_with_every_factor_in_its_form(tmp_path):
         assert trace is None and reasons == th.form_reasons(factors, "agent", "pay")
     trace, _, reasons, _ = th.decide(plain, str(spec), record, [], {}, answers, "agent", "pay", H0 + 30)
     assert reasons == [] and th.declared(plain) is None and th.signature(plain, "agent", "transfer") is None
+
+
+# --- A record of an action that the specification does not name (R6), a store out of order (R10)
+
+UNNAMED_TERMS = ("agent MUST_NOT pay WHEN n >= 2;\n  agent MUST invoice WITHIN 2 DAYS;\n  arm MAY lift;\n"
+                 "  agent MUST pack THEN arm MUST seal")
+UNNAMED_DERIVED = "n := COUNT ON agent pay WITHIN 1 HOUR"
+
+
+def unnamed_decision(tmp_path, records, without_named=False):
+    """decide on a payment at ACT + 60 s after the records (SUBJECT, ACTION, MORE), decided and
+    executed 10, 20, ... seconds after ACT, under a limit of two payments an hour: the trace,
+    the reasons, and the exit code of triel check --last on the trace (None without one)."""
+    spec = write_derived(tmp_path, UNNAMED_TERMS, "f : Boolean METADATA", UNNAMED_DERIVED)
+    factors = th.spec_factors(spec.read_text(encoding="utf-8"))
+    if without_named:  # the dict of a library before the key named
+        factors = {n: {k: v for k, v in f.items() if k != "named"} for n, f in factors.items()}
+    act, store, reasons = th.activation(factors, {"f": False}, H0)
+    assert reasons == []
+    history = [done(10 * k, 10 * k, subject, action, **more) for k, (subject, action, more) in enumerate(records, 1)]
+    trace, _, reasons, _ = th.decide(factors, str(spec), act, history, store, {"f": False}, "agent", "pay", H0 + 60)
+    code = None if trace is None else run_trace(tmp_path, spec, trace["entries"])[0]
+    return trace, reasons, code
+
+
+def unnamed(k, subject, action):
+    return f"record {k} of the history ({subject} {action}): the specification has no such action"
+
+
+def test_r6_a_record_of_an_action_that_the_specification_does_not_name_holds(tmp_path):
+    """R6: a record of agent Pay, which the specification does not name, holds the payment with one
+    reason, for the first such record; with agent pay in its place the count of the payments has
+    it and the payment is blocked. A record of an action that only an obligation names (invoice),
+    or a permission (lift of arm), or the second action of a sequence (seal of arm), is left alone.
+
+    Wrong implementation on which it fails (run on it): unnamed_records that finds nothing."""
+    pay, other = ("agent", "pay", {}), ("agent", "Pay", {})
+    assert unnamed_decision(tmp_path, [pay, other, other])[1:] == ([unnamed(1, "agent", "Pay")], None)
+    assert unnamed_decision(tmp_path, [("Agent", "pay", {})])[1:] == ([unnamed(0, "Agent", "pay")], None)
+    assert unnamed_decision(tmp_path, [pay, pay])[1:] == ([], 3)
+    border = [("agent", "invoice", {}), ("arm", "lift", {}), ("arm", "seal", {}), pay]
+    assert unnamed_decision(tmp_path, border)[1:] == ([], 0)
+
+
+def test_r6_a_record_written_as_a_tick(tmp_path):
+    """R6: a record of agent Pay with "tick_only": true is written as a tick with its time and its
+    data, and gives no reason; the count does not see it, and the payment is allowed. The key
+    changes nothing for a record of agent pay, which the count counts, and nothing for a dict
+    without the key named, which the rule does not check: the record of agent Pay is then written
+    as an act, without a reason of R6, and triel check refuses the trace (R7). The arguments of
+    a record written as a tick are not read (history_arguments).
+
+    Wrong implementation on which it fails (run on it): tick_only that is never true."""
+    other, pay = ("agent", "Pay", {"tick_only": True}), ("agent", "pay", {"tick_only": True})
+    trace, reasons, code = unnamed_decision(tmp_path, [other, other])
+    assert (reasons, code) == ([], 0)
+    entries = trace["entries"]
+    assert [e["event"] for e in entries[1:4]] == [{"kind": "tick"}] * 3
+    assert [e["time"] for e in entries[1:5]] == [th.iso(int(H0) + t) for t in (10, 10, 20, 20)]
+    assert all(e["data"] == F_DATA for e in entries[1:5])
+    assert unnamed_decision(tmp_path, [pay, pay])[1:] == ([], 3)
+    with_args = ("agent", "Pay", {"tick_only": True, "args": [5]})  # not read: no reason
+    assert unnamed_decision(tmp_path, [with_args])[1:] == ([], 0)
+    trace, reasons, code = unnamed_decision(tmp_path, [other], without_named=True)
+    assert (reasons, code) == ([], 1)
+    assert {"kind": "act", "subject": "agent", "action": "Pay", "polarity": "must_not"} in [
+        e["event"] for e in trace["entries"]]
+
+
+BACKWARD = ("factor price: the readings of the store are not in the order of their times: {} stands "
+            "after {}")
+
+
+def backward_store(tmp_path, first, second, of="decide"):
+    """The reasons of decide, or of activation, on a store of price with a reading at 08:00:FIRST of
+    90 and after it one at 08:00:SECOND of 30, under MAX_AGE 300 SECONDS ON_STALE BLOCK and a
+    limit of 40, at 08:03:00."""
+    factors = th.spec_factors(spec_text("agent MUST_NOT buy WHEN price > 40.0",
+                                        "price : Decimal METADATA MAX_AGE 300 SECONDS ON_STALE BLOCK"))
+    a, b = (th.exact(seconds(f"2026-11-13T08:00:{x}Z")) for x in (first, second))
+    store = {"price": {"accepted": [[a, {"dec": "90.0"}], [b, {"dec": "30.0"}]], "conflict": None}}
+    h, none = seconds("2026-11-13T08:03:00Z"), {"price": NO_NEW_READING}
+    if of == "activation":
+        return th.activation(factors, none, h, store)[2]
+    act, _, reasons = th.activation(factors, none, seconds("2026-11-13T07:59:00Z"))
+    assert reasons == []
+    return th.decide(factors, "x.triel", act, [], store, none, "agent", "buy", h)[2], (a, b)
+
+
+def test_r10_a_store_whose_readings_are_not_in_the_order_of_their_times(tmp_path):
+    """R10: a reading at 08:00:10 and after it one at 08:00:05 holds the decision and the activation,
+    with one reason that gives both times as the store has them; in the order of their times they
+    give no reason. Two readings with one time are left alone.
+
+    Wrong implementation on which it fails (run on it): store_order that finds nothing."""
+    reasons, (a, b) = backward_store(tmp_path, "10", "05")
+    assert reasons == [BACKWARD.format(b, a)]
+    assert backward_store(tmp_path, "10", "05", "activation") == [BACKWARD.format(b, a)]
+    assert backward_store(tmp_path, "05", "10")[0] == []
+    assert backward_store(tmp_path, "05", "10", "activation") == []
+    assert not any("not in the order of their times" in r for r in backward_store(tmp_path, "05", "05")[0])
+    assert not any("not in the order of their times" in r for r in backward_store(tmp_path, "05", "05", "activation"))

@@ -199,8 +199,9 @@ the evaluator binary, which is otherwise taken from the environment variable
 Windows). `--core FILE` keeps the translation of the specification in `FILE`,
 a UTF-8 JSON object with the keys `key`, `header` (the lines `SPEC` and
 `METADATA` as the report prints them), `rejected` (the reasons of the line
-`REJECTED:`) and `core` (the core term, or `null` for a rejected
-specification). The key is the SHA-256 of the version of lark, the version of
+`REJECTED:`), `subjects` (the names of the block `SUBJECTS`, in alphabetical
+order, which the checks of the trace read) and `core` (the core term, or `null`
+for a rejected specification); a file without `subjects` is not used. The key is the SHA-256 of the version of lark, the version of
 Python, the bytes of the specification and the bytes of `triel_to_core.py`,
 `triel.lark`, `triel.py` and `triel_eval.py`, each part with its length before
 it, as the gate makes the key of its cache; the specification is read once, so
@@ -218,8 +219,15 @@ so it belongs where only the owner of the specification can write (the gate of
 file that cannot be read, a trace that is not well formed or names another
 specification, a specification that does not parse), 2 the specification is
 rejected, 1 any other error (the evaluator cannot be run or fails, or its report
-is not recognised), 4 the trace is rejected, 3 an action blocked (with `--last`, the last one), then 6 without `--last` a violation
+is not recognised), 4 the trace is rejected, 1 the trace is refused, 3 an action blocked (with `--last`, the last one), then 6 without `--last` a violation
 on record, or 5 with `--last` no decision on the last action, and 0 otherwise.
+A refusal is also exit code 1, with no report: the trace shows a fault itself
+(an entry before an action that is itself an event of a `TOTAL` that its
+monitor reads, an entry before the action with other data than the action, or
+an earlier action that nothing in the specification names), and standard error
+has one line `TRACE: MESSAGE` for each; a trace that is not refused may get
+warnings, lines `TRACE: warning: MESSAGE`, which change neither the report nor
+the code (`evaluator/README.md`, "Refusals and warnings").
 A usage error of the command (a missing argument, an unknown option) comes
 before all of these and exits 2, with a usage message on standard error and no
 `REJECTED:` line.

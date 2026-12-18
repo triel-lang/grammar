@@ -839,7 +839,9 @@ def test_a_tick_one_second_early_lets_a_stale_reading_through(tmp_path):
 
 def test_an_approval_without_max_age_goes_stale_too(tmp_path):
     """mandate_price_approval_cleared: the approval is cleared after it was
-    given; without the tick entry that records it, the change is allowed."""
+    given; without the tick entry that records it, the change would be allowed,
+    and triel check refuses the trace (exit code 1, no report): the entry before
+    the action and the action differ in the approval."""
     text = read(SCENARIOS / "mandate_price_approval_cleared.scn")
     code, lines = check(MANDATE, SCENARIOS / "mandate_price_approval_cleared.scn", last=True)
     assert (code, lines[-1]) == (3, "LAST ENTRY 3 : MONITOR 1 BLOCK")
@@ -848,7 +850,7 @@ def test_an_approval_without_max_age_goes_stale_too(tmp_path):
     p = tmp_path / "without_tick.scn"
     p.write_text(without, encoding="utf-8")
     code, lines = check(MANDATE, p, last=True)
-    assert (code, lines[-1]) == (0, "LAST ENTRY 2 : MONITOR 1 ALLOW")
+    assert (code, lines) == (1, [])
     assert "an approval that the host withdrew after its last entry still counts" in " ".join(skill().split())
 
 
