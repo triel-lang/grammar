@@ -370,7 +370,13 @@ with a reason that says so, since the host that sends it believes it is read.
 The readings of the factors with MAX_AGE are kept in a store (a dict that the
 host keeps between decisions): for each factor the accepted readings, their
 unrounded times in increasing order, and the time of two readings with one
-time and different values, if any. A reading stamped earlier than the last
+time and different values, if any. A later reading with a string with a
+hidden character at a path that the specification reads (hidden_value) is
+accepted without its value: [time, None] among the accepted readings, and
+under the key "refused" of the factor [time, "PATH has the hidden character
+...", the value], until a right reading with a later time is accepted; that
+value is there only to be compared with the next reading, and never stands in
+the data of a decision or in a trace (accept). A reading stamped earlier than the last
 accepted one is not accepted, without a reason to hold, so a host gives the
 readings of one factor in the order of their stamps; decide and activation
 hold the action on a store given with the readings of a factor out of the
@@ -423,8 +429,8 @@ from decimal import (ROUND_CEILING, ROUND_FLOOR, Context, Decimal, DivisionByZer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from triel_to_core import (Translation, ident, monitored_actions, parser, show_action,  # noqa: E402
-                           subtrees, tokens, trace_action)
+from triel_to_core import (Translation, hidden_fault, ident, monitored_actions, parser,  # noqa: E402
+                           show_action, subtrees, tokens, trace_action)
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 ISO = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]+)?Z")
@@ -721,7 +727,40 @@ def spec_factors(source: str, declare=None) -> dict:
     info = named_pairs(tr.core)
     for f in out.values():
         f["named"] = json.loads(json.dumps(info))
+    info = read_pairs(tr.core)
+    for f in out.values():
+        f["read"] = json.loads(json.dumps(info))
     return out
+
+
+def read_pairs(core) -> list:
+    """The paths that the specification reads, a sorted list of paths, each a list of
+    names (a factor, then the fields of its record type; a derived name): those of the
+    condition of every prohibition and permission, also inside a composite term, of
+    the conditions of UNLESS and IF, and of every invariant. The arguments of an action
+    are not conditions, and a condition that reads a field of a record reads that field
+    only. spec_factors keeps them with every factor under the key "read" (hidden_value)."""
+    def conditions(t):
+        if t[0] in ("must_not", "may"):
+            return [t[3]]
+        if t[0] in ("then", "or", "and"):
+            return conditions(t[1]) + conditions(t[2])
+        if t[0] == "unless":
+            return conditions(t[1]) + [t[2]] + conditions(t[3])
+        if t[0] == "if":
+            return [t[1]] + conditions(t[2]) + conditions(t[3])
+        return []
+    terms = next(x[1:] for x in core[1:] if x[0] == "terms")
+    todo = [c for t in terms for c in conditions(t)]
+    todo += [i[2][1] for i in next((x[1:] for x in core[1:] if x[0] == "invariants"), [])]
+    paths = set()
+    while todo:
+        x = todo.pop()
+        if isinstance(x, list) and len(x) >= 2 and x[0] == "path":
+            paths.add(tuple(str(n) for n in x[1:]))
+        elif isinstance(x, list):
+            todo.extend(x)
+    return [list(x) for x in sorted(paths)]
 
 
 def named_pairs(core) -> list:
@@ -903,7 +942,10 @@ def form_reasons(factors, subject: str = None, action: str = None) -> list:
     factor is a dict without a declaration; every action of derived["actions"]
     has an element of the monitors with a condition; the key "named" (the actions
     that the specification names) is with every factor or with none, with equal
-    values, a list of [subject, action]; and, for the action that is decided,
+    values, a list of [subject, action]; the key "read" (the paths that the
+    specification reads, read_pairs) is with every factor or with none, with equal
+    values, a list of paths, each a non-empty list of names; and, for the action
+    that is decided,
     every name that the conditions of its monitors read is a declared factor or a
     derived name of the table. A dict in this form whose conditions
     or table were changed by hand, or that was read from another specification,
@@ -944,6 +986,13 @@ def form_reasons(factors, subject: str = None, action: str = None) -> list:
     if nstate == "all" and not (isinstance(named, list) and all(
             isinstance(x, list) and len(x) == 2 and all(isinstance(n, str) for n in x) for x in named)):
         return again("the key named is not a list of [subject, action]")
+    rstate, paths = _kept(factors, "read")
+    if rstate in ("some", "differ"):
+        return again("the key read is not with every factor" if rstate == "some" else
+                     "the values of the key read differ")
+    if rstate == "all" and not (isinstance(paths, list) and all(
+            isinstance(x, list) and x and all(isinstance(n, str) for n in x) for x in paths)):
+        return again("the key read is not a list of paths, each a list of names")
     names = set(factors)
     if state == "all":
         names |= {e[1][1] for e in d["table"]}
@@ -1338,9 +1387,17 @@ def _argument(t: str, v, where: str):
             return {"name": v}
         raise HostError(f"{where}: {v!r} is not a name")
     x = typed(["prim", ARG_TYPES[t]], v, where)
+    fault = hidden_fault(v) if t == "String" else None
+    if fault:  # before NFC: this reason names the place
+        raise _Hidden(f"{where} {fault}")
     if t == "String" and unicodedata.normalize("NFC", v) != v:
         raise HostError(f"{where}: a string that is not in Unicode NFC, and it is never normalised")
     return x
+
+
+class _Hidden(HostError):
+    """A string of the host with a hidden character (hidden_fault): the reason names
+    its place, and decide gives it to the list hidden of an effect that has happened."""
 
 
 def arguments(factors: dict, subject: str, action: str, args):
@@ -1351,28 +1408,46 @@ def arguments(factors: dict, subject: str, action: str, args):
     an int, a Decimal or a decimal string for a Decimal; a str in Unicode NFC for
     a String; a bool for a Boolean; a datetime with a time zone or an ISO-8601
     UTC string with Z, in whole seconds, for a DateTime; the name or the dotted
-    path as a str for a Name. A float is never taken: it is not exact."""
+    path as a str for a Name. A float is never taken: it is not exact. A String
+    with a hidden character (hidden_fault of triel_to_core.py) is refused with
+    the reason "argument K of S A has the hidden character ...", K from 1,
+    also when it is not in NFC either, so that the place is named: the
+    evaluator compares it code point by code point, and a prohibition of the
+    string that it looks like would not apply."""
+    values, reasons = _arguments(factors, subject, action, args)
+    return values, [r for r, _ in reasons]
+
+
+def hidden_arguments(factors: dict, subject: str, action: str, args) -> tuple:
+    """The reasons of arguments in two lists: those of a String with a hidden
+    character, and the others."""
+    reasons = _arguments(factors, subject, action, args)[1]
+    return [r for r, fault in reasons if fault], [r for r, fault in reasons if not fault]
+
+
+def _arguments(factors: dict, subject: str, action: str, args):
+    """arguments, with each reason as (reason, whether it is a hidden character)."""
     types = signature(factors, subject, action)
     who = f"the action {subject} {action}"
     if types is None:
         if args is None:
             return None, []
-        return None, [f"{who}: the host gives arguments for it and does not declare it with arguments"]
+        return None, [(f"{who}: the host gives arguments for it and does not declare it with arguments", False)]
     sig = _signature_text(subject, types, action)
     if args is None:
-        return None, [f"{who}: no arguments, and the host declares {sig}: unknown arguments are not no "
-                      "arguments"]
+        return None, [(f"{who}: no arguments, and the host declares {sig}: unknown arguments are not no "
+                       "arguments", False)]
     if not isinstance(args, (list, tuple)):
-        return None, [f"{who}: its arguments are not a list: {args!r}"]
+        return None, [(f"{who}: its arguments are not a list: {args!r}", False)]
     if len(args) != len(types):
-        return None, [f"{who}: {len(args)} argument{'' if len(args) == 1 else 's'}, and the host declares "
-                      f"{sig}"]
+        return None, [(f"{who}: {len(args)} argument{'' if len(args) == 1 else 's'}, and the host declares "
+                       f"{sig}", False)]
     out, reasons = [], []
     for j, (t, v) in enumerate(zip(types, args), 1):
         try:
             out.append(_argument(t, v, f"argument {j} of {subject} {action}"))
         except HostError as e:
-            reasons.append(str(e))
+            reasons.append((str(e), isinstance(e, _Hidden)))
     return (None, reasons) if reasons else (out, [])
 
 
@@ -1400,8 +1475,11 @@ def history_arguments(factors: dict, history: list) -> list:
     arguments are unknown, which is not an action without arguments), a record
     with arguments that are not values of the trace of the declared types, and a
     record with arguments of an action that the host does not declare, with a
-    declaration or without one. One reason, for the first such record in the
-    order of the list. A record written as a tick (tick_only) is not read."""
+    declaration or without one. A record with a String argument that has a hidden
+    character (hidden_fault) is such a record too, whether the string is in NFC or
+    not: "record K of the history (S A): argument N has the hidden character ...".
+    One reason, for the first such record in the order of the list. A record
+    written as a tick (tick_only) is not read."""
     for k, x in enumerate(history):
         if tick_only(factors, x):
             continue
@@ -1414,10 +1492,28 @@ def history_arguments(factors: dict, history: list) -> list:
             return [f"{who} has no arguments, and the host declares "
                     f"{_signature_text(x['subject'], types, x['action'])}: its arguments are unknown, which "
                     "is not an action without arguments"]
+        fault = _recorded_fault(types, x["args"]) if types is not None else None
+        if fault:
+            return [f"{who}: {fault}"]
         if types is not None and not _recorded(types, x["args"]):
             return [f"{who}: its arguments are not values of the trace for "
                     f"{_signature_text(x['subject'], types, x['action'])}: {x['args']!r}"]
     return []
+
+
+def _recorded_fault(types: list, args):
+    """"argument N has the hidden character ..." for the first argument N of a
+    record of the history, declared String and given as a string of the trace
+    without a surrogate, with a hidden character (hidden_fault); None otherwise."""
+    if not isinstance(args, list) or len(args) != len(types):
+        return None
+    for n, (t, x) in enumerate(zip(types, args), 1):
+        if t == "String" and _arg_kind(x) == "str":
+            v = x["str"]
+            fault = None if any(0xD800 <= ord(c) <= 0xDFFF for c in v) else hidden_fault(v)
+            if fault:
+                return f"argument {n} {fault}"
+    return None
 
 
 def named(factors: dict):
@@ -1538,6 +1634,38 @@ def _type_text(ty) -> str:
     return "Record { " + ", ".join(f"{n} : {_type_text(t)}" for n, t in ty[1:]) + " }"
 
 
+def read_paths(factors: dict):
+    """The paths that the specification reads (read_pairs), as a set of tuples of
+    names, or None for a dict without the key "read" (that of an older library),
+    whose values are not checked for a hidden character."""
+    state, paths = _kept(factors, "read")
+    return {tuple(p) for p in paths} if state == "all" else None
+
+
+def hidden_value(name: str, v, read) -> str:
+    """"PATH has the hidden character ..." for a value v of the factor name in the
+    JSON form of a trace that has a string with a hidden character (hidden_fault)
+    at a path of read, or in a field of a record at such a path: for the first such
+    path in alphabetical order, PATH written with dots (order.note). None for a value
+    without one, and for read None (a dict without the key "read"). A string at a
+    path that the specification does not read is left alone: it changes no verdict."""
+    if read is None:
+        return None
+    found, todo = [], [((name,), v)]
+    while todo:
+        path, x = todo.pop()
+        if not (isinstance(x, dict) and len(x) == 1):
+            continue
+        (k, y), = x.items()
+        if k == "str" and isinstance(y, str) and any(path[:len(r)] == r for r in read):
+            fault = hidden_fault(y)
+            if fault:
+                found.append((".".join(path), fault))
+        elif k == "record" and isinstance(y, dict):
+            todo.extend((path + (n,), z) for n, z in y.items())
+    return None if not found else " ".join(min(found))
+
+
 def check_names(factors: dict, answers: dict, reasons: list):
     """Every declared factor has an answer, and every answer is of a declared
     factor; an answer under a derived name is refused with its own reason."""
@@ -1571,8 +1699,24 @@ def accept(factors: dict, store: dict, answers: dict, h: Decimal):
         is not accepted and changes nothing: "factor F: the time T of the
         reading is not a time that a trace can print (...)"; nor is a reading
         whose time has more than 1000 decimal places (_too_fine), with the
-        reason INEXACT."""
-    store = {f: {"accepted": [list(r) for r in s["accepted"]], "conflict": s["conflict"]}
+        reason INEXACT;
+      - a reading later than the last accepted one whose value has a string
+        with a hidden character at a path that the specification reads
+        (hidden_value) is accepted without its value: the store keeps [time, None]
+        among the accepted readings, so that its arrive entry stands in the
+        trace without the factor, and [time, "PATH FAULT", value] under the key
+        "refused" of the factor, the value only to compare it with the next
+        reading of that time. A later reading without the fault takes the key
+        away, a later one with the fault replaces it. accept gives no reason
+        for it: decide holds the actions whose monitors read the factor, and
+        activation every action (refused).
+    The rest is the same for a reading with the fault: a reading not later than
+    the last accepted one is not accepted, with the same time and another value
+    than the one the host gave for the last one it is a conflict, the same
+    reading again is none, and a later reading ends a conflict."""
+    read = read_paths(factors)
+    store = {f: dict({"accepted": [list(r) for r in s["accepted"]], "conflict": s["conflict"]},
+                     **({"refused": list(s["refused"])} if "refused" in s else {}))
              for f, s in store.items()}
     reasons = []
     for name, f in factors.items():
@@ -1605,10 +1749,15 @@ def accept(factors: dict, store: dict, answers: dict, h: Decimal):
                 continue
             last = Decimal(s["accepted"][-1][0]) if s["accepted"] else None
             if last is None or t > last:
-                s["accepted"].append([exact(t), v])
+                fault = hidden_value(name, v, read)
+                s["accepted"].append([exact(t), None if fault else v])
+                if fault:
+                    s["refused"] = [exact(t), fault, v]
+                else:
+                    s.pop("refused", None)
                 if s["conflict"] is not None and t > Decimal(s["conflict"]):
                     s["conflict"] = None
-            elif t == last and v != s["accepted"][-1][1]:
+            elif t == last and v != given_last(s):
                 s["conflict"] = exact(t)
         if s["conflict"] is not None:
             reasons.append(f"factor {name}: two readings with one time")
@@ -1617,9 +1766,33 @@ def accept(factors: dict, store: dict, answers: dict, h: Decimal):
     return store, reasons
 
 
+def given_last(s: dict):
+    """The value that the host gave for the last accepted reading of a factor of the
+    store: that of the key "refused" when the reading was accepted without it."""
+    t, v = s["accepted"][-1]
+    if v is None and "refused" in s and s["refused"][0] == t:
+        return s["refused"][2]
+    return v
+
+
+def refused(factors: dict, store: dict, name: str):
+    """"PATH FAULT" while the factor has no value that a decision may read: its last
+    accepted reading was accepted without its value (the key "refused" of the store,
+    accept), or, in a store of a library before the hidden characters, its last
+    accepted value has a string with a hidden character at a path that is read
+    (hidden_value); None otherwise."""
+    s = (store or {}).get(name)
+    if not s or not s["accepted"]:
+        return None
+    if "refused" in s:
+        return s["refused"][1]
+    return hidden_value(name, s["accepted"][-1][1], read_paths(factors))
+
+
 def latest(store: dict, name: str, h: Decimal):
     """The accepted reading of the factor with the greatest unrounded time not
-    later than h, as (time, value), or None."""
+    later than h, as (time, value), or None. The value is None for a reading
+    accepted without its value (accept): the older reading is not the latest one."""
     best = None
     for t, v in store.get(name, {"accepted": []})["accepted"]:
         if Decimal(t) <= h:
@@ -1627,16 +1800,26 @@ def latest(store: dict, name: str, h: Decimal):
     return best
 
 
-def state_data(factors: dict, store: dict, answers: dict, h: Decimal, reasons: list) -> dict:
+def state_data(factors: dict, store: dict, answers: dict, h: Decimal, reasons: list,
+               faults: dict = None) -> dict:
     """The data of a tick entry at the host clock h: the value the host gives
     for a factor without MAX_AGE; for a factor with MAX_AGE the value of its
     reading with the greatest time not later than h, however old (under USE_LAST
-    also one older than the activation); absent while there is none."""
+    also one older than the activation); absent while there is none. A factor
+    whose value has a string with a hidden character at a path that is read
+    (hidden_value), and a factor with MAX_AGE while its last accepted reading has no
+    value that may be read (refused), are left out whole, as a factor without a
+    value is; faults, when given, gets "PATH FAULT" under the name of each."""
     data = {}
+    faults = {} if faults is None else faults
+    read = read_paths(factors)
     for name, f in factors.items():
         if with_max_age(f):
             r = latest(store, name, h)
-            if r is not None:
+            fault = refused(factors, store, name)
+            if fault:
+                faults[name] = fault
+            elif r is not None and r[1] is not None:
                 data[name] = r[1]
         elif name in answers:
             a = answers[name]
@@ -1650,7 +1833,10 @@ def state_data(factors: dict, store: dict, answers: dict, h: Decimal, reasons: l
             except HostError as e:
                 reasons.append(str(e))
                 continue
-            if v is not None:
+            fault = hidden_value(name, v, read)
+            if fault:
+                faults[name] = fault
+            elif v is not None:
                 data[name] = v
     return data
 
@@ -2000,12 +2186,15 @@ def _choices(lists: list):
 def _with_data(rows: list, before: dict = None) -> list:
     """Entries (time, event, data) from rows (time, event, payload, ...): an
     arrive entry has the data of the entry before it (before, for the first) with
-    the new value; any other entry the data of its payload."""
+    the new value, and without the factor for a reading accepted without its value
+    (None, accept); any other entry the data of its payload."""
     out, cur = [], dict(before or {})
     for r in rows:
         if r[1][0] == "arrive":
             cur = dict(cur)
             cur[r[1][1]] = r[2]
+            if r[2] is None:
+                del cur[r[1][1]]
         else:
             cur = dict(r[2])
         out.append((r[0], r[1], cur))
@@ -2222,7 +2411,7 @@ def placed_entries(groups: list, activation_record: dict, history: list, earlier
     start = floor_s(act_at)
     out = [(start, ("activate",), dict(activation_record["data"]))]
     for r in sorted(before.values(), key=lambda r: (r[0], r[1][1])) if earlier else []:
-        out.append((start, r[1], dict(out[-1][2], **{r[1][1]: r[2]})))
+        out.append((start, r[1], _arrived(out[-1][2], r[1][1], r[2])))
     acts = {r[3]: r for r in rows if r[1][0] == "act" and r[3] in placed}
     for r in rows:
         t, ev, p, k = r
@@ -2234,7 +2423,7 @@ def placed_entries(groups: list, activation_record: dict, history: list, earlier
             return None, [f"record {k} ({x['subject']} {x['action']}): placed {iso(own)} is earlier "
                           f"than the entry before its tick in the trace, at {iso(out[-1][0])}"]
         at = max(own, out[-1][0])
-        data = dict(out[-1][2], **{ev[1]: p}) if ev[0] == "arrive" else dict(p)
+        data = _arrived(out[-1][2], ev[1], p) if ev[0] == "arrive" else dict(p)
         if ev[0] == "act" and TICK_ONLY not in ev and \
                 not (out[-1][1] == ("tick",) and out[-1][0] == at and out[-1][2] == data):
             out.append((at, ("tick",), data))
@@ -2242,6 +2431,15 @@ def placed_entries(groups: list, activation_record: dict, history: list, earlier
         if ev[0] == "tick" and k in placed:
             out.append((at, acts[k][1], data))
     return out, []
+
+
+def _arrived(data: dict, name: str, v) -> dict:
+    """The data of an arrive entry of the factor name after data: with the value v,
+    and without the factor for a reading accepted without its value (v None)."""
+    out = dict(data, **{name: v})
+    if v is None:
+        del out[name]
+    return out
 
 
 TICK_ONLY = "tick_only"  # the mark of the act of a record that the trace writes as a tick
@@ -2402,7 +2600,12 @@ def activation(factors: dict, answers: dict, h: Decimal, store: dict = None,
     was given, {} for None, reasons), and the answers are not read. The reasons
     of the declaration of the host (declaration) hold the activation, as they
     hold every decision, and so does a store given with the readings of a
-    factor out of the order of their times (store_order)."""
+    factor out of the order of their times (store_order). A value of a factor
+    with a string with a hidden character at any path that the specification
+    reads (hidden_value), a reading of a factor with MAX_AGE among them, holds the
+    activation: "factor PATH has the hidden character ...", and the factor is
+    left out of the data of the record, whole (state_data); the operator
+    activates again with the right value."""
     reasons = form_reasons(factors) + declaration(factors) + unwritten(factors)
     times = unprintable(h, store=store, until=until)
     if times:
@@ -2412,7 +2615,9 @@ def activation(factors: dict, answers: dict, h: Decimal, store: dict = None,
     check_names(factors, answers, reasons)
     store, more = accept(factors, store or {}, answers, h if until is None else until)
     reasons += more
-    data = state_data(factors, store, answers, h, reasons)
+    faults = {}
+    data = state_data(factors, store, answers, h, reasons, faults)
+    reasons += [f"factor {w}" for w in faults.values()]
     return {"time": exact(h), "data": data}, store, reasons
 
 
@@ -2446,7 +2651,8 @@ def _act(subject: str, action) -> dict:
 
 
 def decide(factors: dict, spec_path: str, activation_record: dict, history: list,
-           store: dict, answers: dict, subject: str, action: str, h: Decimal, args=None):
+           store: dict, answers: dict, subject: str, action: str, h: Decimal, args=None,
+           hidden=None):
     """The trace for the decision on the action of subject at the host clock h.
 
     history: the executed actions, each {"subject", "action", "decided": exact
@@ -2465,6 +2671,27 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
     action that the host declares with arguments; None otherwise. The act of
     the decision and the acts of the history are written with their arguments,
     in the trace and in the exact model.
+
+    A hidden character (hidden_fault of triel_to_core.py) in a string that the
+    specification reads (the key "read" of the factors; a dict without it is not
+    checked): a factor whose value the host gives with one at a path that is
+    read, and a factor with MAX_AGE whose last accepted reading was accepted
+    without its value for one (accept), whatever the time of the decision, are
+    left out of the data, whole; the action is held, "factor PATH has the hidden
+    character ...", when a condition of its monitors reads the factor, any field
+    of it, also by DEFAULT or PRESENT: a value that is not known is not an absent
+    one. An action that reads only the arrivals of the factor is not held: the
+    arrive entry of such a reading stands in the trace, without the factor. A
+    String argument with one is refused (arguments).
+
+    hidden: None, or a list, for an effect that has happened, which the host
+    records whatever the decision (record_effect of hosts/claude-code/gate.py).
+    With a list, the reasons of a hidden character in a factor and in the
+    arguments of the action go into that list, not among the reasons: the
+    effect is recorded, and the factor is left out of its data. When only such
+    reasons refuse its arguments, no trace may have them: decide returns no
+    trace and no reason, and the history then holds every action
+    (history_arguments). Any other reason is returned as before, beside them.
 
     Returns (trace or None, store, reasons, data): the trace is None whenever
     there is a reason to hold the action; the store is to be kept in either
@@ -2512,17 +2739,26 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
     h = _clock(h)
     if form:
         # nothing of the monitors, of the derived factors and of the declaration is read
-        factors = {n: {k: v for k, v in f.items() if k not in ("monitors", "derived", "declared", "named")}
+        factors = {n: {k: v for k, v in f.items()
+                       if k not in ("monitors", "derived", "declared", "named", "read")}
                    for n, f in factors.items()}
     reasons = form + declaration(factors) + unwritten(factors)
-    values, which = (None, []) if form else arguments(factors, subject, action, args)
+    values, given = (None, []) if form else _arguments(factors, subject, action, args)
+    which = [r for r, _ in given]
+    untold = False  # the arguments of an effect that no trace may have (hidden)
+    if hidden is not None and given and all(fault for _, fault in given):
+        hidden += which
+        which, untold = [], True
     which += [] if form else history_arguments(factors, history) + unnamed_records(factors, history)
     reasons += which + store_order(factors, store)
     conditions = None if form or which else monitor_conditions(factors, subject, action)
     check_names(factors, answers, reasons)
     store, more = accept(factors, store, answers, h)
     reasons += more
-    data = state_data(factors, store, answers, h, reasons)
+    faults = {}
+    data = state_data(factors, store, answers, h, reasons, faults)
+    read = set() if conditions is None else names_read(conditions)
+    (reasons if hidden is None else hidden).extend(f"factor {w}" for n, w in faults.items() if n in read)
     entries = None
     try:
         # A reading under ON_STALE BLOCK that is stale by the exact times is absent, as
@@ -2533,7 +2769,7 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
                 data.pop(name, None)
         contract = out_of_contract(history, activation_record, h, derived(factors) is not None)
         reasons += contract
-        if conditions is not None and not contract:
+        if conditions is not None and not contract and not untold:
             entries, held = place(factors, activation_record, history, store, h, subject, action,
                                   data, conditions, values)
             reasons += held
@@ -2542,7 +2778,7 @@ def decide(factors: dict, spec_path: str, activation_record: dict, history: list
         reasons.append(INEXACT)
     # A history out of turn: the host did not decide one action at a time.
     reasons += out_of_turn(history)
-    if reasons:
+    if reasons or untold:
         return None, store, reasons, data
     return ({"scenario": "host", "spec": spec_path, "entries": [_json_entry(x) for x in entries]},
             store, [], data)

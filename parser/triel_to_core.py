@@ -1452,6 +1452,39 @@ def header(tr: Translation):
     return [] if tr.name is None else [f"SPEC {tr.name}"] + tr.metadata
 
 
+# --- A hidden character in a string of the data -----------------------------------
+#
+# The translator rejects a hidden character in the text of a specification. A string
+# of the data (the value of a factor, an argument of an action) is not text of the
+# specification, and the evaluator compares it code point by code point: "ev", U+200B,
+# "il" is not "evil". triel check (parser/triel.py, trace_faults), the library of a
+# host (parser/triel_host.py) and the gate refuse such a string where a condition reads
+# it or where it is an argument of an action, with the words that hidden_fault gives.
+# They never remove or replace a character.
+
+def hidden_fault(text: str):
+    """The words of the refusal of a string of the data with a hidden character,
+    "has the hidden character U+200B (ZERO WIDTH SPACE) at character 3 of the
+    string", or None for a string without one. The character is the first one
+    that hidden_characters finds in the whole string, so that the CR of a CR LF is
+    not hidden; its code in four to six upper-case hexadecimal digits, its name
+    from unicodedata in brackets, left out with them for a character that has
+    none (U+000D); its place counted in characters (code points) from 1 in the
+    whole string, line ends counted too. The character itself is never in the
+    words."""
+    import unicodedata
+    found = hidden_characters(text)
+    if not found:
+        return None
+    line, column, cp = found[0]
+    start = 0  # the index at which the line of the character starts
+    for _ in range(line - 1):
+        start = text.index("\n", start) + 1
+    name = unicodedata.name(chr(cp), "")
+    return (f"has the hidden character U+{cp:04X}" + (f" ({name})" if name else "")
+            + f" at character {start + column} of the string")
+
+
 # --- --actions: the actions that the monitors decide ----------------------------
 #
 # For every pair (subject, name of the action) that a prohibition of the core

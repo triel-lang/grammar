@@ -57,9 +57,11 @@ Exit codes, read from the words of the report lines, checked in this order:
   1  a refusal: the trace shows a fault itself (trace_faults): an entry
      before an action that is itself an event of a TOTAL that its monitor
      reads, an entry before the action that differs from the action in what
-     the condition reads, or an earlier action that nothing in the
-     specification names; one line TRACE: MESSAGE on standard error for each
-     fault, and no report;
+     the condition reads, an earlier action that nothing in the
+     specification names, or a string with a hidden character (hidden_fault
+     of triel_to_core.py) among the arguments of an action or in the data at
+     a path that a condition or an invariant reads; one line TRACE: MESSAGE on
+     standard error for each fault, and no report;
   3  a monitor blocks an action: BLOCK in a MONITOR line; with --last, BLOCK
      in the LAST line;
   6  without --last: a violation in the report (a TERM line whose verdict is
@@ -94,7 +96,7 @@ import triel_eval  # noqa: E402
 import triel_to_core  # noqa: E402
 from triel_eval import (ScenarioError, Sym, default_evaluator, find_spec,  # noqa: E402
                         read_sexp, scenario_input)
-from triel_to_core import Str, actions_command, header, sexp, translate  # noqa: E402
+from triel_to_core import Str, actions_command, header, hidden_fault, sexp, translate  # noqa: E402
 
 EVALUATED, ERROR, REJECTED, BLOCKED, TRACE_REJECTED, NO_DECISION, VIOLATION = \
     0, 1, 2, 3, 4, 5, 6
@@ -619,17 +621,21 @@ def exit_code(lines, last: bool) -> int:
 #
 # On a trace that the evaluator does not reject, check reads the core term and the
 # entries of the trace for a fault that the input itself shows, which the report
-# would answer as if the input were right. A refusal (R2, R4, R7) gives exit code 1,
-# no report, and one line on standard error for each fault; a warning (the weaker
-# form of R7, R3, R5, R8) is one line on standard error and changes neither the
-# report nor the exit code (evaluator/README.md, "Exit codes"). The checks decide
-# nothing about the norms: every verdict and every decision is still in the lines
-# of the evaluator. Entry J is numbered as in the report, the activation being
+# would answer as if the input were right. A refusal (R2, R4, R7, R9, R10) gives exit
+# code 1, no report, and one line on standard error for each fault; a warning (the
+# weaker form of R7, R3, R5, R8) is one line on standard error and changes neither
+# the report nor the exit code (evaluator/README.md, "Exit codes"). The checks
+# decide nothing about the norms: every verdict and every decision is still in the
+# lines of the evaluator. Entry J is numbered as in the report, the activation being
 # entry 0. The core term is read from its text, also when it was just translated,
-# so that a translation kept by --core is checked as the one that was not.
+# so that a translation kept by --core is checked as the one that was not. R9 and
+# R10 refuse a string with a hidden character (hidden_fault of triel_to_core.py),
+# which the evaluator compares code point by code point: R9 among the arguments of
+# an action, R10 in the data at a path that is read.
 
-# The order of the rules within one entry; then the names, in alphabetical order.
-R2, R4, R7, R3, R5, R8 = range(6)
+# The order of the rules within one entry; then the names, in alphabetical order (the
+# arguments of R9 in their order).
+R2, R4, R7, R3, R5, R8, R9, R10 = range(8)
 
 
 def _value_key(v):
@@ -686,6 +692,34 @@ def _value_reads(v) -> set:
     return set()
 
 
+def _term_reads(t) -> set:
+    """The paths that the conditions of a term read: the condition of a
+    prohibition and of a permission, also inside a composite term, and the
+    conditions of UNLESS and of IF. The arguments of an action are not
+    conditions."""
+    k = str(t[0])
+    if k in ("must_not", "may"):
+        return _reads(t[3])
+    if k in ("then", "or", "and"):
+        return _term_reads(t[1]) | _term_reads(t[2])
+    if k == "unless":
+        return _term_reads(t[1]) | _reads(t[2]) | _term_reads(t[3])
+    if k == "if":
+        return _reads(t[1]) | _term_reads(t[2]) | _term_reads(t[3])
+    return set()
+
+
+def _strings(path: tuple, v):
+    """(path, string) for every string of a value of the data at path: the value
+    itself, or every string of the fields of a record, at their paths."""
+    k = str(v[0])
+    if k == "str":
+        yield path, str(v[1])
+    elif k == "record":
+        for f in v[1:]:
+            yield from _strings(path + (str(f[0]),), f[1])
+
+
 def _derived_events(d) -> list:
     """The events of a derived factor of the core term: (act S A) or (arrive F)."""
     k = str(d[0])
@@ -713,6 +747,10 @@ class _Core:
         terms = parts.get("terms", [])
         self.monitors = [(str(t[1]), _action_key(t[2]), _reads(t[3]))
                          for t in terms if str(t[0]) == "must_not"]
+        # The paths that are read: in a condition of a term, also inside a composite
+        # term, or in an invariant (R10).
+        self.read = set().union(*[_term_reads(t) for t in terms],
+                                *[_reads(i[2][1]) for i in parts.get("invariants", [])])
         self.named = set()  # (subject, action key) that a term or a derived factor names
 
         def walk(t):
@@ -775,9 +813,20 @@ def _kinds(action) -> tuple:
 def trace_faults(text: str, subjects, trace, last: bool):
     """The refusals and the warnings of a trace that the evaluator did not reject:
     two lists of messages, in the order of the entries, then of the rules R2, R4,
-    R7, R3, R5, R8, then of the names. text is the core term as the evaluator reads
-    it, subjects the names of the block SUBJECTS, trace the list (trace ENTRY ...)
-    of the input of the evaluator."""
+    R7, R3, R5, R8, R9, R10, then of the names (of the arguments of R9, in their
+    order). text is the core term as the evaluator reads it, subjects the names of
+    the block SUBJECTS, trace the list (trace ENTRY ...) of the input of the
+    evaluator.
+
+    R9 refuses a string with a hidden character (hidden_fault) among the
+    arguments of the action of any entry, the last one too, whatever the action:
+    one line for each such argument. R10 refuses a string with a hidden character
+    in the data of any entry, the activation and the last one too, at a path
+    that is read: one that stands in a condition of a term, also inside a
+    composite term, or in an invariant, or a field of a record at such a path,
+    a derived name included; one line for each path, at the first entry that
+    has such a value. A string at a path that is not read, a string that is not
+    in NFC and the letters of any script are left alone."""
     core = _Core(text, subjects)
     entries = trace[1:]
     data = [{str(f[0]): f[1] for f in e[3][1:]} for e in entries]
@@ -789,11 +838,25 @@ def trace_faults(text: str, subjects, trace, last: bool):
         return (str(e[0]) == "act" and str(ev[0]) == "act" and str(e[1]) == str(ev[1])
                 and _action_key(e[2]) == _action_key(ev[2]))
 
-    seen_names, last_value = set(), {}
+    seen_names, last_value, hidden = set(), {}, set()
     watched = {f for f, aged in core.factors.items() if aged} | core.arrivals
     for j, entry in enumerate(entries):
         ev = entry[2]
         act = str(ev[0]) == "act"
+        if act:  # R9: every argument of every action, the last one too
+            subject, a = str(ev[1]), ev[2]
+            for k, x in enumerate(a[2:] if isinstance(a, list) else [], 1):
+                fault = hidden_fault(str(x[1])) if str(x[0]) == "str" else None
+                if fault:
+                    found.append((j, R9, k, True, f"entry {j}: argument {k} of {subject} {a[1]} {fault}"))
+        for name in data[j]:  # R10: a path that is read, at the first entry with the fault
+            for path, string in _strings((name,), data[j][name]):
+                if path in hidden or not any(path[:len(r)] == r for r in core.read):
+                    continue
+                fault = hidden_fault(string)
+                if fault:
+                    hidden.add(path)
+                    found.append((j, R10, ".".join(path), True, f"entry {j}: {'.'.join(path)} {fault}"))
         if act and j >= 1:
             subject, action = str(ev[1]), _action_key(ev[2])
             monitors = [reads for s, a, reads in core.monitors if s == subject and a == action]

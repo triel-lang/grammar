@@ -17,7 +17,7 @@ from lark import UnexpectedInput
 
 sys.path.insert(0, str(Path(__file__).parent))
 from triel_to_core import (INVISIBLE_CHARACTERS, RULES, classify, hidden_characters,  # noqa: E402
-                           iso_seconds, read_specification, sexp, translate)
+                           hidden_fault, iso_seconds, read_specification, sexp, translate)
 from triel_eval import ScenarioError, default_evaluator, find_spec, read_sexp, scenario_input  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -1152,6 +1152,56 @@ def test_a_surrogate_escape_gives_surrogate_escape_alone(literal):
 def test_a_surrogate_escape_beside_another_hidden_escape():
     # The surrogate keeps its own reason; the other character gives its own.
     assert rejected(commented(string=escape(0xD800) + escape(0x202E))) == [hidden(0x202E), "surrogate escape"]
+
+
+# --- a hidden character in a string of the data (hidden_fault, stage 2.6z) ------------
+#
+# The words of the refusal of triel check, of the library of a host and of the gate:
+# the first hidden character of the whole string, its code, its name and its place in
+# characters from 1, line ends counted.
+
+def fault_words(cp, name, k):
+    return f"has the hidden character U+{cp:04X}" + (f" ({name})" if name else "") + f" at character {k} of the string"
+
+
+@pytest.mark.parametrize("text, cp, name, k", [
+    (chr(0x202E) + "evil", 0x202E, "RIGHT-TO-LEFT OVERRIDE", 1),
+    ("ev" + chr(0x200B) + "il", 0x200B, "ZERO WIDTH SPACE", 3),
+    ("ab\ncd\nev" + chr(0x200B) + "il", 0x200B, "ZERO WIDTH SPACE", 9),
+    ("ab\r\ncd\r\nev" + chr(0x200B) + "il", 0x200B, "ZERO WIDTH SPACE", 11),
+    (chr(0x1F600) + "ev" + chr(0x200B) + "il", 0x200B, "ZERO WIDTH SPACE", 4),
+    ("e" + chr(0x202E) + "v" + chr(0x200B) + "il", 0x202E, "RIGHT-TO-LEFT OVERRIDE", 2),
+    ("x" + chr(0x200B) + chr(0x202E), 0x200B, "ZERO WIDTH SPACE", 2),
+    ("evil\r", 0x000D, "", 5),
+    ("a\rb\r\n", 0x000D, "", 2),
+    ("ab" + chr(0x0378), 0x0378, "", 3),
+    ("\t" + chr(0x10FFFD), 0x10FFFD, "", 2),
+    ("a" + chr(0xE0001), 0xE0001, "LANGUAGE TAG", 2),
+    ("evil" + chr(0xA0), 0x00A0, "NO-BREAK SPACE", 5),
+], ids=["the first character", "inside", "after LF", "after CR LF", "after a character outside the BMP",
+        "the first of two", "two in a row", "CR alone, no name", "CR before a letter", "unassigned, no name",
+        "six digits", "five digits", "U+00A0"])
+def test_hidden_fault_names_the_first_hidden_character_and_its_place(text, cp, name, k):
+    assert hidden_fault(text) == fault_words(cp, name, k)
+
+
+@pytest.mark.parametrize("text", ["", "evil", "a\tb\nc", "a\r\nb\r\n", "\r\n", "\t\n",
+                                  "caf" + chr(0xE9) + " " + chr(0x435) + "vil " + chr(0x898F) + " " + chr(0x1F600),
+                                  "cafe" + chr(0x301)],
+                         ids=["empty", "ASCII", "TAB and LF", "CR LF", "CR LF alone", "TAB and LF alone",
+                              "letters of other scripts", "not in NFC"])
+def test_hidden_fault_leaves_alone_what_is_not_hidden(text):
+    assert hidden_fault(text) is None
+
+
+@pytest.mark.parametrize("cp", HIDDEN_CODE_POINTS, ids=[f"U+{cp:04X}" for cp in HIDDEN_CODE_POINTS])
+def test_hidden_fault_gives_the_code_of_every_hidden_kind(cp):
+    """Every code point of HIDDEN_CODE_POINTS gives its code, with its name from unicodedata
+    when it has one, and the character is never in the words."""
+    import unicodedata
+    words = hidden_fault("ab" + chr(cp) + "c")
+    assert words == fault_words(cp, unicodedata.name(chr(cp), ""), 3)
+    assert chr(cp) not in words
 
 
 def test_an_escape_in_a_string_printed_as_metadata_is_printed_as_written():

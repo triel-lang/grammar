@@ -1473,7 +1473,7 @@ def test_derived_spec_factors_gives_the_table_with_every_factor():
     # specification has (decide reads the factors that the monitors of the action read from
     # them); since the third part with the name of their form; since stage 2.6y the actions
     # that the specification names (the key named).
-    assert all(set(f) == {"type", "stale", "max_age", "monitors", "named"} for f in seq_factors().values())
+    assert all(set(f) == {"type", "stale", "max_age", "monitors", "named", "read"} for f in seq_factors().values())
     assert th.derived(seq_factors()) is None and th.derived_names(seq_factors()) == []
     assert factors["amount"]["monitors"] == factors["daily_limit"]["monitors"] == {"actions": [
         ["agent", "pay", [["lt", ["default", ["path", "daily_limit"], ["const", ["dec", 10000, 2]]],
@@ -3748,7 +3748,7 @@ def test_without_a_declaration_spec_factors_and_unwritten_are_those_of_the_base(
     spec = write_derived(tmp_path, f"agent MUST_NOT transfer(1) WHEN f == true;\n  {GUARD}",
                          "f : Boolean METADATA", "n := COUNT ON agent transfer(1) WITHIN 1 HOUR")
     fs = th.spec_factors(spec.read_text(encoding="utf-8"))
-    assert {k: sorted(f) for k, f in fs.items()} == {"f": ["derived", "max_age", "monitors", "named", "stale", "type"]}
+    assert {k: sorted(f) for k, f in fs.items()} == {"f": ["derived", "max_age", "monitors", "named", "read", "stale", "type"]}
     assert th.unwritten(fs) == [UNWRITTEN_ARGS.format("transfer(1)")]
     record = {"time": th.exact(H0), "data": F_DATA}
     trace, _, reasons, _ = th.decide(fs, str(spec), record, [], {}, {"f": False}, "agent", "transfer",
@@ -4657,3 +4657,461 @@ def test_r10_a_store_whose_readings_are_not_in_the_order_of_their_times(tmp_path
     assert backward_store(tmp_path, "05", "10", "activation") == []
     assert not any("not in the order of their times" in r for r in backward_store(tmp_path, "05", "05")[0])
     assert not any("not in the order of their times" in r for r in backward_store(tmp_path, "05", "05", "activation"))
+
+
+# --- A hidden character in the data (stage 2.6z, points 7 to 12) ---------------------------
+#
+# A string with a hidden character (hidden_fault of triel_to_core.py) looks like another string
+# and is not equal to it. The library leaves such a value out of the data and holds an action
+# whose monitors read it; a reading of a factor with MAX_AGE is accepted without its value; an
+# argument is refused. No hidden character stands in this file as itself: each is chr() of its
+# code point.
+
+WJ, SHY, RLO = chr(0x2060), chr(0xAD), chr(0x202E)
+MALLORY = "mal" + WJ + "lory"
+
+
+def words(cp, name, k):
+    return f"has the hidden character U+{cp:04X} ({name}) at character {k} of the string"
+
+
+WJ_AT_4 = words(0x2060, "WORD JOINER", 4)
+SHY_AT_2 = words(0xAD, "SOFT HYPHEN", 2)
+RLO_AT_1 = words(0x202E, "RIGHT-TO-LEFT OVERRIDE", 1)
+
+LEDGER = spec_text('agent MUST_NOT wire WHEN beneficiary == "mallory";\n  agent MUST_NOT audit WHEN frozen;\n'
+                   '  agent MUST_NOT ship WHEN DEFAULT(parcel.label, "none") == "fragile";\n'
+                   '  IF region == "north" THEN agent MUST notify',
+                   "beneficiary : String METADATA,\n  remark : String METADATA,\n  frozen : Boolean METADATA,\n"
+                   "  region : String METADATA,\n  parcel : Record { code : String, label : String } METADATA",
+                   name="ledger")
+LEDGER_ANSWERS = {"beneficiary": "bob", "remark": "r", "frozen": False, "region": "south",
+                  "parcel": {"code": "c1", "label": "plain"}}
+LEDGER_NAMES = sorted(LEDGER_ANSWERS)
+
+
+def ledger(tmp_path):
+    spec = tmp_path / "ledger.triel"
+    spec.write_text(LEDGER, encoding="utf-8")
+    return spec, th.spec_factors(LEDGER)
+
+
+def checked(spec, trace, tmp_path, name="checked"):
+    """The exit code of triel check --last on the trace, and whether the trace has a null or a
+    hidden character."""
+    p = tmp_path / f"{name}.json"
+    p.write_text(json.dumps(trace), encoding="utf-8")
+    text = json.dumps(trace, ensure_ascii=False)
+    return triel.check(str(spec), str(p), last=True)[0], "null" in text or any(
+        th.hidden_fault(x) for x in re.findall(r'"str": "((?:[^"\\]|\\.)*)"', text))
+
+
+def ledger_decide(spec, f, action, at="2026-11-13T09:10:00Z", history=(), **more):
+    activation, store, reasons = th.activation(f, LEDGER_ANSWERS, t(ACT))
+    assert reasons == []
+    return th.decide(f, str(spec), activation, list(history), store, dict(LEDGER_ANSWERS, **more),
+                     "agent", action, t(at))
+
+
+def test_read_is_the_paths_of_every_condition_and_invariant():
+    """spec_factors keeps under "read", with every factor, the paths that a condition of a
+    term reads, also inside a composite term, or an invariant: a field alone, not its record;
+    the names of the arguments of an action and the deadlines are not read."""
+    f = th.spec_factors(spec_text(
+        'agent MUST_NOT wire WHEN beneficiary == "x";\n  agent MUST pay(landlord) WITHIN 1 DAY;\n'
+        '  (agent MAY ship WHEN PRESENT(parcel.code)) THEN (IF region == "n" THEN agent MUST notify)',
+        "beneficiary : String METADATA,\n  landlord : String METADATA,\n  region : String METADATA,\n"
+        "  remark : String METADATA,\n  parcel : Record { code : String, label : String } METADATA")
+        .replace("ALWAYS(true)", 'ALWAYS(remark != "z")'))
+    assert {json.dumps(x["read"]) for x in f.values()} == {json.dumps(
+        [["beneficiary"], ["parcel", "code"], ["region"], ["remark"]])}
+
+
+def test_p7_a_value_with_a_hidden_character_that_a_monitor_reads_holds_the_action(tmp_path):
+    """Point 7: a beneficiary with U+2060, which the prohibition of "mallory" does not see,
+    holds the wire, with the path and the place; the factor is left out of the data, whole.
+    A field that a monitor reads through DEFAULT holds too. The audit, which reads frozen
+    only, is not held, and its trace has neither the value nor a null.
+
+    Wrong implementation on which it fails (run on it): no reason for the value."""
+    spec, f = ledger(tmp_path)
+    trace, _, reasons, data = ledger_decide(spec, f, "wire", beneficiary=MALLORY)
+    assert (trace, reasons, sorted(data)) == (None, ["factor beneficiary " + WJ_AT_4],
+                                              [n for n in LEDGER_NAMES if n != "beneficiary"])
+    trace, _, reasons, data = ledger_decide(spec, f, "ship", parcel={"code": "c1", "label": "frag" + SHY + "ile"})
+    assert (reasons, sorted(data)) == (["factor parcel.label " + words(0xAD, "SOFT HYPHEN", 5)],
+                                       [n for n in LEDGER_NAMES if n != "parcel"])
+    trace, _, reasons, data = ledger_decide(spec, f, "audit", beneficiary=MALLORY)
+    assert (reasons, sorted(data)) == ([], [n for n in LEDGER_NAMES if n != "beneficiary"])
+    assert checked(spec, trace, tmp_path) == (0, False)
+
+
+def test_p7_a_value_that_no_condition_reads_and_an_older_dict_are_left_alone(tmp_path):
+    """A hidden character in a value that no condition reads (remark), or in a field that no
+    condition reads (parcel.code), changes no verdict: no reason, and the value stays in the
+    data. A dict without the key "read", of an older library, is not checked.
+
+    Wrong implementation on which it fails (run on it): every string checked, read or not."""
+    spec, f = ledger(tmp_path)
+    for more in ({"remark": MALLORY}, {"parcel": {"code": MALLORY, "label": "plain"}}):
+        trace, _, reasons, data = ledger_decide(spec, f, "ship", **more)
+        assert (reasons, sorted(data)) == ([], LEDGER_NAMES), more
+        assert checked(spec, trace, tmp_path)[0] == 0
+    older = {n: {k: v for k, v in x.items() if k != "read"} for n, x in f.items()}
+    _, _, reasons, data = ledger_decide(spec, older, "wire", beneficiary=MALLORY)
+    assert (reasons, sorted(data)) == ([], LEDGER_NAMES)
+
+
+def test_p7_a_value_that_only_an_obligation_or_another_action_reads(tmp_path):
+    """Limit 5: a region with U+2060, which only the obligation reads, and a beneficiary with it
+    for the audit, are left out of the data without a reason; the audit is decided on the rest.
+
+    Wrong implementation on which it fails (run on it): the value left in the data."""
+    spec, f = ledger(tmp_path)
+    trace, _, reasons, data = ledger_decide(spec, f, "audit", region=MALLORY, beneficiary=MALLORY)
+    assert (reasons, sorted(data)) == ([], ["frozen", "parcel", "remark"])
+    assert checked(spec, trace, tmp_path) == (0, False)
+
+
+def test_p7_the_hold_ends_with_the_right_value_and_nothing_stays_in_the_history(tmp_path):
+    """The table "When a hold ends", first row: the wire held for the value is decided once the
+    host gives the right value, "mallory" (blocked) or another (allowed). The held wire never
+    entered the history; an audit with the value executed before it has it left out of its
+    record, so no later trace has the value.
+
+    Wrong implementation on which it fails (run on it): the value kept in the data of a
+    decision whose action is not held (the audit)."""
+    spec, f = ledger(tmp_path)
+    assert ledger_decide(spec, f, "wire", beneficiary=MALLORY)[2] == ["factor beneficiary " + WJ_AT_4]
+    _, _, reasons, data = ledger_decide(spec, f, "audit", beneficiary=MALLORY)
+    assert reasons == []
+    done = [{"subject": "agent", "action": "audit", "decided": th.exact(t("2026-11-13T09:10:00Z")),
+             "executed": th.exact(t("2026-11-13T09:10:01Z")), "data": data}]
+    for name, (value, code) in {"right_block": ("mallory", 3), "right_allow": ("bob", 0)}.items():
+        trace, _, reasons, _ = ledger_decide(spec, f, "wire", "2026-11-13T09:20:00Z", done, beneficiary=value)
+        assert reasons == [] and checked(spec, trace, tmp_path, name) == (code, False), name
+
+
+def test_p8_the_activation_holds_on_a_value_that_any_condition_or_invariant_reads():
+    """Point 8: the activation holds on a value with a hidden character at any path that is read,
+    also one that only an obligation reads (region) or a field that a monitor reads, with the
+    reason of point 7, and leaves the factor out of the data of its record. A value at a path
+    that is not read is left alone.
+
+    Wrong implementation on which it fails (run on it): the activation without the rule."""
+    f = th.spec_factors(LEDGER)
+    for name, more, reason in (("region", {"region": MALLORY}, "region " + WJ_AT_4),
+                               ("beneficiary", {"beneficiary": RLO + "bob"}, "beneficiary " + RLO_AT_1),
+                               ("parcel", {"parcel": {"code": "c", "label": "x" + SHY}}, "parcel.label " + SHY_AT_2)):
+        record, _, reasons = th.activation(f, dict(LEDGER_ANSWERS, **more), t(ACT))
+        assert (reasons, sorted(record["data"])) == (["factor " + reason], [n for n in LEDGER_NAMES if n != name])
+    for more in ({"remark": MALLORY}, {"parcel": {"code": MALLORY, "label": "x"}}):
+        record, _, reasons = th.activation(f, dict(LEDGER_ANSWERS, **more), t(ACT))
+        assert (reasons, sorted(record["data"])) == ([], LEDGER_NAMES)
+
+
+# Point 9: a factor with MAX_AGE whose reading has a hidden character.
+
+HARBOUR = spec_text('agent MUST_NOT dock WHEN DEFAULT(berth, "none") == "B7";\n  agent MUST_NOT log WHEN quiet;\n'
+                    '  agent MUST_NOT sail WHEN PRESENT(berth);\n  agent MUST_NOT moor WHEN NOT PRESENT(berth) OR quiet',
+                    "berth : String METADATA MAX_AGE 3600 SECONDS ON_STALE BLOCK,\n  quiet : Boolean METADATA",
+                    name="harbour")
+B7 = "B" + SHY + "7"
+BERTH = "factor berth " + SHY_AT_2
+ONE_TIME = "factor berth: two readings with one time"
+
+
+def harbour(steps, action="dock", text=HARBOUR):
+    """The reasons of the last decision and the store, each step (minute of the decision, None or
+    (minute of the reading, value)) a decision of its own on the action, the store kept as JSON
+    between them, as a gate keeps it."""
+    f = th.spec_factors(text)
+    none = {"berth": NO_NEW_READING, "quiet": False}
+    activation, store, reasons = th.activation(f, none, t("2026-11-13T10:00:00Z"))
+    assert reasons == []
+    for minute, x in steps:
+        answers = none if x is None else dict(none, berth=Reading(x[1], t(f"2026-11-13T10:{x[0]}:00Z")))
+        trace, store, reasons, data = th.decide(f, "harbour.triel", activation, [], store, answers, "agent", action,
+                                                t(f"2026-11-13T10:{minute}:00Z"))
+        store = json.loads(json.dumps(store))
+    return reasons, store["berth"]
+
+
+def at(minute):
+    return th.exact(t(f"2026-11-13T10:{minute}:00Z"))
+
+
+def test_p9_a_reading_with_a_hidden_character_is_accepted_without_its_value():
+    """Point 9: the reading is accepted without its value: [time, null] among the accepted
+    readings, and [time, "PATH FAULT", value] under "refused"; the store is JSON and is read
+    again as it was written. The dock is held, also at a later decision without a new reading
+    (the older reading is not the latest one) and by an earlier right reading, which is not
+    accepted.
+
+    Wrong implementation on which it fails (run on it): the reading not accepted at all, the
+    older reading then read as the latest one."""
+    reasons, s = harbour([("05", ("04", "A1")), ("11", ("10", B7))])
+    assert reasons == [BERTH]
+    assert s == {"accepted": [[at("04"), {"str": "A1"}], [at("10"), None]], "conflict": None,
+                 "refused": [at("10"), "berth " + SHY_AT_2, {"str": B7}]}
+    assert harbour([("05", ("04", "A1")), ("11", ("10", B7)), ("12", None), ("13", None)])[0] == [BERTH]
+    assert harbour([("11", ("10", B7)), ("12", ("05", "A1"))]) == ([BERTH], s | {"accepted": [[at("10"), None]]})
+
+
+def test_p9_default_present_and_another_action():
+    """DEFAULT and PRESENT read the factor: a value that is not known is not an absent one, so the
+    dock, the sail and the moor are held; the log, which does not read it, is not.
+
+    Wrong implementation on which it fails (run on it): the hold only for a condition that names
+    the factor without DEFAULT or PRESENT."""
+    steps = [("05", ("04", "A1")), ("11", ("10", B7))]
+    assert [harbour(steps, a)[0] for a in ("dock", "sail", "moor", "log")] == [[BERTH]] * 3 + [[]]
+
+
+def test_p9_the_hold_ends_with_a_later_right_reading():
+    """The table "When a hold ends", second row: a right reading with a later time ends the hold
+    and takes "refused" away; the reading without its value stays in the store. A later reading
+    with another hidden character replaces "refused".
+
+    Wrong implementation on which it fails (run on it): "refused" kept after the right reading."""
+    reasons, s = harbour([("05", ("04", "A1")), ("11", ("10", B7)), ("16", ("15", "C3"))])
+    assert (reasons, s) == ([], {"accepted": [[at("04"), {"str": "A1"}], [at("10"), None], [at("15"), {"str": "C3"}]],
+                                 "conflict": None})
+    reasons, s = harbour([("11", ("10", B7)), ("16", ("15", RLO + "C3"))])
+    assert (reasons, s["refused"][:2]) == (["factor berth " + RLO_AT_1], [at("15"), "berth " + RLO_AT_1])
+
+
+def test_p9_two_readings_with_one_time():
+    """A reading with the same time and another value is a conflict, whichever has the hidden
+    character, and when both have one; the same reading again, as a host gives it with every
+    call, is none. A later reading ends the conflict.
+
+    Wrong implementation on which it fails (run on it): the value with the hidden character not
+    kept, so that the same reading again is a conflict."""
+    both = ("dock", "log")
+    assert [harbour([("11", ("10", B7)), ("12", ("10", "B7"))], a)[0] for a in both] == [[ONE_TIME, BERTH], [ONE_TIME]]
+    assert [harbour([("11", ("10", "B7")), ("12", ("10", B7))], a)[0] for a in both] == [[ONE_TIME], [ONE_TIME]]
+    assert [harbour([("11", ("10", B7)), ("12", ("10", RLO + "B7"))], a)[0] for a in both] == [[ONE_TIME, BERTH], [ONE_TIME]]
+    assert [harbour([("11", ("10", B7)), ("12", ("10", B7)), ("13", ("10", B7))], a)[0] for a in both] == [[BERTH], []]
+    assert [harbour([("11", ("10", B7)), ("12", ("10", "B7")), ("16", ("15", "A1"))], a)[0] for a in both] == [[], []]
+
+
+def test_p9_use_last_and_a_reading_from_the_future():
+    """Under ON_STALE USE_LAST the hold is the same. A reading with a hidden character later than
+    the host clock holds every action, as any reading from the future does.
+
+    Wrong implementation on which it fails (run on it): the store of USE_LAST read as before."""
+    use_last = HARBOUR.replace("ON_STALE BLOCK", "ON_STALE USE_LAST")
+    assert harbour([("05", ("04", "A1")), ("11", ("10", B7)), ("12", None)], text=use_last)[0] == [BERTH]
+    assert harbour([("05", ("08", B7))], "log")[0] == ["factor berth: a reading from the future"]
+    assert harbour([("05", ("08", B7)), ("09", None)], "log")[0] == []
+
+
+def test_p9_the_activation_holds_on_a_reading_with_a_hidden_character():
+    f = th.spec_factors(HARBOUR)
+    record, store, reasons = th.activation(f, {"berth": Reading(B7, t("2026-11-13T09:59:00Z")), "quiet": False},
+                                           t("2026-11-13T10:00:00Z"))
+    assert (reasons, record["data"], store["berth"]["accepted"][0][1]) == ([BERTH], {"quiet": {"bool": False}}, None)
+
+
+def test_p9_a_store_of_a_library_before_the_rule():
+    """Limit 6: a store written before this stage with the value among its accepted readings holds
+    an action whose monitors read the factor; the value is left out of the data of a decision.
+
+    Wrong implementation on which it fails (run on it): only the key "refused" read."""
+    f = th.spec_factors(HARBOUR)
+    none = {"berth": NO_NEW_READING, "quiet": False}
+    activation, _, _ = th.activation(f, none, t("2026-11-13T10:00:00Z"))
+    old = {"berth": {"accepted": [[at("10"), {"str": B7}]], "conflict": None}}
+    _, _, reasons, data = th.decide(f, "harbour.triel", activation, [], old, none, "agent", "dock", t("2026-11-13T10:20:00Z"))
+    assert (reasons, data) == ([BERTH], {"quiet": {"bool": False}})
+
+
+# Point 10: the arguments.
+
+TRANSFERS = spec_text('agent MUST_NOT transfer("mallory", 5) WHEN frozen;\n  agent MUST_NOT audit WHEN frozen',
+                      "frozen : Boolean METADATA", name="transfers")
+TRANSFER = [{"subject": "agent", "action": "transfer", "args": ["String", "Integer"]}]
+
+
+def test_p10_an_argument_with_a_hidden_character_is_refused():
+    """Point 10: a String argument with a hidden character is refused with its place, also when it
+    is not in NFC either; TAB and LF are left alone.
+
+    Wrong implementation on which it fails (run on it): arguments without the rule."""
+    f = th.spec_factors(TRANSFERS, declare=TRANSFER)
+    assert th.arguments(f, "agent", "transfer", [MALLORY, 5]) == (None, ["argument 1 of agent transfer " + WJ_AT_4])
+    assert th.arguments(f, "agent", "transfer", ["e" + chr(0x301) + MALLORY, 5]) == (
+        None, ["argument 1 of agent transfer " + words(0x2060, "WORD JOINER", 6)])
+    assert th.arguments(f, "agent", "transfer", ["a\tb\nc", 5]) == ([{"str": "a\tb\nc"}, {"int": 5}], [])
+
+
+def test_p10_the_hold_of_an_argument_ends_with_the_right_argument(tmp_path):
+    """The table "When a hold ends", third row: the transfer held for its argument is decided
+    when the call is made again with the right argument.
+
+    Wrong implementation on which it fails (run on it): arguments without the rule."""
+    spec = tmp_path / "transfers.triel"
+    spec.write_text(TRANSFERS, encoding="utf-8")
+    f = th.spec_factors(TRANSFERS, declare=TRANSFER)
+    activation, store, _ = th.activation(f, {"frozen": True}, t(ACT))
+    go = functools.partial(th.decide, f, str(spec), activation, [], store, {"frozen": True}, "agent", "transfer",
+                           t("2026-11-13T09:10:00Z"))
+    assert go([MALLORY, 5])[2] == ["argument 1 of agent transfer " + WJ_AT_4]
+    trace, _, reasons, _ = go(["mallory", 5])
+    assert reasons == [] and checked(spec, trace, tmp_path)[0] == 3
+
+
+def test_p10_a_record_of_the_history_with_a_hidden_character_holds_every_action():
+    """A record of the history with such an argument holds every action: which action was executed
+    is not known. A record written as a tick is not read.
+
+    Wrong implementation on which it fails (run on it): history_arguments without the rule."""
+    f = th.spec_factors(TRANSFERS, declare=TRANSFER)
+    activation, store, _ = th.activation(f, {"frozen": False}, t(ACT))
+
+    def record(action, x, minute="05", **more):
+        return dict({"subject": "agent", "action": action, "args": [{"str": x}, {"int": 5}],
+                     "decided": th.exact(t(f"2026-11-13T09:{minute}:00Z")),
+                     "executed": th.exact(t(f"2026-11-13T09:{minute}:01Z")), "data": {"frozen": {"bool": False}}}, **more)
+    for history, reasons in (([record("transfer", "bob"), record("transfer", "x" + RLO, "06")],
+                              ["record 1 of the history (agent transfer): argument 1 " + words(0x202E, "RIGHT-TO-LEFT OVERRIDE", 2)]),
+                             ([record("transfer", "y" + chr(0x301) + WJ)],
+                              ["record 0 of the history (agent transfer): argument 1 " + words(0x2060, "WORD JOINER", 3)]),
+                             ([record("ping", MALLORY, tick_only=True)], [])):
+        assert th.decide(f, "x.triel", activation, history, store, {"frozen": False}, "agent", "audit",
+                         t("2026-11-13T09:10:00Z"))[2] == reasons
+
+
+# Point 11: the arrival of a refused reading stays.
+
+KINDS = {"tally": ("COUNT ON ARRIVAL berth WITHIN 3600 SECONDS", "{} >= 3"),
+         "add": ("SUM load ON ARRIVAL berth WITHIN 3600 SECONDS", "{} >= 6"),
+         "total": ("TOTAL load ON ARRIVAL berth WITHIN 3600 SECONDS", "{} >= 8"),
+         "recent": ("RECENT ON ARRIVAL berth WITHIN 300 SECONDS", "{}"),
+         "run": ("RUNNING ON ARRIVAL berth WITHIN 600 SECONDS", "NOT {}"),
+         "over": ("OVER ON ARRIVAL berth AFTER 900 SECONDS", "{}"),
+         "reset": ("RUNNING ON agent begin WITHIN 3600 SECONDS RESET ON ARRIVAL berth", "NOT {}")}
+ARRIVALS = spec_text('agent MUST_NOT dock WHEN DEFAULT(berth, "none") == "B7";\n  agent MUST_NOT begin WHEN quiet;\n  '
+                     + ";\n  ".join(f"agent MUST_NOT {a} WHEN " + c.format("d_" + a) for a, (_, c) in KINDS.items()),
+                     "berth : String METADATA MAX_AGE 7200 SECONDS ON_STALE BLOCK,\n  load : Integer METADATA,\n"
+                     "  quiet : Boolean METADATA", name="arrivals").replace(
+    "INVARIANTS {", "DERIVED {\n  " + ",\n  ".join(f"d_{a} := {d}" for a, (d, _) in KINDS.items()) + "\n}\n\nINVARIANTS {")
+
+
+def arrived(tmp_path, action, steps, text=ARRIVALS, arrivals=False):
+    """triel check --last on the trace of the last decision on the action: each step (minute, None
+    or (minute of the reading, value)) a decision of its own on begin, the first one executed, the
+    others not, but for the last one, on the action; and whether that trace has a null or a hidden
+    character. With arrivals, also the arrive entries of that trace: (time, whether berth is in
+    their data)."""
+    spec = tmp_path / "arrivals.triel"
+    spec.write_text(text, encoding="utf-8")
+    f = th.spec_factors(text)
+    none = {"berth": NO_NEW_READING, "load": 2, "quiet": False}
+    activation, store, reasons = th.activation(f, none, t("2026-11-13T10:00:00Z"))
+    assert reasons == []
+    history = []
+    for k, (minute, x) in enumerate(steps):
+        last = k == len(steps) - 1
+        answers = none if x is None else dict(none, berth=Reading(x[1], t(f"2026-11-13T10:{x[0]}:00Z")))
+        h = t(f"2026-11-13T10:{minute}:00Z")
+        trace, store, reasons, data = th.decide(f, str(spec), activation, history, store, answers, "agent",
+                                                action if last else "begin", h)
+        store = json.loads(json.dumps(store))
+        assert reasons == [], reasons
+        if k == 0 and not last:
+            history.append({"subject": "agent", "action": "begin", "decided": th.exact(h),
+                            "executed": th.exact(h + 1), "data": data})
+    if arrivals:
+        return checked(spec, trace, tmp_path, action), [(e["time"][11:16], "berth" in e["data"]) for e in trace["entries"]
+                                                        if e["event"]["kind"] == "arrive"]
+    return checked(spec, trace, tmp_path, action)
+
+
+def test_p11_every_kind_over_the_arrivals_has_the_arrival_of_a_refused_reading(tmp_path):
+    """Point 11: the arrive entry of a reading accepted without its value stands in the trace,
+    without the factor, so COUNT, SUM, TOTAL, RECENT, RUNNING, OVER and RESET ON ARRIVAL have the
+    value of today and block; without the arrival each would allow. Also after a later right
+    reading. No trace has a null or a hidden character.
+
+    Wrong implementation on which it fails (run on it): the reading with a hidden character not
+    accepted, so that its arrival is lost."""
+    counted = [("05", ("04", "A1")), ("11", ("10", B7)), ("16", ("15", "C3"))]
+    assert [arrived(tmp_path, a, counted) for a in ("tally", "add", "total")] == [(3, False)] * 3
+    assert arrived(tmp_path, "recent", [("05", ("04", "A1")), ("11", ("10", B7))]) == (3, False)
+    assert arrived(tmp_path, "recent", [("05", ("04", "A1")), ("11", ("10", B7)), ("13", ("12", "C3"))]) == (3, False)
+    phases = [("05", ("04", B7)), ("12", ("11", "C3")), ("20", None)]
+    assert [arrived(tmp_path, a, phases) for a in ("run", "over")] == [(3, False)] * 2
+    assert arrived(tmp_path, "reset", [("02", None), ("06", ("05", B7)), ("08", None)]) == (3, False)
+    # After a later right reading, which by itself gives RECENT and RESET the same answer, the
+    # arrive entry of the refused reading still stands, without the factor.
+    for a in ("recent", "reset"):
+        assert arrived(tmp_path, a, [("02", None), ("06", ("05", B7)), ("09", ("07", "C3"))], arrivals=True) == (
+            (3, False), [("10:05", False), ("10:07", True)]), a
+
+
+def test_p11_without_the_refused_arrival_each_kind_would_allow(tmp_path):
+    """The same steps without the reading with the hidden character: each kind allows, so the
+    test above shows the arrival.
+
+    Wrong implementation on which it fails: none; it checks the test above."""
+    assert [arrived(tmp_path, a, [("05", ("04", "A1")), ("16", ("15", "C3"))]) for a in ("tally", "add", "total")] == [
+        (0, False)] * 3
+    assert arrived(tmp_path, "recent", [("05", ("04", "A1")), ("11", None)]) == (0, False)
+    assert [arrived(tmp_path, a, [("12", ("11", "C3")), ("20", None)]) for a in ("run", "over")] == [(0, False)] * 2
+    assert arrived(tmp_path, "reset", [("02", None), ("08", None)]) == (0, False)
+
+
+def test_p11_the_reading_before_the_activation(tmp_path):
+    """A reading earlier than the activation with a hidden character has its arrive entry after
+    entry 0, without the factor, and no null."""
+    spec = tmp_path / "arrivals.triel"
+    spec.write_text(ARRIVALS, encoding="utf-8")
+    f = th.spec_factors(ARRIVALS)
+    none = {"berth": NO_NEW_READING, "load": 2, "quiet": False}
+    activation, store, _ = th.activation(f, none, t("2026-11-13T10:00:00Z"))
+    trace, _, reasons, _ = th.decide(f, str(spec), activation, [], store,
+                                     dict(none, berth=Reading(B7, t("2026-11-13T09:50:00Z"))), "agent", "tally",
+                                     t("2026-11-13T10:05:00Z"))
+    assert reasons == [] and [(e["event"]["kind"], "berth" in e["data"]) for e in trace["entries"]] == [
+        ("activate", False), ("arrive", False), ("tick", False), ("act", False)]
+    assert checked(spec, trace, tmp_path) == (0, False)
+
+
+# Point 12: an effect that has happened (the parameter hidden of decide).
+
+def test_p12_an_effect_with_a_hidden_character_in_a_factor_has_a_trace(tmp_path):
+    """With hidden, a list, the reason of the factor goes into it and not among the reasons: the
+    effect is decided on a trace without the factor, whose condition is then not known, so that
+    the monitor blocks, and the list says why it is held.
+
+    Wrong implementation on which it fails (run on it): the reasons of the factor among the
+    reasons, so that the effect would be refused."""
+    spec, f = ledger(tmp_path)
+    activation, store, _ = th.activation(f, LEDGER_ANSWERS, t(ACT))
+    hidden = []
+    trace, _, reasons, data = th.decide(f, str(spec), activation, [], store, dict(LEDGER_ANSWERS, beneficiary=MALLORY),
+                                        "agent", "wire", t("2026-11-13T09:10:00Z"), hidden=hidden)
+    assert (reasons, hidden, sorted(data)) == ([], ["factor beneficiary " + WJ_AT_4],
+                                               [n for n in LEDGER_NAMES if n != "beneficiary"])
+    assert checked(spec, trace, tmp_path) == (3, False)
+
+
+def test_p12_an_effect_with_a_hidden_character_in_an_argument_has_no_trace():
+    """With hidden, an argument with a hidden character goes into the list: no trace and no reason.
+    Another reason of the arguments beside it is returned as before, the hidden character too.
+
+    Wrong implementation on which it fails (run on it): a trace written without the argument."""
+    f = th.spec_factors(TRANSFERS, declare=TRANSFER)
+    activation, store, _ = th.activation(f, {"frozen": False}, t(ACT))
+
+    def effect(args):
+        hidden = []
+        trace, _, reasons, data = th.decide(f, "x.triel", activation, [], store, {"frozen": False}, "agent",
+                                            "transfer", t("2026-11-13T09:10:00Z"), args, hidden=hidden)
+        return trace, reasons, hidden, data
+    assert effect([MALLORY, 5]) == (None, [], ["argument 1 of agent transfer " + WJ_AT_4], {"frozen": {"bool": False}})
+    trace, reasons, hidden, _ = effect([MALLORY, 5.0])
+    assert (trace, len(reasons), hidden) == (None, 2, [])
+    assert effect(["bob", 5])[1:3] == ([], [])

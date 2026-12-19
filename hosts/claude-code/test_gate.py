@@ -5449,3 +5449,145 @@ def test_r9_the_state_lost_after_a_payment(tmp_path):
     r = x.run(["activate"], now="2026-11-13T10:00:00Z")
     assert (r.returncode, first(r), files_of(x) == before) == (2, held(LOST_SAID), True)
     assert x.pre(PAY, "c2", "2026-11-13T10:01:00Z", {"to": "acme"}) == (2, held(LOST_SAID))
+
+
+# --- A hidden character in the data (stage 2.6z) -------------------------------------------
+#
+# No hidden character stands in this file as itself: each is chr() of its code point.
+
+WJ, SHY = chr(0x2060), chr(0xAD)
+MALLORY = "mal" + WJ + "lory"
+WJ_AT_4 = "has the hidden character U+2060 (WORD JOINER) at character 4 of the string"
+SHY_AT_2 = "has the hidden character U+00AD (SOFT HYPHEN) at character 2 of the string"
+UNTIL_NEW = "every later action is held until a new mandate"
+WIRE_TOOL, NOTE_TOOL = "mcp__payments__wire", "mcp__payments__note"
+WIRE = {"server": "payments", "tool_name": WIRE_TOOL, "subject": "agent", "action": "wire", "atomic": False,
+        "args": [{"pointer": "/to", "type": "String"}, {"pointer": "/cents", "type": "Integer"}]}
+NOTE = {"server": "payments", "tool_name": NOTE_TOOL, "subject": "agent", "action": "note", "atomic": True,
+        "args": [{"pointer": "/text", "type": "String"}]}
+PAYEE_SPEC = ('agent MUST_NOT pay WHEN payee == "mallory";\n  agent MUST_NOT inspect WHEN locked',
+              "payee : String METADATA,\n  locked : Boolean METADATA")
+COUNTED_SPEC = ('agent MUST_NOT pay WHEN n >= 2 OR payee == "mallory"', "payee : String METADATA",
+                "n := COUNT ON agent pay WITHIN 1 HOUR")
+WIRE_SPEC = ('agent MUST_NOT wire("mallory", 500) WHEN locked;\n  agent MUST_NOT pay WHEN locked',
+             "locked : Boolean METADATA")
+
+
+def wire_mandate(tmp_path):
+    return effect_mandate(tmp_path, *WIRE_SPEC, actions=[WIRE, NOTE])
+
+
+def history_held(tid, why):
+    return held(f"the call {tid} in the history (agent wire) has unknown arguments: {why}; every action is held")
+
+
+def test_hidden_a_value_is_held_with_its_place_and_the_right_value_goes_on(tmp_path):
+    """A payee with U+2060, which the prohibition of "mallory" does not see, holds the payment
+    with the path and the place on standard error; an inspection, which does not read the
+    payee, is executed, and its record has no payee. The next payment with the right value is
+    decided: blocked with "mallory", allowed with another. A gate that compares the value as it
+    is allows the first payment and fails here."""
+    x = effect_mandate(tmp_path, *PAYEE_SPEC, answers={"payee": "bob", "locked": False})
+    x.answer({"payee": MALLORY, "locked": False})
+    assert x.pre(PAY, "p1", "2026-11-13T09:10:00Z", {}) == (2, held("factor payee " + WJ_AT_4))
+    assert x.pre(INSPECT, "i1", "2026-11-13T09:11:00Z", {}) == (0, "")
+    x.post(INSPECT, "i1", "2026-11-13T09:11:01Z", {})
+    assert [sorted(r["data"]) for r in x.state()["history"]] == [["locked"]]
+    x.answer({"payee": "mallory", "locked": False})
+    assert x.pre(PAY, "p2", "2026-11-13T09:12:00Z", {}) == (
+        2, held("triel check exit 3: BLOCK: monitor TERM 1 blocks the action"))
+    x.answer({"payee": "bob", "locked": False})
+    assert x.pre(PAY, "p3", "2026-11-13T09:13:00Z", {}) == (0, "")
+
+
+def test_hidden_an_effect_with_a_hidden_character_in_a_factor_is_counted(tmp_path):
+    """record-effect of a payment whose payee has U+00AD: exit 0, the effect is in the history
+    without the payee, and the line names the factor and the place before what the check
+    gives. The count has it: one payment more is allowed, the next is held (n >= 2). A gate
+    that refuses the effect allows the second payment and fails here."""
+    x = effect_mandate(tmp_path, *COUNTED_SPEC[:2], derived=COUNTED_SPEC[2], answers={"payee": "bob"})
+    x.answer({"payee": "b" + SHY + "ob"})
+    r = record_effect(x, PAY, "2026-11-13T09:10:00Z")
+    assert r.stdout.startswith("recorded e1 agent pay at 2026-11-13T09:10:00Z: held: factor payee "
+                               + SHY_AT_2 + "; "), r.stdout
+    assert [(e["tool_use_id"], sorted(e["data"])) for e in x.state()["history"]] == [("e1", [])]
+    x.answer({"payee": "bob"})
+    assert x.pre(PAY, "p1", "2026-11-13T09:20:00Z", {}) == (0, "")
+    x.post(PAY, "p1", "2026-11-13T09:20:01Z", {})
+    assert x.pre(PAY, "p2", "2026-11-13T09:30:00Z", {}) == (
+        2, held("triel check exit 3: BLOCK: monitor TERM 1 blocks the action"))
+
+
+def test_hidden_an_effect_with_a_hidden_character_in_an_argument(tmp_path):
+    """record-effect of a wire whose first argument has U+2060: exit 0, the effect is in the
+    history with its input and the data of the factors, no trace is written, and the line says that every
+    later action is held; the next payment is held with the call of the history. The same for
+    agent note, which the specification does not name: its record is a tick, the line does not
+    have the last words, and the payment is allowed. A gate that refuses the effect, or that
+    does not hold after it, fails here."""
+    x = wire_mandate(tmp_path)
+    r = record_effect(x, WIRE_TOOL, "2026-11-13T09:10:00Z", tool_input={"to": MALLORY, "cents": 500})
+    assert r.stdout == (f"recorded e1 agent wire at 2026-11-13T09:10:00Z: held: argument 1 of agent wire "
+                        f"{WJ_AT_4}; {UNTIL_NEW}\n")
+    assert [(e["tool_input"], e["data"]) for e in x.state()["history"]] == [
+        ({"to": MALLORY, "cents": 500}, {"locked": {"bool": False}})]
+    assert not (x.state_dir / "traces" / "e1.json").exists()
+    assert x.pre(PAY, "p1", "2026-11-13T09:20:00Z", {}) == (
+        2, history_held("e1", "argument 1 of agent wire " + WJ_AT_4))
+    y = wire_mandate(tmp_path / "note")
+    r = record_effect(y, NOTE_TOOL, "2026-11-13T09:10:00Z", tool_input={"text": "b" + SHY + "ob"})
+    assert r.stdout == f"recorded e1 agent note at 2026-11-13T09:10:00Z: held: argument 1 of agent note {SHY_AT_2}\n"
+    assert y.pre(PAY, "p1", "2026-11-13T09:20:00Z", {}) == (0, "")
+
+
+def test_hidden_a_call_executed_with_a_hidden_character_in_an_argument(tmp_path):
+    """A wire decided with the right argument and executed with U+2060 in it (a PostToolUse with
+    another input, then resolve --executed): the record has the input executed, and the next
+    payment is held with the call of the history. A gate that keeps the input decided fails
+    here."""
+    x = wire_mandate(tmp_path)
+    assert x.pre(WIRE_TOOL, "c1", "2026-11-13T09:10:00Z", {"to": "mallory", "cents": 500}) == (0, "")
+    x.post(WIRE_TOOL, "c1", "2026-11-13T09:10:01Z", {"to": MALLORY, "cents": 500})
+    r = x.run(["resolve", "c1", "--executed", "--at", "2026-11-13T09:10:01Z"], now="2026-11-13T11:00:00Z")
+    assert r.returncode == 0, r.stderr
+    assert [e["tool_input"] for e in x.state()["history"]] == [{"to": MALLORY, "cents": 500}]
+    assert x.pre(PAY, "p1", "2026-11-13T12:00:00Z", {}) == (
+        2, history_held("c1", "argument 1 of agent wire " + WJ_AT_4))
+
+
+def test_hidden_an_effect_after_a_record_with_unknown_arguments_is_recorded(tmp_path):
+    """record-effect while a record of the history has unknown arguments, which the gate itself
+    wrote: an effect with U+2060 in its argument, then a call executed with two inputs, none
+    recorded, then resolve --executed. The effect of a wire with the right argument is
+    recorded, exit 0, with empty data and no trace, and the line says that every action stays
+    held; an effect with the hidden character too, with the reason of its own argument and the
+    last words. Every action stays held. A gate that refuses the effect (exit 2) loses it and
+    fails here."""
+    x = wire_mandate(tmp_path)
+    record_effect(x, WIRE_TOOL, "2026-11-13T09:10:00Z", tool_input={"to": MALLORY, "cents": 500})
+    first = history_held("e1", "argument 1 of agent wire " + WJ_AT_4)[len(HELD):]
+    readings = x.state()["readings"]
+    r = record_effect(x, WIRE_TOOL, "2026-11-13T09:20:00Z", "e2", {"to": "bob", "cents": 500})
+    assert r.stdout == f"recorded e2 agent wire at 2026-11-13T09:20:00Z: held: {first}\n"
+    r = record_effect(x, WIRE_TOOL, "2026-11-13T09:30:00Z", "e3", {"to": "b" + SHY + "ob", "cents": 5})
+    assert r.stdout == (f"recorded e3 agent wire at 2026-11-13T09:30:00Z: held: {first}; argument 1 of agent "
+                        f"wire {SHY_AT_2}; {UNTIL_NEW}\n")
+    st = x.state()
+    assert [(e["tool_use_id"], e["data"]) for e in st["history"]] == [
+        ("e1", {"locked": {"bool": False}}), ("e2", {}), ("e3", {})]
+    assert st["readings"] == readings and not any((x.state_dir / "traces" / f"{k}.json").exists()
+                                                  for k in ("e1", "e2", "e3"))
+    assert x.pre(PAY, "p1", "2026-11-13T09:40:00Z", {})[1] == history_held("e1", "argument 1 of agent wire " + WJ_AT_4)
+
+    y = wire_mandate(tmp_path / "two")
+    assert y.pre(WIRE_TOOL, "c1", "2026-11-13T09:10:00Z", {"to": "mallory", "cents": 500}) == (0, "")
+    for k, to in enumerate(("carol", "dave"), 1):
+        r1_event(y, "post", {"to": to, "cents": 500}, f"2026-11-13T09:10:0{k}Z", lost=True, tool=WIRE_TOOL)
+    assert y.run(["resolve", "c1", "--executed", "--at", "2026-11-13T09:10:01Z"],
+                 now="2026-11-13T09:15:00Z").returncode == 0
+    assert y.state()["history"][0]["tool_input"] is None
+    r = record_effect(y, WIRE_TOOL, "2026-11-13T09:20:00Z", "e2", {"to": "bob", "cents": 500})
+    assert r.stdout.startswith("recorded e2 agent wire at 2026-11-13T09:20:00Z: held: the call c1 in the history "
+                               "(agent wire) has unknown arguments: ") and r.stdout.endswith("; every action is held\n")
+    assert [e["tool_use_id"] for e in y.state()["history"]] == ["c1", "e2"]
+    assert y.pre(PAY, "p1", "2026-11-13T09:40:00Z", {})[0] == 2

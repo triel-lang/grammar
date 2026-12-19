@@ -1446,3 +1446,252 @@ def test_the_checks_with_a_kept_translation(tmp_path, capsys, monkeypatch):
             with monkeypatch.context() as m:
                 m.setattr(triel, "translate", not_translated)
                 assert check(capsys, spec, scn, *more, "--core", core) == want, (scn.name, more)
+
+
+# --- A hidden character in the data and in the arguments (R9, R10; stage 2.6z) ----------
+#
+# A string of the data or an argument of an action with a hidden character (hidden_fault of
+# triel_to_core.py) looks like another string and is not equal to it. Each rule with a wrong
+# trace, the right trace beside it, and a trace that the rule must leave alone. The traces
+# are JSON, written with escapes; no hidden character stands in this file as itself.
+
+HIDDEN = """SPECIFICATION hidden VERSION 1.0.0
+
+SUBJECTS {
+  agent : SYSTEM
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN payee == "evil";
+  agent MUST_NOT send("evil", 1) WHEN closed;
+  agent MUST_NOT convert WHEN order.note == "evil";
+  agent MUST_NOT refund WHEN n >= 1;
+  agent MUST_NOT move WHEN closed;
+  IF country == "evil" THEN agent MUST report;
+  agent MUST report UNLESS DEFAULT(code, "x") == "evil" DO agent MUST refund
+}
+
+FACTORS {
+  payee : String METADATA,
+  memo : String METADATA,
+  closed : Boolean METADATA,
+  country : String METADATA,
+  region : String METADATA,
+  code : String METADATA,
+  order : Record { id : String, note : String } METADATA
+}
+
+DERIVED {
+  n := COUNT ON agent send("evil", 1) WITHIN 1 HOUR
+}
+
+INVARIANTS {
+  i : SAFETY : ALWAYS(region != "evil")
+}
+"""
+
+ZWSP, RLO = chr(0x200B), chr(0x202E)
+EVIL = "ev" + ZWSP + "il"
+HIDDEN_DATA = {"payee": "x", "memo": "m", "closed": False, "country": "c", "region": "r", "code": "y",
+               "order": {"id": "1", "note": "n"}}
+
+
+def in_string(cp, name, k):
+    return f"has the hidden character U+{cp:04X} ({name}) at character {k} of the string"
+
+
+FAULT = in_string(0x200B, "ZERO WIDTH SPACE", 3)
+
+
+def json_data(d):
+    def value(v):
+        if isinstance(v, bool):
+            return {"bool": v}
+        if isinstance(v, int):
+            return {"int": v}
+        if isinstance(v, dict):
+            return {"record": {k: value(x) for k, x in v.items()}}
+        return {"str": v}
+    return {k: value(v) for k, v in d.items() if v is not None}
+
+
+def deed(action, *args):
+    """The event of an act of agent: the action without arguments, or with strings and integers."""
+    a = action if not args else {"name": action, "args": [{"int": x} if isinstance(x, int) else {"str": x}
+                                                          for x in args]}
+    return {"kind": "act", "subject": "agent", "action": a, "polarity": "must_not"}
+
+
+TICK = {"kind": "tick"}
+
+
+def hidden_trace(tmp_path, name, entries, first=None):
+    """A JSON trace of HIDDEN: the activation at 10:00:00 with HIDDEN_DATA changed by first,
+    then entries (TIME, EVENT, CHANGES), TIME HH:MM:SS of 2 November 2026 and CHANGES a dict
+    over HIDDEN_DATA (None leaves a name out)."""
+    spec = tmp_path / "hidden.triel"
+    spec.write_text(HIDDEN, encoding="utf-8")
+    rows = [("10:00:00", {"kind": "activate"}, first or {})] + list(entries)
+    trace = {"scenario": name, "spec": spec.as_posix(),
+             "entries": [{"time": f"2026-11-02T{t}Z", "event": e, "data": json_data(dict(HIDDEN_DATA, **c))}
+                         for t, e, c in rows]}
+    p = tmp_path / f"{name}.json"
+    p.write_text(json.dumps(trace), encoding="utf-8")  # ASCII: every hidden character an escape
+    return spec, p
+
+
+def hidden_answers(tmp_path, capsys, monkeypatch, name, entries, first=None, last=True):
+    """As answers above, for a trace of HIDDEN: the exit code and the lines of standard error
+    without the name of the trace, the same with --json; a refused trace has nothing on
+    standard output, any other the output of triel check without the checks of the trace."""
+    spec, trace = hidden_trace(tmp_path, name, entries, first)
+    more = ["--last"] if last else []
+    got = {}
+    for form in ([], ["--json"]):
+        code, out, err = check(capsys, spec, trace, *more, *form)
+        lines = err.splitlines()
+        assert all(x.startswith(f"{trace}: ") for x in lines), lines
+        with monkeypatch.context() as m:
+            m.setattr(triel, "trace_faults", lambda *args: ([], []))
+            without = check(capsys, spec, trace, *more, *form)
+        assert (code, out) == ((1, "") if code == 1 else without[:2]), (name, form)
+        got[tuple(form)] = (code, [x[len(f"{trace}: "):] for x in lines])
+    assert got[()] == got[("--json",)], name
+    return got[()]
+
+
+def paid(changes, first=None):
+    """A tick and a payment at 10:00:01, both with the changes."""
+    return [("10:00:01", TICK, changes), ("10:00:01", deed("pay"), changes)]
+
+
+@needs_evaluator
+def test_r10_a_hidden_character_in_the_data_at_a_path_that_is_read(tmp_path, capsys, monkeypatch):
+    """R10 (point 1): a payee with U+200B, which the prohibition of "evil" does not see, is
+    refused, where the evaluator alone allows the payment; the payee "evil" is blocked. A
+    field that is read (order.note), the activation, the last entry, the condition of IF, of
+    UNLESS (with DEFAULT) and the invariant are read too; so is a value sent under a derived
+    name that a condition reads, although the evaluator removes it."""
+    answer = functools.partial(hidden_answers, tmp_path, capsys, monkeypatch)
+    assert answer("d_payee", paid({"payee": EVIL})) == (1, ["entry 1: payee " + FAULT])
+    assert answer("d_payee_right", paid({"payee": "evil"})) == (3, [])
+    convert = [("10:00:01", TICK, {"order": {"id": "1", "note": EVIL}}),
+               ("10:00:01", deed("convert"), {"order": {"id": "1", "note": EVIL}})]
+    assert answer("d_field", convert) == (1, ["entry 1: order.note " + FAULT])
+    assert answer("d_activation", paid({}), first={"payee": EVIL}) == (1, ["entry 0: payee " + FAULT])
+    assert answer("d_activation_right", paid({}), first={"payee": "evil"}) == (0, [])
+    late = paid({}) + [("10:00:02", TICK, {"country": EVIL})]
+    assert answer("d_last", late, last=False) == (1, ["entry 3: country " + FAULT])
+    assert answer("d_last_right", paid({}) + [("10:00:02", TICK, {"country": "z"})], last=False) == (0, [])
+    assert answer("d_if", paid({"country": EVIL})) == (1, ["entry 1: country " + FAULT])
+    assert answer("d_unless", paid({"code": EVIL})) == (1, ["entry 1: code " + FAULT])
+    assert answer("d_invariant", paid({"region": EVIL}), last=False) == (1, ["entry 1: region " + FAULT])
+    assert answer("d_invariant_right", paid({"region": "evil"}), last=False) == (6, [])
+    derived = [("10:00:01", TICK, {"n": EVIL}), ("10:00:01", deed("refund"), {"n": EVIL})]
+    assert answer("d_derived", derived) == (1, ["entry 1: n " + FAULT])
+    assert answer("d_derived_right", [("10:00:01", TICK, {"n": "evil"}), ("10:00:01", deed("refund"), {"n": "evil"})]) == (0, [])
+
+
+@needs_evaluator
+def test_r9_a_hidden_character_in_an_argument(tmp_path, capsys, monkeypatch):
+    """R9 (point 2): an earlier send of "evil" with U+200B, which the count of send("evil", 1)
+    misses, is refused, where the evaluator alone allows the refund; with "evil" the refund
+    is blocked. The argument of the last action is checked too, and so is the argument of an
+    action that nothing names, after the refusal of R7. TAB and LF are left alone."""
+    answer = functools.partial(hidden_answers, tmp_path, capsys, monkeypatch)
+
+    def sent(x, then="refund"):
+        return [("10:00:01", TICK, {}), ("10:00:01", deed("send", x, 1), {}), ("10:00:02", TICK, {}),
+                ("10:00:02", deed(then), {})]
+    assert answer("a_counted", sent(EVIL)) == (1, ["entry 2: argument 1 of agent send " + FAULT])
+    assert answer("a_counted_right", sent("evil")) == (3, [])
+    assert answer("a_last", sent(EVIL)[:2]) == (1, ["entry 2: argument 1 of agent send " + FAULT])
+    assert answer("a_last_right", sent("evil")[:2]) == (0, [])
+    other = [("10:00:01", TICK, {}), ("10:00:01", deed("notify", 7, "a" + RLO), {}), ("10:00:02", TICK, {}),
+             ("10:00:02", deed("move"), {})]
+    assert answer("a_unnamed", other) == (1, [
+        "entry 2: no rule and no derived factor names the action notify of agent",
+        "entry 2: argument 2 of agent notify " + in_string(0x202E, "RIGHT-TO-LEFT OVERRIDE", 2)])
+    assert answer("a_left", sent("ev\til\n")) == (0, [])
+
+
+@needs_evaluator
+def test_r10_leaves_alone_a_path_not_read_nfc_and_other_scripts(tmp_path, capsys, monkeypatch):
+    """Point 5: a string at a path that no condition reads (memo, the field order.id beside
+    the field order.note that is read) can change no verdict and is left alone; so are a
+    payee that is not in NFC and the letters of other scripts. The payee with U+200B beside
+    them is refused alone."""
+    answer = functools.partial(hidden_answers, tmp_path, capsys, monkeypatch)
+    left = {"memo": EVIL, "order": {"id": EVIL, "note": "n"}}
+    assert answer("l_not_read", paid(dict(left, payee="evil"))) == (3, [])
+    assert answer("l_not_read_wrong", paid(dict(left, payee=EVIL))) == (1, ["entry 1: payee " + FAULT])
+    assert answer("l_nfc", paid({"payee": "cafe" + chr(0x301)})) == (0, [])
+    assert answer("l_nfc_wrong", paid({"payee": "cafe" + chr(0x301) + ZWSP})) == (
+        1, ["entry 1: payee " + in_string(0x200B, "ZERO WIDTH SPACE", 6)])
+    assert answer("l_scripts", paid({"payee": chr(0x435) + "vil " + chr(0x898F) + " " + chr(0x1F600)})) == (0, [])
+
+
+@needs_evaluator
+def test_r9_and_r10_lines(tmp_path, capsys, monkeypatch):
+    """Point 6: one line for a path, at the first entry with the fault, also when a later entry
+    has another one; one line for each argument of each action; within one entry the lines
+    of stage 2.6y first, then the arguments in their order, then the data in the alphabetical
+    order of the paths; no warning beside a refusal."""
+    answer = functools.partial(hidden_answers, tmp_path, capsys, monkeypatch)
+    twice = paid({"payee": EVIL}) + [("10:00:02", TICK, {"payee": RLO})]
+    assert answer("o_path_once", twice, last=False) == (1, ["entry 1: payee " + FAULT])
+    sends = [("10:00:01", TICK, {}), ("10:00:01", deed("send", EVIL, 1), {}),
+             ("10:00:02", TICK, {}), ("10:00:02", deed("send", EVIL, 1), {})]
+    assert answer("o_each_argument", sends, last=False) == (1, [
+        "entry 2: argument 1 of agent send " + FAULT, "entry 4: argument 1 of agent send " + FAULT])
+    mixed = [("10:00:01", TICK, {}),
+             ("10:00:01", deed("tell", EVIL, RLO), {"payee": EVIL, "country": RLO, "order": {"id": "1", "note": EVIL},
+                                                     "Payee": "x"}),
+             ("10:00:01", TICK, {})]
+    r = in_string(0x202E, "RIGHT-TO-LEFT OVERRIDE", 1)
+    assert answer("o_order", mixed, last=False) == (1, [
+        "entry 2: no rule and no derived factor names the action tell of agent",
+        "entry 2: argument 1 of agent tell " + FAULT, "entry 2: argument 2 of agent tell " + r,
+        "entry 2: country " + r, "entry 2: order.note " + FAULT, "entry 2: payee " + FAULT])
+    beside_r4 = [("10:00:01", TICK, {}), ("10:00:01", deed("pay"), {"payee": EVIL})]
+    assert answer("o_r4", beside_r4) == (1, [
+        "entry 2: the entry before the action and the action differ in payee", "entry 2: payee " + FAULT])
+    warned = paid({"payee": EVIL, "Payee": "x"})
+    assert answer("o_no_warning", warned) == (1, ["entry 1: payee " + FAULT])
+    assert answer("o_warning_right", paid({"Payee": "x"})) == (
+        0, ["warning: entry 1: the data name Payee is not a factor of the specification"])
+
+
+@needs_evaluator
+def test_r9_and_r10_come_after_code_4(tmp_path, capsys, monkeypatch):
+    """A trace with a payee with U+200B whose times decrease keeps code 4, with the report of
+    the evaluator, and gets no line of the rule; in time order it is refused."""
+    answer = functools.partial(hidden_answers, tmp_path, capsys, monkeypatch)
+    wrong = [("10:00:09", TICK, {"payee": EVIL}), ("10:00:01", deed("pay"), {"payee": EVIL})]
+    assert answer("c4_wrong", wrong) == (4, [])
+    assert answer("c4_right", paid({"payee": EVIL})) == (1, ["entry 1: payee " + FAULT])
+
+
+@needs_evaluator
+def test_r9_and_r10_with_a_kept_translation(tmp_path, capsys, monkeypatch):
+    """--core FILE: every trace of the tests of R9 and R10 above gets the same exit code,
+    standard output and standard error without FILE, when FILE is written and when it is
+    read (the translator then raises)."""
+    for test in (test_r10_a_hidden_character_in_the_data_at_a_path_that_is_read, test_r9_a_hidden_character_in_an_argument,
+                 test_r10_leaves_alone_a_path_not_read_nfc_and_other_scripts, test_r9_and_r10_lines):
+        test(tmp_path, capsys, monkeypatch)
+    spec = tmp_path / "hidden.triel"
+    traces = sorted(tmp_path.glob("*.json"))
+    assert len(traces) >= 30
+    core = tmp_path / "hidden.core"
+    refused = 0
+    for trace in traces:
+        for more in (["--last"], ["--last", "--json"], []):
+            want = check(capsys, spec, trace, *more)
+            refused += want[0] == 1
+            core.unlink(missing_ok=True)
+            assert check(capsys, spec, trace, *more, "--core", core) == want, (trace.name, more)
+            with monkeypatch.context() as m:
+                m.setattr(triel, "translate", not_translated)
+                assert check(capsys, spec, trace, *more, "--core", core) == want, (trace.name, more)
+    assert refused >= 40

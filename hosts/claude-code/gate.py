@@ -2577,13 +2577,30 @@ def record_effect(cfg, args, now) -> int:
     as pre decides a call, at the host clock and with the answers of the host
     module, which gets the call with the key "effect": true; whatever the
     monitors decide, it goes into the history, decided and executed at that time,
-    and executed of the module gets the fact. Refused, and nothing of the state
-    changes (the module may have noted the call, and the trace is kept), while
-    a call is pending, unknown or in conflict or a mark is there, for an ID that a
-    record has, and when the effect cannot be decided or the check fails. Prints
-    the line of the effect and one line for each breach of its report that the
-    state did not have yet; exits 2 after the state is written when the module
-    did not take the fact (a conflict)."""
+    and executed of the module gets the fact. An effect that has happened is
+    always recorded, also with a hidden character (triel_host.decide, hidden):
+      - in a factor: the factor is left out of its data, its trace is checked
+        and a count and a total have it; the line says "held: factor PATH has
+        the hidden character ...", then what the check gives;
+      - in an argument: no trace may have the argument, so there is no check
+        and no breach; the effect is recorded with its input, and every later
+        action is held by it until a new mandate (history_arguments), which the
+        line says, unless the specification does not name the action (a record
+        that decide writes as a tick, tick_only), which holds nothing;
+      - while a record of the history has unknown arguments (history_arguments:
+        an argument with a hidden character, an input that is not known, two
+        inputs), the effect is recorded with its input and not decided: no
+        module answers, no trace, no check, no breach, empty data, and the
+        readings stay as they were; every action stays held, and the line says
+        so, with the hidden characters of its own arguments.
+    Refused, and nothing of the state changes (the module may have noted the
+    call, and the trace is kept), while a call is pending, unknown or in
+    conflict or a mark is there, for an ID that a record has, and when the
+    effect cannot be decided for another reason, also beside a hidden
+    character, or the check fails. Prints the line of the effect and one line
+    for each breach of its report that the state did not have yet; exits 2
+    after the state is written when the module did not take the fact (a
+    conflict)."""
     from decimal import Decimal
     from pathlib import Path
     import triel_host
@@ -2627,36 +2644,56 @@ def record_effect(cfg, args, now) -> int:
         factors, actions = spec_info(cfg, st)
         pair = next((a for a in actions if a["subject"] == m["subject"]
                      and a["action"] == m["action"]), None)
-        history, written = tick_only(factors, st["history"]), {}
+        history, written, unknown = tick_only(factors, st["history"]), {}, None
         if declaration(cfg) is not None:
             if "args" in m:
                 written["args"] = call_arguments(m, given)
-            history = history_arguments(cfg, factors, history)
+            try:
+                history = history_arguments(cfg, factors, history)
+            except Held as e:  # every action stays held: the effect is recorded, not decided
+                unknown = e.reasons
+        # Without the last words for an action that the specification does not name: its
+        # record is written as a tick and holds nothing.
+        until_new = [] if tick_only(factors, [m])[0].get("tick_only") else [
+            "every later action is held until a new mandate"]
         call = {"tool_use_id": tid, "tool_name": args.tool, "tool_input": json_copy(given),
                 "subject": m["subject"], "action": m["action"],
                 "mcp_server": {"name": m["server"], "source": source}, "effect": True}
         if mapped:
             call["mapped"] = {"tool_name": args.tool, "tool_input": json_copy(given)}
-        mod = host_module(cfg)
-        with quiet():
-            answers = mod.answers(json_copy(call), moment(h), factors, cfg["host_options"])
-        trace, readings, reasons, data = triel_host.decide(
-            factors, cfg["spec"], st["activation"], history, st["readings"], answers,
-            m["subject"], m["action"], h, **written)
-        if reasons:
-            raise Held(["the effect cannot be decided"] + reasons)
-        trace_path = write_trace(cfg, tid, trace)
-        code, out, err = child(cfg, [str(Path(cfg["repo"]) / "parser" / "triel.py"), "check",
-                                     cfg["spec"], str(trace_path), "--last", "--json",
-                                     "--evaluator", cfg["evaluator"],
-                                     "--core", str(state_dir(cfg) / "core.json")])
-        if code not in (0, 3, 5):
-            raise Held([f"the check of the effect failed: exit {code}: "
-                        + ((err or "").strip().splitlines() or [""])[-1]])
-        held = judge(cfg, code, out, err, trace, pair)
-        decision = "allowed" if not held else "held: " + "; ".join(held)
-        st["readings"] = readings
-        new = note_breaches(st, out, None, tid, h)
+        new = []
+        if unknown is not None:
+            hidden, others = triel_host.hidden_arguments(factors, m["subject"], m["action"],
+                                                         written.get("args"))
+            if others:
+                raise Held(["the effect cannot be decided"] + others)
+            data = {}
+            decision = "held: " + "; ".join(unknown + hidden + (until_new if hidden else []))
+        else:
+            mod = host_module(cfg)
+            with quiet():
+                answers = mod.answers(json_copy(call), moment(h), factors, cfg["host_options"])
+            hidden = []
+            trace, readings, reasons, data = triel_host.decide(
+                factors, cfg["spec"], st["activation"], history, st["readings"], answers,
+                m["subject"], m["action"], h, **written, hidden=hidden)
+            if reasons:
+                raise Held(["the effect cannot be decided"] + reasons)
+            if trace is None:  # an argument with a hidden character: no trace may have it
+                decision = "held: " + "; ".join(hidden + until_new)
+            else:
+                trace_path = write_trace(cfg, tid, trace)
+                code, out, err = child(cfg, [str(Path(cfg["repo"]) / "parser" / "triel.py"), "check",
+                                             cfg["spec"], str(trace_path), "--last", "--json",
+                                             "--evaluator", cfg["evaluator"],
+                                             "--core", str(state_dir(cfg) / "core.json")])
+                if code not in (0, 3, 5):
+                    raise Held([f"the check of the effect failed: exit {code}: "
+                                + ((err or "").strip().splitlines() or [""])[-1]])
+                held = hidden + judge(cfg, code, out, err, trace, pair)
+                decision = "allowed" if not held else "held: " + "; ".join(held)
+                new = note_breaches(st, out, None, tid, h)
+            st["readings"] = readings
         later(h, event="effect recorded", tool_use_id=tid, tool_name=args.tool,
               subject=m["subject"], action=m["action"], T=iso(triel_host.decision_time(h)),
               decision=decision)

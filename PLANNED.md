@@ -63,9 +63,13 @@ This part is not decided; it is listed so that comments can come early. Today a 
 
 A specification can guard a prohibition with `NOT PRESENT(x) OR …` so that the action is blocked while `x` is missing. The guard is not needed for that when the rest of the condition is undefined without `x`, since an undefined condition already blocks, and it changes the verdict: an action taken without the value is recorded as a breach (`.agents/skills/triel/SKILL.md`, part 4). Whether the language or the translator should warn about this form is under study.
 
-## Under study: hidden characters in data
+## Hidden characters in data: decided for version 2.6, and what stays open
 
-The translator rejects a hidden character in the text of a specification, as itself or as an escape in a string of a condition, of an action argument or of `DATETIME` (`formal/core/CORE.md`, section 10.6, further rejections). Hidden characters in the data of a trace are not checked yet: a string argument of an action given by the host, or a string value of a factor, may hold U+202E or U+200B, and a value that looks like one that a specification names then does not match it. The decision belongs to version 2.6, together with the normalisation of strings (NFC), by which two strings that differ only in their normalisation would be equal, and with strings that need U+200C or U+200D (ZERO WIDTH NON-JOINER and ZERO WIDTH JOINER), as words of Persian and of the scripts of India do, which the translator now rejects even as a `\u` escape.
+A value with a hidden character looks like another value on the screen and is not equal to it, so a prohibition that names one does not see the other. From version 2.6, `triel check` refuses a trace with such a string where a condition or an invariant reads it, or in the arguments of an action. The library for a host and the gate for Claude Code hold an action when a condition of its own prohibitions reads the string, or when it is an argument; for another action they leave the value out of the data without a message, also when an obligation or an invariant reads it. The list of characters is the one of the translator (`formal/core/CORE.md`, section 10.6, further rejections). The message names the place, the character by its code and its name, and its number in the string. Nothing is removed or corrected: the source of the value corrects it.
+
+The rule has a cost. Words that need U+200C or U+200D (ZERO WIDTH NON-JOINER and ZERO WIDTH JOINER), as words of Persian and of the scripts of India do, are refused there, and so are text copied with U+00A0 NO-BREAK SPACE or U+00AD SOFT HYPHEN and emoji written with U+FE0F or U+200D.
+
+Not caught: letters that look alike, such as the Cyrillic `е` in the place of the Latin `e`, and two strings that differ only in their Unicode normalisation, such as `é` written as one character or as `e` with an accent. They are different strings, and a prohibition on one allows the other. Whether the language treats two such spellings as one (NFC) is decided after version 2.6, and so is a way to allow U+200C and U+200D where a language needs them.
 
 ## Also planned
 
