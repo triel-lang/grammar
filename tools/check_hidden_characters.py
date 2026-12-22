@@ -9,7 +9,8 @@ the files checked are those that git ls-files -s -z lists from the top of that
 tree, its output decoded as UTF-8 with errors="surrogateescape". A character is
 hidden by the rule of the translator, hidden_characters of
 parser/triel_to_core.py (formal/core/CORE.md, section 10.6, further
-rejections): nothing else decides it. Checked:
+rejections), which reads the table of Unicode 15.0.0 parser/hidden_characters.txt:
+nothing else decides it, and the Unicode of this Python does not. Checked:
 
   - the name of every file, symbolic links included: its path as git lists it.
     In a name TAB, LF and CR are hidden too, and a byte that is not UTF-8
@@ -31,8 +32,8 @@ One line per finding:
 where PATH shows each hidden character of the name, TAB, LF and CR included,
 as <U+XXXX>, so that the line itself hides nothing; LINE and COLUMN count from
 1, the column in characters. The last line gives the number of files checked
-and the version of Unicode of this Python (unicodedata.unidata_version), on
-which the general categories depend.
+and the version of Unicode of the table (HIDDEN_UNICODE of the translator,
+15.0.0), the same on every version of Python.
 
 Exit code: 0 if there is no finding; 1 if there is one; 2 if git cannot list
 the files.
@@ -40,12 +41,11 @@ the files.
 import os
 import subprocess
 import sys
-import unicodedata
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "parser"))
-from triel_to_core import hidden_characters  # noqa: E402
+from triel_to_core import HIDDEN_UNICODE, hidden_characters  # noqa: E402
 
 LINK = "120000"
 SUBMODULE = "160000"
@@ -122,7 +122,7 @@ def main(argv) -> int:
     lines = [line for mode, path in entries for line in findings(top, mode, path)]
     for line in lines:
         print(line)
-    print(f"{len(entries)} files checked, Unicode {unicodedata.unidata_version}: "
+    print(f"{len(entries)} files checked, Unicode {HIDDEN_UNICODE}: "
           + (f"{len(lines)} findings" if lines else "no hidden character"))
     return 1 if lines else 0
 

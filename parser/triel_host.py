@@ -303,7 +303,10 @@ kept with every factor under the key "declared". For a declared action
 decide and decide_next take args, values of the host typed by the
 declaration (arguments), never coerced: an int, not a bool, for an Integer;
 an int, not a bool, a Decimal or a decimal string for a Decimal; a str in
-Unicode NFC for a String, held when it is not in NFC and never normalised; a
+Unicode NFC for a String, held when it is not in NFC and never normalised, and
+held on every Python when it has one of the 50 combining marks whose class is
+not the same in the Unicode of every version of Python (unstable_mark, from the
+table of the translator), since whether it is in NFC would depend on the Python; a
 bool for a Boolean; a datetime with a time zone or an ISO-8601 UTC string
 with Z, in whole seconds, for a DateTime; the text of a name or a dotted path
 for a Name, written as a name; a float is never taken, since it is not exact.
@@ -429,8 +432,8 @@ from decimal import (ROUND_CEILING, ROUND_FLOOR, Context, Decimal, DivisionByZer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from triel_to_core import (Translation, hidden_fault, ident, monitored_actions, parser,  # noqa: E402
-                           show_action, subtrees, tokens, trace_action)
+from triel_to_core import (MARK_CLASSES, UNSTABLE_MARKS, Translation, hidden_fault, ident,  # noqa: E402
+                           monitored_actions, parser, show_action, subtrees, tokens, trace_action)
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 ISO = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]+)?Z")
@@ -1298,7 +1301,8 @@ def _misfit(a, types):
     A number without a fraction is an Integer however it is written, 1 or 1.0,
     since the evaluator compares numbers by their value, and a Decimal may be
     written as a whole number; a string that is not in Unicode NFC is never
-    written by the host (_argument)."""
+    written by the host (_argument), and neither is a string with a combining mark
+    of unstable class (unstable_mark), whose NFC depends on the Python."""
     args = [] if isinstance(a, str) else a[2:]
     if not args:
         return "it has no arguments"
@@ -1306,6 +1310,9 @@ def _misfit(a, types):
         return f"it has {len(args)} argument{'' if len(args) == 1 else 's'}"
     for j, (x, t) in enumerate(zip(args, types), 1):
         if t == "String" and x[0] == "str":
+            mark = unstable_mark(str(x[1]))
+            if mark:  # before NFC: whether it is in NFC would depend on the Python
+                return f"its argument {j} {mark}"
             if unicodedata.normalize("NFC", str(x[1])) != str(x[1]):
                 return f"its argument {j} is a string that is not in Unicode NFC"
             continue
@@ -1315,6 +1322,28 @@ def _misfit(a, types):
                 or t == "DateTime" and x[0] == "time"
                 or t == "Name" and x[0] == "path"):
             return f"its argument {j} is not {'an' if t == 'Integer' else 'a'} {t.lower() if t == 'Name' else t}"
+    return None
+
+
+def unstable_mark(s: str):
+    """The words of the refusal of a string with a combining mark of unstable class,
+    "has the combining mark U+0898 at character 2 of the string, whose class is not
+    the same in the Unicode of every version of Python: whether the string is in NFC
+    would depend on the Python", or None for a string without one. The mark is the
+    first character of s that is in UNSTABLE_MARKS, the 50 combining marks of Unicode
+    14.0.0 and 15.0.0 that Python 3.10 (Unicode 13.0.0) or 3.11 (14.0.0) gives class
+    0, or whose canonical combining class in the Unicode of the running Python
+    (unicodedata.combining) is not its class in Unicode 15.0.0 (MARK_CLASSES, 0 for a
+    code point that it does not hold): both come from the table of hidden characters
+    of the translator (parser/hidden_characters.txt). Its place is counted in
+    characters from 1. Without such a mark a string has one NFC on every Python, so
+    the checks of NFC (_misfit, _argument, _recorded) call it first."""
+    for i, c in enumerate(s, 1):
+        cp = ord(c)
+        if cp in UNSTABLE_MARKS or unicodedata.combining(c) != MARK_CLASSES.get(cp, 0):
+            return (f"has the combining mark U+{cp:04X} at character {i} of the string, whose class is not the "
+                    "same in the Unicode of every version of Python: whether the string is in NFC would depend on "
+                    "the Python")
     return None
 
 
@@ -1376,7 +1405,10 @@ def _argument(t: str, v, where: str):
     """The value of the trace for v, a value of the host for an argument of the
     declared type t; HostError for a value of another type, for a float, which
     is not exact, and for a string that is not in Unicode NFC, which is never
-    normalised: for the evaluator two spellings of one text are two actions."""
+    normalised: for the evaluator two spellings of one text are two actions. A
+    string with a hidden character is refused first (hidden_fault), then one with
+    a combining mark of unstable class (unstable_mark), whose NFC depends on the
+    Python, and then one that is not in NFC."""
     if v is None:
         raise HostError(f"{where}: no value")
     if isinstance(v, float) and t in ("Integer", "Decimal"):
@@ -1390,6 +1422,9 @@ def _argument(t: str, v, where: str):
     fault = hidden_fault(v) if t == "String" else None
     if fault:  # before NFC: this reason names the place
         raise _Hidden(f"{where} {fault}")
+    mark = unstable_mark(v) if t == "String" else None
+    if mark:  # before NFC: whether it is in NFC would depend on the Python
+        raise HostError(f"{where} {mark}")
     if t == "String" and unicodedata.normalize("NFC", v) != v:
         raise HostError(f"{where}: a string that is not in Unicode NFC, and it is never normalised")
     return x
@@ -1453,7 +1488,8 @@ def _arguments(factors: dict, subject: str, action: str, args):
 
 def _recorded(types: list, args) -> bool:
     """Whether args, the arguments of a record of the history, are values of
-    the trace of the declared types, as arguments gives them."""
+    the trace of the declared types, as arguments gives them: a string with a
+    combining mark of unstable class (unstable_mark) is not one."""
     if not isinstance(args, list) or len(args) != len(types):
         return False
     for t, x in zip(types, args):
@@ -1461,7 +1497,8 @@ def _recorded(types: list, args) -> bool:
             return False
         (k, v), = x.items()
         if not (t == "Integer" and k == "int" or t == "Decimal" and k in ("int", "dec")
-                or t == "String" and k == "str" and unicodedata.normalize("NFC", v) == v
+                or t == "String" and k == "str" and unstable_mark(v) is None
+                and unicodedata.normalize("NFC", v) == v
                 and not any(0xD800 <= ord(c) <= 0xDFFF for c in v)
                 or t == "Boolean" and k == "bool" or t == "DateTime" and k == "time"
                 or t == "Name" and k == "name" and NAME.fullmatch(v)):

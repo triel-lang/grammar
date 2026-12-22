@@ -7,7 +7,9 @@ The package keeps the layout of the repository, so that the programs of
 parser/ run unchanged:
 
   triel_lang/parser/          triel.py, triel_eval.py, triel_to_core.py,
-                              triel_host.py, triel.lark: byte for byte the files
+                              triel_host.py, triel.lark, hidden_characters.txt
+                              (the table of hidden characters that
+                              triel_to_core.py reads): byte for byte the files
                               of the commit named in PROVENANCE.json
   triel_lang/evaluator/       triel-eval, built in CI from the exported code
   triel_lang/PROVENANCE.json  the record of the build; its presence marks the

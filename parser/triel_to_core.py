@@ -88,8 +88,8 @@ Conventions of the translation (formal/core/CORE.md, section on the evaluator):
     string literal of a condition, of an action argument or of DATETIME in
     which \\u gives a surrogate (U+D800 to U+DFFF) is rejected
     ("surrogate escape"): it is not a character.
-    A hidden character (hidden_characters: one that str.isprintable rejects, or
-    one of INVISIBLE_CHARACTERS; not TAB, LF, or CR before LF) is rejected
+    A hidden character (hidden_characters: one of the table of Unicode 15.0.0,
+    hidden_characters.txt; not TAB, LF, or CR before LF) is rejected
     ("hidden character U+XXXX", one reason per code point): anywhere in the
     text as it is, which is then not parsed and has no other reason and no
     header, and in a string literal of a condition, of an action argument or of
@@ -211,19 +211,19 @@ MAYBE_HIDDEN = re.compile(r"[^\t\n\x20-\x7e]")
 def hidden_characters(text: str) -> list[tuple[int, int, int]]:
     """The hidden characters of text: (line, column, code point) of each, line and
     column from 1, the column counted in characters, in the order of the text. A
-    character is hidden when str.isprintable rejects it (the general categories
-    Cc, Cf, Cs, Co, Cn, Zl, Zp and Zs except U+0020 SPACE, as unicodedata of this
-    Python gives them) or when it is in INVISIBLE_CHARACTERS. TAB, LF, and CR when
-    the next character is LF are not hidden (formal/core/CORE.md, section 10.6)."""
+    character is hidden when its code point is in a range of the table of Unicode
+    15.0.0 (is_hidden, HIDDEN_TABLE: the categories Cc, Cf, Cs, Co, Cn, Zl, Zp, Zs
+    but U+0020 SPACE, and INVISIBLE_CHARACTERS), whatever the Unicode of this Python.
+    TAB, LF, and CR before LF are not hidden (formal/core/CORE.md, section 10.6)."""
     out = []
     line, start, seen = 1, 0, 0  # the line at seen, the index where it starts, the index read up to
     for m in MAYBE_HIDDEN.finditer(text):
         pos = m.start()
         c = text[pos]
         cp = ord(c)
-        if c.isprintable():
-            if not any(a <= cp <= b for a, b in INVISIBLE_CHARACTERS):
-                continue
+        hidden = is_hidden(cp)  # by the table of Unicode 15.0.0, not by the Unicode of this Python
+        if not hidden:
+            continue
         elif c == "\r" and text.startswith("\n", pos + 1):
             continue
         n = text.count("\n", seen, pos)
@@ -1452,6 +1452,81 @@ def header(tr: Translation):
     return [] if tr.name is None else [f"SPEC {tr.name}"] + tr.metadata
 
 
+# --- The table of hidden characters of Unicode 15.0.0 ------------------------------
+#
+# The set of hidden characters and their names are data of the repository: the table
+# hidden_characters.txt beside this file, which tools/make_hidden_table.py writes on a
+# Python with Unicode 15.0.0 (Python 3.12, the Python of CI) and parse-examples.yml
+# checks (formal/core/CORE.md, section 10.6). The translator reads the table, never the
+# Unicode database of the Python that runs it, so that one text has one verdict and the
+# same words on every version of Python. The table also holds the canonical combining
+# classes of Unicode 15.0.0 and the marks whose class differs between the versions of
+# Unicode of Python 3.10 to 3.13, which the checks of NFC of the library of a host read
+# (unstable_mark of parser/triel_host.py).
+
+HIDDEN_TABLE = Path(__file__).with_name("hidden_characters.txt")
+HIDDEN_UNICODE = "15.0.0"
+TABLE_KINDS = ("unicode", "range", "name", "class", "unstable")
+
+
+def read_hidden_table(path):
+    """The table of hidden characters in the file path, as (ranges, names, classes,
+    unstable): the ranges of hidden code points (first, last), inclusive, in their
+    order; a dict from code point to name; a dict from code point to canonical
+    combining class; the frozenset of the marks of unstable class. An empty line and
+    a line that begins with # are skipped. ValueError when the line unicode is missing
+    or is not HIDDEN_UNICODE, when a line is of another kind than those of TABLE_KINDS
+    or is not of its form, when the ranges are not in increasing order without
+    overlap (is_hidden searches them), or when there is no line unstable or one whose
+    code point has no line class."""
+    ranges, names, classes, unstable, versions = [], {}, {}, set(), []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line or line.startswith("#"):
+            continue
+        kind, _, rest = line.partition(" ")
+        fields = rest.split(" ", 1) if kind == "name" else rest.split()
+        if kind not in TABLE_KINDS or len(fields) != (1 if kind in ("unicode", "unstable") else 2):
+            raise ValueError(f"{path}: line {number} is not a line of the table: {line!r}")
+        if kind == "unicode":
+            versions.append(fields[0])
+        elif kind == "range":
+            first, last = int(fields[0], 16), int(fields[1], 16)
+            if first > last or ranges and first <= ranges[-1][1]:
+                raise ValueError(f"{path}: line {number}: the ranges are not in increasing order")
+            ranges.append((first, last))
+        elif kind == "name":
+            names[int(fields[0], 16)] = fields[1]
+        elif kind == "class":
+            classes[int(fields[0], 16)] = int(fields[1])
+        else:
+            unstable.add(int(fields[0], 16))
+    if versions != [HIDDEN_UNICODE]:
+        raise ValueError(f"{path}: the table is not one of Unicode {HIDDEN_UNICODE}: {versions}")
+    if not unstable or not unstable <= set(classes):
+        raise ValueError(f"{path}: no line unstable, or one whose code point has no line class")
+    return tuple(ranges), names, classes, frozenset(unstable)
+
+
+HIDDEN_RANGES, HIDDEN_NAMES, MARK_CLASSES, UNSTABLE_MARKS = read_hidden_table(HIDDEN_TABLE)
+
+
+def is_hidden(cp: int) -> bool:
+    """Whether the code point cp is hidden: in a range of HIDDEN_RANGES. A binary
+    search written out, since bisect is not among the modules that
+    tools/check_no_network.py allows."""
+    low, high = 0, len(HIDDEN_RANGES)
+    while low < high:
+        middle = (low + high) // 2
+        first, last = HIDDEN_RANGES[middle]
+        if cp < first:
+            high = middle
+        elif cp > last:
+            low = middle + 1
+        else:
+            return True
+    return False
+
+
 # --- A hidden character in a string of the data -----------------------------------
 #
 # The translator rejects a hidden character in the text of a specification. A string
@@ -1468,11 +1543,11 @@ def hidden_fault(text: str):
     string", or None for a string without one. The character is the first one
     that hidden_characters finds in the whole string, so that the CR of a CR LF is
     not hidden; its code in four to six upper-case hexadecimal digits, its name
-    from unicodedata in brackets, left out with them for a character that has
-    none (U+000D); its place counted in characters (code points) from 1 in the
-    whole string, line ends counted too. The character itself is never in the
-    words."""
-    import unicodedata
+    in Unicode 15.0.0 (HIDDEN_NAMES, from the table) in brackets, left out with
+    them for a character that the table does not name (U+000D, or U+31EF,
+    unassigned in 15.0.0); its place counted in characters (code points) from 1
+    in the whole string, line ends counted too. The character itself is never in
+    the words."""
     found = hidden_characters(text)
     if not found:
         return None
@@ -1480,7 +1555,7 @@ def hidden_fault(text: str):
     start = 0  # the index at which the line of the character starts
     for _ in range(line - 1):
         start = text.index("\n", start) + 1
-    name = unicodedata.name(chr(cp), "")
+    name = HIDDEN_NAMES.get(cp, "")
     return (f"has the hidden character U+{cp:04X}" + (f" ({name})" if name else "")
             + f" at character {start + column} of the string")
 

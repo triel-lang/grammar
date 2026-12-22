@@ -796,7 +796,7 @@ def test_installed_reads_a_relative_spec_against_the_current_directory(tmp_path)
     without the file, against the root of the repository above parser/."""
     root = tmp_path / "root"
     (root / "parser").mkdir(parents=True)
-    for f in ("triel_eval.py", "triel_to_core.py", "triel.py", "triel_host.py", "triel.lark"):
+    for f in ("triel_eval.py", "triel_to_core.py", "triel.py", "triel_host.py", "triel.lark", "hidden_characters.txt"):
         (root / "parser" / f).write_bytes((REPO / "parser" / f).read_bytes())
     cwd = tmp_path / "cwd"
     for d in (root, cwd):
@@ -951,11 +951,12 @@ def test_check_core_same_report(tmp_path, capsys, monkeypatch):
 
 
 def copy_of_parser(tmp_path):
-    """A root with a copy of the four programs of triel check in parser/, the
-    specification MANDATE and the scenario mandate_price_over_limit.scn."""
+    """A root with a copy of the four programs of triel check and of the table of
+    hidden characters that the translator reads in parser/, the specification
+    MANDATE and the scenario mandate_price_over_limit.scn."""
     root = tmp_path / "root"
     (root / "parser").mkdir(parents=True)
-    for f in ("triel.py", "triel_eval.py", "triel_to_core.py", "triel.lark"):
+    for f in ("triel.py", "triel_eval.py", "triel_to_core.py", "triel.lark", "hidden_characters.txt"):
         shutil.copyfile(REPO / "parser" / f, root / "parser" / f)
     (root / "examples/core/scenarios").mkdir(parents=True)
     shutil.copyfile(REPO / MANDATE, root / MANDATE)
@@ -982,9 +983,10 @@ def test_check_core_not_used_when_the_key_differs(tmp_path):
     """A kept FILE is not used, and FILE is written again under the new key, when the key
     differs: other bytes of the specification at the same path, with the same length and
     the same time of the file; another specification; and a change of each of the four
-    programs (triel_to_core.py, triel.lark, triel.py, triel_eval.py) in a copy of
-    parser/. The change of triel_to_core.py changes the report (a marker in the line
-    SPEC), the others only the key (a comment).
+    programs (triel_to_core.py, triel.lark, triel.py, triel_eval.py) and of the table
+    of hidden characters (hidden_characters.txt, a comment line after its last line)
+    in a copy of parser/. The change of triel_to_core.py changes the report (a marker
+    in the line SPEC), the others only the key (a comment).
 
     Wrong implementation on which it fails (run on it): a key without the bytes of
     triel.lark (the copy with a comment added to triel.lark uses the kept FILE, which is
@@ -1015,13 +1017,14 @@ def test_check_core_not_used_when_the_key_differs(tmp_path):
     want = program_in(root, *other)
     assert program_in(root, *other, "--core", core) == want and "SPEC core_payment" in want[1]
     assert key_of(core) != before
-    # Each of the four programs changed.
+    # Each of the four programs changed, and the table of hidden characters.
     line = 'return [] if tr.name is None else [f"SPEC {tr.name}"] + tr.metadata'
     for name, old, new in (("triel_to_core.py", line, line.replace('f"SPEC {tr.name}"',
                                                                   'f"SPEC {tr.name} CHANGED"')),
                            ("triel.lark", None, "\n// a comment of the test\n"),
                            ("triel.py", None, "\n# a comment of the test\n"),
-                           ("triel_eval.py", None, "\n# a comment of the test\n")):
+                           ("triel_eval.py", None, "\n# a comment of the test\n"),
+                           ("hidden_characters.txt", None, "# a comment of the test\n")):
         program_in(root, spec, scn, "--core", core)
         before = key_of(core)
         f = root / "parser" / name

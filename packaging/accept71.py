@@ -210,7 +210,7 @@ LICENSE_TEXTS = {  # file of the wheel under triel_lang/ -> (member of the archi
 }
 
 SHIPPED = {"71a": {**{f"parser/{f}": f"triel_lang/parser/{f}" for f in
-                      ("triel.py", "triel_eval.py", "triel_to_core.py", "triel_host.py", "triel.lark")},
+                      ("triel.py", "triel_eval.py", "triel_to_core.py", "triel_host.py", "triel.lark", "hidden_characters.txt")},
                    "packaging/triel_lang/__init__.py": "triel_lang/__init__.py",
                    "packaging/THIRD_PARTY_NOTICES": "triel_lang/THIRD_PARTY_NOTICES",
                    "LICENSE-APACHE": "triel_lang/LICENSE-APACHE", "NOTICE": "triel_lang/NOTICE"}}

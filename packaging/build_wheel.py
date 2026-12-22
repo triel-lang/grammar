@@ -23,7 +23,9 @@ triel-VERSION-py3-none-manylinux_2_17_x86_64.whl holds, at its root:
 
   triel_lang/__init__.py          packaging/triel_lang/__init__.py, the launcher
   triel_lang/parser/              triel.py, triel_eval.py, triel_to_core.py,
-                                  triel_host.py, triel.lark of parser/
+                                  triel_host.py, triel.lark, hidden_characters.txt
+                                  of parser/ (the last, the table of hidden
+                                  characters that triel_to_core.py reads)
   triel_lang/evaluator/triel-eval the binary, executable
   triel_lang/LICENSE-APACHE, NOTICE, THIRD_PARTY_NOTICES
   triel_lang/licenses/            the licence texts of the components
@@ -56,7 +58,8 @@ VERSION = "0.1.0"
 TAG = "py3-none-manylinux_2_17_x86_64"
 # repository file -> file of the wheel
 SHIPPED = {**{f"parser/{f}": f"triel_lang/parser/{f}" for f in
-              ("triel.py", "triel_eval.py", "triel_to_core.py", "triel_host.py", "triel.lark")},
+              ("triel.py", "triel_eval.py",
+               "triel_to_core.py", "triel_host.py", "triel.lark", "hidden_characters.txt")},
            "packaging/triel_lang/__init__.py": "triel_lang/__init__.py",
            "packaging/THIRD_PARTY_NOTICES": "triel_lang/THIRD_PARTY_NOTICES",
            "LICENSE-APACHE": "triel_lang/LICENSE-APACHE", "NOTICE": "triel_lang/NOTICE"}

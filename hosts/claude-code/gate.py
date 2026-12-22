@@ -1325,10 +1325,12 @@ def child(cfg, args):
 def spec_info(cfg, st):
     """The factors of the specification (triel_host.spec_factors) and the output
     of triel_to_core.py --actions, kept in the state by the sha256 of the
-    specification and of the programs that read it. When the configuration maps
-    an action with arguments, the factors carry the declaration of these actions,
-    the output is that of --actions --values, and the declaration is part of what
-    the sha256 is taken of."""
+    specification, of the programs that read it and of the table of hidden
+    characters that triel_to_core.py reads (parser/hidden_characters.txt, after
+    triel_eval.py), so that a changed table does not reuse the cache. When the
+    configuration maps an action with arguments, the factors carry the
+    declaration of these actions, the output is that of --actions --values, and
+    the declaration is part of what the sha256 is taken of."""
     import json
     from pathlib import Path
     import lark
@@ -1337,7 +1339,7 @@ def spec_info(cfg, st):
     text = Path(cfg["spec"]).read_bytes()
     declare = declaration(cfg)
     files = [(parser / f).read_bytes() for f in (
-        "triel_to_core.py", "triel.lark", "triel_host.py", "triel.py", "triel_eval.py")]
+        "triel_to_core.py", "triel.lark", "triel_host.py", "triel.py", "triel_eval.py", "hidden_characters.txt")]
     values = []
     if declare is not None:
         files.append(canonical(declare).encode("utf-8"))
@@ -1367,8 +1369,9 @@ def spec_info(cfg, st):
 
 
 def cache_key(spec, files, lark_version):
-    """The sha256 of the specification, of the programs that read it, of the
-    version of lark and of Python, each part with its length before it."""
+    """The sha256 of the specification, of the programs that read it and the
+    table of hidden characters of the translator, of the version of lark and of
+    Python, each part with its length before it."""
     import hashlib
     h = hashlib.sha256()
     for part in [lark_version.encode(), sys.version.encode(), spec] + list(files):

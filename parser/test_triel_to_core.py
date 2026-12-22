@@ -10,13 +10,14 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
 from lark import UnexpectedInput
 
 sys.path.insert(0, str(Path(__file__).parent))
-from triel_to_core import (INVISIBLE_CHARACTERS, RULES, classify, hidden_characters,  # noqa: E402
+from triel_to_core import (HIDDEN_NAMES, INVISIBLE_CHARACTERS, RULES, classify, hidden_characters,  # noqa: E402
                            hidden_fault, iso_seconds, read_specification, sexp, translate)
 from triel_eval import ScenarioError, default_evaluator, find_spec, read_sexp, scenario_input  # noqa: E402
 
@@ -1108,6 +1109,14 @@ def test_hidden_characters_gives_line_column_and_code_point():
                                        (3, 6, 0x0000), (4, 2, 0xFEFF), (4, 3, 0x000D)]
 
 
+# The table of hidden characters is that of Unicode 15.0.0 (parser/hidden_characters.txt): on a
+# Python with another version of Unicode, str.isprintable is not the rule, so the tests that
+# compare the table with it run only where the version is 15.0.0 (Python 3.12, the Python of CI);
+# tools/test_hidden_table.py checks the table on every Python.
+UNICODE_15_0_0 = unicodedata.unidata_version == "15.0.0"
+
+
+@pytest.mark.skipif(not UNICODE_15_0_0, reason="isprintable follows Unicode 15.0.0 on Python 3.12 only")
 def test_hidden_characters_follows_isprintable_and_the_invisible_characters():
     invisible = {cp for first, last in INVISIBLE_CHARACTERS for cp in range(first, last + 1)}
     for cp in range(0x0000, 0x3400):  # the scripts and symbols of the BMP up to the CJK ideographs
@@ -1128,7 +1137,8 @@ def test_invisible_characters_are_the_ranges_that_core_md_names():
     for first, last in INVISIBLE_CHARACTERS:
         assert first <= last, f"U+{first:04X}"
         for cp in range(first, last + 1):
-            assert chr(cp).isprintable(), f"U+{cp:04X}"
+            if UNICODE_15_0_0:  # printable in Unicode 15.0.0, not in every version (U+180F)
+                assert chr(cp).isprintable(), f"U+{cp:04X}"
             assert hidden_characters(chr(cp)) == [(1, 1, cp)], f"U+{cp:04X}"
     item = core_md_item()
     named = item[item.index("Default_Ignorable_Code_Point"):item.index("(the ranges of `INVISIBLE_CHARACTERS`")]
@@ -1196,11 +1206,10 @@ def test_hidden_fault_leaves_alone_what_is_not_hidden(text):
 
 @pytest.mark.parametrize("cp", HIDDEN_CODE_POINTS, ids=[f"U+{cp:04X}" for cp in HIDDEN_CODE_POINTS])
 def test_hidden_fault_gives_the_code_of_every_hidden_kind(cp):
-    """Every code point of HIDDEN_CODE_POINTS gives its code, with its name from unicodedata
-    when it has one, and the character is never in the words."""
-    import unicodedata
+    """Every code point of HIDDEN_CODE_POINTS gives its code, with its name in Unicode 15.0.0
+    from the table (HIDDEN_NAMES) when it has one, and the character is never in the words."""
     words = hidden_fault("ab" + chr(cp) + "c")
-    assert words == fault_words(cp, unicodedata.name(chr(cp), ""), 3)
+    assert words == fault_words(cp, HIDDEN_NAMES.get(cp, ""), 3)
     assert chr(cp) not in words
 
 

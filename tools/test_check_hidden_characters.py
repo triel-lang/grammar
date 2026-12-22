@@ -6,12 +6,12 @@ Run from the root of the repository:
 Each test builds a small git working tree in a temporary directory, adds files
 to its index and runs the script on it; the last test runs it on the
 repository itself. Every hidden character is written in this file by its code
-point (chr), so that the file holds none.
+point (chr), so that the file holds none. The version of Unicode that the script
+prints is that of the table of the translator, 15.0.0, on every version of Python.
 """
 import os
 import subprocess
 import sys
-import unicodedata
 from pathlib import Path
 
 import pytest
@@ -22,6 +22,9 @@ sys.path.insert(0, str(REPO / "tools"))
 sys.path.insert(0, str(REPO / "parser"))
 import check_hidden_characters  # noqa: E402
 import triel_to_core  # noqa: E402
+
+# The version that the last line names: that of the table, whatever the Python.
+UNICODE = "Unicode 15.0.0"
 
 # The kinds of hidden characters of formal/core/CORE.md, section 10.6, in groups.
 KINDS = {
@@ -78,6 +81,7 @@ def check(root):
 
 def test_the_rule_is_the_one_of_the_translator():
     assert check_hidden_characters.hidden_characters is triel_to_core.hidden_characters
+    assert check_hidden_characters.HIDDEN_UNICODE == triel_to_core.HIDDEN_UNICODE == "15.0.0"
 
 
 def test_a_clean_tree_passes(tmp_path):
@@ -85,7 +89,7 @@ def test_a_clean_tree_passes(tmp_path):
                            "empty.txt": ""})
     code, lines = check(root)
     assert code == 0, lines
-    assert lines == [f"4 files checked, Unicode {unicodedata.unidata_version}: no hidden character"]
+    assert lines == [f"4 files checked, {UNICODE}: no hidden character"]
 
 
 @pytest.mark.parametrize("cp", ALL, ids=u)
@@ -102,7 +106,7 @@ def test_each_occurrence_is_a_line(tmp_path):
     root = make(tmp_path, {"t.txt": f"{rlo}x{rlo}\n\n  {zwsp}\n"})
     assert check(root) == (1, ["t.txt:1:1: hidden character U+202E", "t.txt:1:3: hidden character U+202E",
                                "t.txt:3:3: hidden character U+200B",
-                               f"1 files checked, Unicode {unicodedata.unidata_version}: 3 findings"])
+                               f"1 files checked, {UNICODE}: 3 findings"])
 
 
 def test_a_cr_alone_fails_and_cr_lf_passes(tmp_path):
@@ -208,5 +212,5 @@ def test_the_repository_passes():
     r = subprocess.run([sys.executable, str(SCRIPT)], cwd=REPO, capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stdout[-2000:]
     files = subprocess.run(["git", "ls-files", "-z"], cwd=REPO, capture_output=True).stdout.count(b"\0")
-    assert r.stdout.splitlines() == [f"{files} files checked, Unicode {unicodedata.unidata_version}: "
+    assert r.stdout.splitlines() == [f"{files} files checked, {UNICODE}: "
                                      "no hidden character"]

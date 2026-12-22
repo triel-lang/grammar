@@ -321,7 +321,7 @@ def fake_repo(tmp, triel_py):
     """A copy of parser/ whose triel.py is replaced, for reports that triel check never prints."""
     root = tmp / "fake"
     (root / "parser").mkdir(parents=True)
-    for f in ("triel_host.py", "triel_to_core.py", "triel.lark", "triel_eval.py"):
+    for f in ("triel_host.py", "triel_to_core.py", "triel.lark", "triel_eval.py", "hidden_characters.txt"):
         shutil.copy(REPO / "parser" / f, root / "parser" / f)
     (root / "parser" / "triel.py").write_text(triel_py, encoding="utf-8")
     return root

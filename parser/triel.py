@@ -31,8 +31,10 @@ prints them), rejected (the reasons of the line REJECTED:, in its order), core
 rejected) and subjects (the names of the block SUBJECTS, in alphabetical order,
 which the checks of the trace read). The key is the sha256 of the version of lark, the version of
 Python, the bytes of the specification and the bytes of triel_to_core.py,
-triel.lark, triel.py and triel_eval.py, each part with its length before it, as
-the gate makes the key of its cache (hosts/claude-code/gate.py, cache_key). The
+triel.lark, triel.py and triel_eval.py and of the table of hidden characters
+that triel_to_core.py reads (hidden_characters.txt), each part with its length
+before it, as the gate makes the key of its cache (hosts/claude-code/gate.py,
+cache_key): a changed table does not reuse a kept translation. The
 specification is read once, so the key and the translation are of the same
 bytes. When FILE holds a translation under that key, it is used and the
 specification is not translated; otherwise the specification is translated,
@@ -949,12 +951,13 @@ def kept_key(data: bytes) -> str:
     """The key of the translation of the specification whose bytes are data: the
     sha256 of the version of lark, the version of Python, data, and the bytes of
     the four programs that make the report from it (the files of the modules
-    that run, and the grammar that triel_to_core.py reads), each part with its
-    length before it, as cache_key of hosts/claude-code/gate.py. OSError when a
-    program cannot be read."""
+    that run, and the grammar that triel_to_core.py reads) and of the table of
+    hidden characters that triel_to_core.py reads (HIDDEN_TABLE), each part with
+    its length before it, as cache_key of hosts/claude-code/gate.py. OSError
+    when a program or the table cannot be read."""
     h = hashlib.sha256()
     programs = [Path(triel_to_core.__file__), triel_to_core.GRAMMAR_PATH, Path(__file__),
-                Path(triel_eval.__file__)]
+                Path(triel_eval.__file__), triel_to_core.HIDDEN_TABLE]
     for part in [lark.__version__.encode(), sys.version.encode(), data] + [
             p.read_bytes() for p in programs]:
         h.update(len(part).to_bytes(8, "big"))

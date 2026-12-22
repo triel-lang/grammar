@@ -20,6 +20,8 @@ A reference parser for TRIEL v2.5, built from the published grammar
   list `DOCUMENTS`, every grammar excerpt of `TECHNICAL_REPORT.md` and every
   usage example of the grammar file conform to the grammar.
 - `triel_to_core.py`: the translator to the formal core.
+- `hidden_characters.txt`: the table of the hidden characters of Unicode
+  15.0.0 that the translator reads, made by `tools/make_hidden_table.py`.
 - `triel_eval.py`: the scenario driver of the evaluator.
 - `test_triel_to_core.py`: the tests of the translator and of the driver.
 - `corpus/`: the corpus of the translator, specifications with the outcome of
@@ -203,8 +205,10 @@ a UTF-8 JSON object with the keys `key`, `header` (the lines `SPEC` and
 order, which the checks of the trace read) and `core` (the core term, or `null`
 for a rejected specification); a file without `subjects` is not used. The key is the SHA-256 of the version of lark, the version of
 Python, the bytes of the specification and the bytes of `triel_to_core.py`,
-`triel.lark`, `triel.py` and `triel_eval.py`, each part with its length before
-it, as the gate makes the key of its cache; the specification is read once, so
+`triel.lark`, `triel.py` and `triel_eval.py` and of the table of hidden
+characters that `triel_to_core.py` reads (`hidden_characters.txt`), each part
+with its length before it, as the gate makes the key of its cache, so that a
+changed table does not reuse a kept translation; the specification is read once, so
 the key and the translation are of the same bytes. When `FILE` holds a
 translation under that key, `triel check` uses it and does not translate;
 otherwise it translates, and writes `FILE` whole, under the temporary name

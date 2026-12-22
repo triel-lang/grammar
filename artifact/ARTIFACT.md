@@ -57,9 +57,12 @@ trace of a host (`parser/test_host.py`) and of the adapter for Claude Code
 (`tools/test_ci61.sh`), the check of the workflow files
 (`tools/check_workflows.py`) and the check of the imports of the code that a
 host runs (`tools/check_no_network.py`, with its tests); in
-`parse-examples.yml`, the check that the version of Unicode of its Python is
-the one `formal/core/CORE.md` names and the check of hidden characters in the
-files of the repository (`tools/check_hidden_characters.py`, with its tests).
+`parse-examples.yml`, the check that the table of hidden characters
+`parser/hidden_characters.txt` is what `tools/make_hidden_table.py` makes and
+has the version of Unicode that `formal/core/CORE.md` names, the check of
+hidden characters in the files of the repository
+(`tools/check_hidden_characters.py`, with its tests) and the job hidden-table
+(`tools/test_hidden_table.py` on Python 3.10, 3.11, 3.12 and 3.13).
 It then builds `TRIEL_Paper` and prints a
 summary whose numbers are all computed by the run.
 

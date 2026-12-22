@@ -557,7 +557,7 @@ def test_a_cut_line_of_the_corpus_file_is_named(tmp_path):
     for n in sorted({1, len(lines) // 2, len(lines)}):
         copy = tmp_path / f"copy{n}"
         (copy / "parser").mkdir(parents=True)
-        for name in ("test_corpus.py", "triel_to_core.py", "triel.lark"):
+        for name in ("test_corpus.py", "triel_to_core.py", "triel.lark", "hidden_characters.txt"):
             shutil.copy2(PARSER / name, copy / "parser" / name)
         shutil.copytree(CORPUS, copy / "parser" / "corpus", ignore=shutil.ignore_patterns("__pycache__"))
         cut = lines[:n - 1] + [lines[n - 1][:60] + "\n"] + lines[n:]
@@ -880,7 +880,7 @@ def test_an_entry_of_survivors_json_without_kind_is_named(tmp_path):
     names the entry."""
     copy = tmp_path / "copy"
     (copy / "parser").mkdir(parents=True)
-    for name in ("test_corpus.py", "triel_to_core.py", "triel.lark"):
+    for name in ("test_corpus.py", "triel_to_core.py", "triel.lark", "hidden_characters.txt"):
         shutil.copy2(PARSER / name, copy / "parser" / name)
     shutil.copytree(CORPUS, copy / "parser" / "corpus", ignore=shutil.ignore_patterns("__pycache__"))
     es = spoilt_survivors("no_kind", SURVIVORS)

@@ -17,7 +17,8 @@ A trace names its specification by a path; in the installed package, which has n
 
 ```
 triel_lang/__init__.py           the launcher: packaging/triel_lang/__init__.py
-triel_lang/parser/               triel.py, triel_eval.py, triel_to_core.py, triel_host.py, triel.lark
+triel_lang/parser/               triel.py, triel_eval.py, triel_to_core.py, triel_host.py, triel.lark,
+                                 hidden_characters.txt (the table of hidden characters of the translator)
 triel_lang/evaluator/triel-eval  the evaluator
 triel_lang/LICENSE-APACHE, NOTICE, THIRD_PARTY_NOTICES
 triel_lang/licenses/             the licence texts of the components of the evaluator
