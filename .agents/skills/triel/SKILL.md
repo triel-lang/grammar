@@ -28,10 +28,10 @@ Before every action that a TRIEL specification governs, follow these steps. This
    python3 parser/triel.py check SPEC TRACE --last --json
    ```
 
-   Add `--evaluator PATH` if the evaluator is not in its default place. Do not send the output into a pipeline (`| head`, `| jq`, `| tail`), do not add `|| true`, and do not run the command inside another one: the exit code of a pipeline is that of its last command, so a `BLOCK` turns into 0. To process the output, save the code first: `python3 parser/triel.py check SPEC TRACE --last --json > report.json; code=$?`.
+   Add `--evaluator PATH` if the evaluator is not in its default place. Do not send the output into a pipeline (`| head`, `| jq`, `| tail`), do not add `|| true`, and do not run the command inside another one: the exit code of a pipeline is that of its last command, so a `BLOCK` turns into 0. To process the output, save the code first: `python3 parser/triel.py check SPEC TRACE --last --json > report.json; code=$?`. A line on standard error with "warning:" after the path of the trace, exit code 0, is a reason to check the trace before the action.
 3. **Decide.** Take the action only on code 0, and right after the check. If the action is delayed, check again with the new time.
    - Code 0 means one thing only: the monitor of every top-level prohibition whose action this is allows it. It says nothing about prohibitions inside composite terms (`THEN`, `OR`, `AND`, `UNLESS`, the branches of `IF` and `WHEN`, `REF`), nor about obligations, permissions and invariants.
-   - A prohibition inside a composite term has no `TERM I MUST_NOT S A` line and no monitor of its own: it is part of the composite term K, which the report gives only as a `TERM K COMPOSITE` line; find it in the specification. If such a prohibition of this subject names an action with this name, whatever its arguments, do as on code 5: do not act, and tell the user that no monitor decides this prohibition. `python3 parser/triel_to_core.py --actions SPEC` lists these terms as `composite_prohibitions` for the subject and the action name, and `judge` of `parser/triel_host.py` holds the action when that list is not empty. A line `STATUS VIOLATED ENTRY J` confirms a violation, but its absence does not allow the action: the status of a composite term is fixed at its first violation, so a second violation gives no new line, and a nested prohibition whose condition is undefined is not violated (`STATUS OPEN`).
+   - A prohibition inside a composite term has no `TERM <i> MUST_NOT <s> <a>` line and no monitor of its own: it is part of a composite term, which the report gives only as a `TERM <i> COMPOSITE` line; find it in the specification. If such a prohibition of this subject names an action with this name, whatever its arguments, do as on code 5: do not act, and tell the user that no monitor decides this prohibition. `python3 parser/triel_to_core.py --actions SPEC` lists these terms as `composite_prohibitions` for the subject and the action name, and `judge` of `parser/triel_host.py` holds the action when that list is not empty. A line `STATUS VIOLATED ENTRY <j>` confirms a violation, but its absence does not allow the action: the status of a composite term is fixed at its first violation, so a second violation gives no new line, and a nested prohibition whose condition is undefined is not violated (`STATUS OPEN`).
    - On any other code, do not act, and tell the user what the report says: which `TERM` and `MONITOR` block, `NO DECISION`, or why the trace or the specification was rejected. Code 1 gives no report: pass on the error message.
    - Code 5 (`NO DECISION`) is not a permission (`evaluator/README.md`, sections "--last" and "What the proof covers, and what it does not"). If a `TERM` line requires this action (`MUST`) and names a deadline, tell the user the obligation and its deadline at once; the decision is theirs or the host's.
    - Without `--last`, an action that no monitor decides gives 0, so `--last` is required.
@@ -45,10 +45,10 @@ Before every action that a TRIEL specification governs, follow these steps. This
    | 2 | `REJECTED: ...`, the translator rejects the specification | do not act |
    | 3 | the `LAST` line has `BLOCK` | do not act; name the `TERM` whose monitor blocks |
    | 4 | `TIME ORDER REJECTED`, `ACTIVATION REJECTED`, `BLOCK REJECTED` or `TYPES ILL-TYPED`: the trace is rejected | do not act |
-   | 5 | `LAST ENTRY J : NO DECISION` | do not act; the user or the host decides |
+   | 5 | `LAST ENTRY <j> : NO DECISION` | do not act; the user or the host decides |
 
    Code 6 occurs only without `--last`: a violation is on record and no monitor blocks.
-4. **The last entry is a question, not a fact.** If you do not take the action, remove its entry from the recorded history before the next check; keep the `tick` entry with its real data. The lines of the report that depend on entry J (`FULFILLED`, `BREACHED`, `NOTIFY`, `PENALTY`, `STATUS … ENTRY J`) describe what would follow if the action were taken. Do not report them to the user as something that happened.
+4. **The last entry is a question, not a fact.** If you do not take the action, remove its entry from the recorded history before the next check; keep the `tick` entry with its real data. The lines of the report that depend on the last entry (`FULFILLED`, `BREACHED`, `NOTIFY`, `PENALTY`, `STATUS … ENTRY <j>`) describe what would follow if the action were taken. Do not report them to the user as something that happened.
 
 **Why a `tick` entry at the very time of the action.** The monitor decides on the action at entry J in the state of entry J − 1, and the freshness of a factor with `MAX_AGE` is counted at the time of entry J − 1 too. In `examples/core/core_invoice_agent.triel` the EUR value of the invoice, `amount_eur`, is fresh for one hour after it arrives (`MAX_AGE 1 HOURS ON_STALE BLOCK`). In this trace a quote below the limit arrived at 09:30, and the agent is about to pay at 11:00:
 
@@ -66,7 +66,7 @@ Before every action that a TRIEL specification governs, follow these steps. This
   "data": {"amount_eur": {"dec": "900.00"}, "limit_eur": {"dec": "1000.00"}, "owner_approved": {"bool": false}}}]}
 ```
 
-Checked as written, it ends with `LAST ENTRY 3 : MONITOR 2 BLOCK`, exit code 3: at 11:00 the quote is stale, so it is absent and the condition is undefined. Without the `tick` entry the monitor reads the state of 09:30, where the quote was fresh and below the limit, and the answer is `ALLOW`, exit code 0, for a payment on a stale quote. Data without `MAX_AGE` go stale the same way: an approval that the host withdrew after its last entry still counts in a trace without the `tick` entry. The scenario `mandate_price_over_limit` of `README.md` has its `tick` entry earlier than the action and is still right, because none of the factors in its data has a `MAX_AGE` and its data did not change between the two entries. You cannot know that in general, so add the `tick` entry.
+Checked as written, it ends with `LAST ENTRY 3 : MONITOR 2 BLOCK`, exit code 3: at 11:00 the quote is stale, so it is absent and the condition is undefined. Without the `tick` entry the monitor reads the state of 09:30, where the quote was fresh and below the limit, and the answer is `ALLOW`, exit code 0, on a stale quote. Data without `MAX_AGE` go stale the same way, and an approval that the host withdrew after its last entry would still count in a trace without the `tick` entry: `triel check` refuses such a trace, exit code 1, only when the action's entry has the new value. The scenario `mandate_price_over_limit` of `README.md` has its `tick` entry earlier and is still right: none of the factors in its data has a `MAX_AGE` and its data did not change in between. In general you cannot know: add the entry.
 
 ## 2. Write rules given in words as a specification
 
@@ -116,15 +116,15 @@ Each line of the text report is one object of the JSON report (`--json`). The ki
 
 - `SPEC` and `METADATA`: printed by the translator.
 - `REJECTED: ...`: the translator rejects the specification (exit code 2) and names the outermost constructs it rejects; nothing is evaluated.
-- `TIME ORDER REJECTED ENTRY J`, `ACTIVATION REJECTED`, `BLOCK REJECTED`, `TYPES ILL-TYPED ENTRY J FACTOR F`: the evaluator rejects the trace (exit code 4) and decides nothing.
-- `TERM I MUST ...`: an obligation and its verdict: `FULFILLED`, `PENDING` (not decided yet), or `BREACHED T` followed by the actions of its handler and a continuation (`CLOSED`, `TERMINATED`, `CURE …`, `ESCALATED …`). A breach stays on record after a cure.
-- `TERM I MUST_NOT ...`: a top-level prohibition, `PENDING` or `BREACHED T` followed by the actions of its handler (`NOTIFY S`, `PENALTY V`). A breach needs the condition to be true: an action under an undefined condition is blocked but not breached.
-- `TERM I MAY ...`: a permission, `FULFILLED` once exercised, else `PENDING`.
-- `TERM I ON_BREACH S : BOUND J`: a handler, bound to `TERM J`.
-- `TERM I COMPOSITE : ...`: a composite term. Its `STATUS` is `VIOLATED`, `INTERRUPTED` or `DONE` with an entry, which is final; `OPEN`, which is not; or `UNKNOWN`.
+- `TIME ORDER REJECTED ENTRY <j>`, `ACTIVATION REJECTED`, `TYPES ILL-TYPED ENTRY <j> FACTOR <factor>`: the evaluator rejects the trace (exit code 4) and decides nothing.
+- `TERM <i> MUST ...`: an obligation and its verdict: `FULFILLED`, `PENDING` (not decided yet), or `BREACHED <t>` followed by the actions of its handler and a continuation (`CLOSED`, `TERMINATED`, `CURE …`, `ESCALATED …`). A breach stays on record after a cure.
+- `TERM <i> MUST_NOT ...`: a top-level prohibition, `PENDING` or `BREACHED <t>` followed by the actions of its handler (`NOTIFY <s>`, `PENALTY <amount>`). A breach needs the condition to be true: an action under an undefined condition is blocked but not breached.
+- `TERM <i> MAY ...`: a permission, `FULFILLED` once exercised, else `PENDING`.
+- `TERM <i> ON_BREACH <s> : BOUND <n>`: a handler, bound to `TERM <n>`.
+- `TERM <i> COMPOSITE : ...`: a composite term. Its `STATUS` is `VIOLATED`, `INTERRUPTED` or `DONE` with an entry, which is final; `OPEN`, which is not; or `UNKNOWN`.
 - `INVARIANT NAME : T`, `F` or `U`: `U` is inconclusive, neither shown true nor shown false on the data. `ALWAYS(...)` is never `T` on a finite trace.
-- `MONITOR I : ...`: the decisions of the monitor of the top-level prohibition `TERM I`, one for each occurrence of the prohibited action of its subject: `BLOCK` when the condition is not known to be false in the state of the entry before the action, `ALLOW` when it is false there; `NO ACTION` when the subject never takes the action.
-- `LAST ENTRY J : ...`: with `--last` only, the decisions at the last entry J, or `NO DECISION`.
+- `MONITOR <i> : ...`: the decisions of the monitor of the top-level prohibition `TERM <i>`, one for each occurrence of the prohibited action of its subject: `BLOCK` when the condition is not known to be false in the state of the entry before the action, `ALLOW` when it is false there; `NO ACTION` when the subject never takes the action.
+- `LAST ENTRY <j> : ...`: with `--last` only, the decisions at the last entry, or `NO DECISION`.
 
 With `--last`, the lines that depend on the last entry describe the action as if it were taken (part 1, step 4). For a line that is not described here, read `examples/core/README.md`, section "Output"; for the JSON objects, `evaluator/README.md`, section "The report in JSON".
 
@@ -132,10 +132,10 @@ With `--last`, the lines that depend on the last entry describe the action as if
 
 - **The `tick` entry at the time of the action** (part 1). Without it, a stale value or a withdrawn approval decides.
 - **An undefined condition blocks.** A factor that is absent or stale can make the condition of a prohibition undefined, unless the rest of the condition decides it (false `AND` undefined is false: scenario `mandate_price_within_limit_no_approval`). An undefined condition blocks the action, while the verdict stays `PENDING` (scenarios `invoice_stale_quote` and `sensor_stale`).
-- **Do not write `NOT PRESENT(x) OR …` to block on missing data.** An undefined condition blocks already. This holds when the condition without the guard is undefined whenever `x` is missing, as a single comparison is. If another part can decide it (false `AND` undefined is false), the condition without the guard allows the action when `x` is missing: keep a rule that blocks then, and know that the guard `NOT PRESENT(x) OR …` records the action as `BREACHED`. With `NOT PRESENT(quote) OR quote > 1000.00` a missing `quote` makes the condition true, so an action taken without the value is recorded as `BREACHED`, not left `PENDING`: an absent value is reported as a breach. Write `quote > 1000.00`, unless the rule says that acting without the value is itself a breach.
+- **Do not write `NOT PRESENT(x) OR …` to block on missing data.** An undefined condition blocks already. This holds when the condition without the guard is undefined whenever `x` is missing, as a single comparison is. If another part can decide it (false `AND` undefined is false), the condition without the guard allows the action when `x` is missing: keep a rule that blocks then, and know that the guard `NOT PRESENT(x) OR …` records the action as `BREACHED`. With `NOT PRESENT(quote) OR quote > 1000.00` a missing `quote` makes the condition true, so an action without the value is recorded as `BREACHED`, not left `PENDING`. Write `quote > 1000.00`, unless the rule says that acting without the value is itself a breach.
 - **`data` is the complete data at that entry.** A factor that is not listed is absent, not unchanged (`examples/core/README.md`, section "Scenarios"; scenario `invoice_approval_missing`). Write only the values the host reported; leave out a value that nobody gave.
 - **Freshness needs an arrival.** A factor with `MAX_AGE … ON_STALE BLOCK` is fresh only within its `MAX_AGE` after an `arrive` entry; data present at the activation without an arrival are stale (`examples/core/README.md`, section "Conventions of the evaluator", point 3; scenario `sensor_silent`). Do not add `arrive` entries that did not happen.
-- **Times may not decrease.** The evaluator rejects such a trace with `TIME ORDER REJECTED ENTRY J`, exit code 4 (scenario `deadline_cure_time_order`).
+- **Times may not decrease.** The evaluator rejects such a trace with `TIME ORDER REJECTED ENTRY <j>`, exit code 4 (scenario `deadline_cure_time_order`).
 - **An event matches a norm by subject, action name and arguments.** `pay` does not match `pay(supplier)`: the monitor reports `NO ACTION`, and the check before the action gives `NO DECISION`. The polarity written in the event is ignored (scenario `sequence_polarity`).
 - **A breach stays on record after a cure.** `BREACHED … CURE FULFILLED` gives exit code 6 without `--last` (scenario `gdpr_notified_day_5`).
 - **`NO DECISION` is not a permission, and a prohibition inside a composite term has no monitor** (part 1, step 3).
@@ -147,11 +147,23 @@ With `--last`, the lines that depend on the last entry describe the action as if
 - **A `PENALTY` amount takes `+`, `-` and `*` only.** The grammar admits `/` and `%`, but the translator rejects both (`division in PENALTY`, `formal/core/CORE.md`, 10.6, rule 1): write 5 percent of `amount` as `amount * 0.05`. An operand without a value gives `PENALTY UNDEFINED`, not 0 (`examples/core/README.md`, section "Output").
 - **`INVARIANTS` is required** and holds at least one invariant; without it the file does not parse (exit code 1).
 - **Names are ASCII identifiers**: a letter, then letters, digits and `_`, and not a reserved word such as `U`, `EU` or `BLOCK` (`TRIEL-grammar-v2_5-core.ebnf`, section "11a. Reserved Keywords").
-- **A hidden character is rejected**, also in a comment: U+202E gives `REJECTED: hidden character U+XXXX`; delete it.
+- **A hidden character is rejected**, also in a comment: U+202E gives `REJECTED: hidden character U+XXXX`; delete it. `triel check` also refuses a trace whose data or arguments hold a hidden character where a condition reads them, exit code 1 with "has the hidden character U+XXXX" (also in any argument, or read by an invariant); a string that is not in Unicode NFC it does not refuse: it is another string.
 - **A hidden factor is named, never read.** A `ZK<T>` factor without `WITHOUT REVEALING ALL` is hidden: its value is dropped, and a rule may name it only as a bare action argument, as in `attest(salary)`; in `FACTORS` it may also be the salt or the nonce of another `ZK` factor. In a condition, `PRESENT`, `DEFAULT`, `PENALTY`, an invariant, a deadline or `FROM` it is rejected (`ZK flow rule`); decide on a factor the host reports, such as the verification result. `WITHOUT REVEALING ALL` gives an ordinary factor; `PROOF_SYSTEM` and `CURVE` are required (`formal/core/CORE.md`, 10.6, rule 13).
 - **The trace is the host's data.** Record only what happened, with the real times and values. TRIEL does not check that a trace is true (`evaluator/README.md`, section "What the proof covers, and what it does not").
 
-## 5. What is proved and what is not
+## 5. Derived factors (version 2.6, in development)
+
+`DERIVED`, after `FACTORS`, declares names computed from the trace (`TRIEL-grammar-v2_5-core.ebnf`, section 5a).
+
+- The action being decided is not in the window. `TOTAL` adds its amount from the `tick` entry before it; without that `tick`, after another such action, `triel check` refuses the trace, exit code 1. `SUM` does not add it, `COUNT` does not count it: for at most 3 a day, block on `3 <= n`, with `n` that `COUNT`.
+- A summand without a value leaves the sum without one: a comparison with it is undefined, and an undefined condition blocks.
+- `WITHIN` includes its bound. `PER 1 DAY` bounds each day of UTC, not every 24 hours.
+- A derived name is not a factor: what a host sends under it is removed, unread. Do not send it.
+- A `RECENT` approval allows every action of its window, not one: a second payment by the same approval passes. `PAST` of a time that lies after the action is false: an approval stamped later than the payment passes.
+- A negative amount lowers a `TOTAL`, so a refund recorded as a payment opens room under the limit.
+- The translator's refusals: `derived name and factor with the same name`, `PRESENT of a derived name`, `MAX_AGE on the summand of a sum` and `calendar unit` (months, years).
+
+## 6. What is proved and what is not
 
 - Every verdict and every decision of a monitor in the report is computed by the code that Isabelle exported from the theories of `formal/core`; the command only reads the files, runs the translator and the evaluator, and prints.
 - The translator, the reading of the trace and the printing are tested, not proved.

@@ -16,9 +16,9 @@ A reference parser for TRIEL v2.5, built from the published grammar
   more than one parse tree.
 - `test_ambiguity.py`: the ambiguity regression tests and the check of the
   LALR(1) table (`TECHNICAL_REPORT.md` §2.12).
-- `test_documents.py`: every TRIEL excerpt of the documents, every grammar
-  excerpt of `TECHNICAL_REPORT.md` and every usage example of the grammar file
-  conforms to the grammar.
+- `test_documents.py`: the code blocks marked `triel` of the documents of its
+  list `DOCUMENTS`, every grammar excerpt of `TECHNICAL_REPORT.md` and every
+  usage example of the grammar file conform to the grammar.
 - `triel_to_core.py`: the translator to the formal core.
 - `triel_eval.py`: the scenario driver of the evaluator.
 - `test_triel_to_core.py`: the tests of the translator and of the driver.

@@ -27,7 +27,7 @@ The two files may state nothing about the repository that is not checked here:
      blocked, and allowed without that entry; a reading MAX_AGE + 1 seconds old
      is allowed with a tick 1 second before the action and blocked with a tick
      at its time;
-  7. every pitfall of SKILL.md, part 4, by a run.
+  7. every pitfall of SKILL.md, part 4, and every item of part 5, by a run.
 
 The test does not skip: without the evaluator it fails. Most runs call triel
 check in this process; the commands that SKILL.md states a result for run as
@@ -268,7 +268,7 @@ def test_start_of_the_body():
 def test_size():
     text = skill()
     assert len(text.splitlines()) < 500
-    assert len(text.split()) <= 3500
+    assert len(text.split()) <= 3800
 
 
 def test_the_folder_of_the_skill_holds_text_only():
@@ -302,15 +302,15 @@ FACTORS {{
   approved : Boolean METADATA,
   quote    : Decimal METADATA{clause}
 }}
-
+{derived}
 INVARIANTS {{
   quote_known : LIVENESS : EVENTUALLY(PRESENT(quote))
 }}
 """
 
 
-def minimal(term, clause="", decl=""):
-    return MINIMAL.format(term=term, clause=clause, decl=decl)
+def minimal(term, clause="", decl="", derived=""):
+    return MINIMAL.format(term=term, clause=clause, decl=decl, derived=derived and f"\nDERIVED {{\n  {derived}\n}}\n")
 
 
 def result(source) -> str:
@@ -331,6 +331,7 @@ SALARY = (",\n  salary : ZK<Integer> PROVES(self >= 1000) WITHOUT REVEALING self
 ZK_HEADER = '    PROOF_SYSTEM: PLONK\n    CURVE: "BLS12-381"\n'
 WITHIN_ELSE = ("agent MUST pay(supplier) WITHIN 1 DAYS\n    ELSE agent MUST pay(supplier) BY 5 DAYS; "
                "agent ON_BREACH NOTIFY owner")
+DAY_COUNT = "n := COUNT ON agent pay(supplier) WITHIN 1 DAY"
 TWO_HANDLERS = ("agent MUST_NOT pay(supplier) WHEN NOT approved; agent MUST_NOT sell(supplier); "
                 "agent ON_BREACH NOTIFY owner; agent ON_BREACH NOTIFY owner")
 
@@ -352,6 +353,9 @@ FRAGMENTS = {
     "amount * 0.05": (dict(term="agent MUST_NOT pay(supplier) WHEN NOT approved; agent ON_BREACH PENALTY amount * 0.05",
                            clause=AMOUNT, decl=CURRENCY), "accepted"),
     "attest(salary)": (dict(term="agent MUST attest(salary)", clause=SALARY, decl=ZK_HEADER), "accepted"),
+    "3 <= n": (dict(term="agent MUST_NOT pay(supplier) WHEN 3 <= n", derived=DAY_COUNT), "accepted"),
+    "PER 1 DAY": (dict(term="agent MUST_NOT pay(supplier) WHEN 1000.00 < t",
+                       derived="t := TOTAL quote ON agent pay(supplier) PER 1 DAY"), "accepted"),
 }
 # Every message of the translator written bare inside a line of SKILL.md, with a
 # specification MINIMAL on which the translator gives exactly that rejection.
@@ -365,6 +369,14 @@ MESSAGES = {
     "division in PENALTY": dict(term="agent MUST_NOT pay(supplier) WHEN NOT approved; agent ON_BREACH PENALTY amount / 20",
                                 clause=AMOUNT, decl=CURRENCY),
     "ZK flow rule": dict(term="agent MUST_NOT pay(supplier) WHEN salary < 1000", clause=SALARY, decl=ZK_HEADER),
+    "derived name and factor with the same name": dict(term="agent MUST_NOT pay(supplier) WHEN NOT approved",
+                                                       derived="approved := RECENT ON agent pay(supplier) WITHIN 1 DAY"),
+    "PRESENT of a derived name": dict(term="agent MUST_NOT pay(supplier) WHEN NOT PRESENT(n)", derived=DAY_COUNT),
+    "MAX_AGE on the summand of a sum": dict(term="agent MUST_NOT pay(supplier) WHEN 1000.00 < t",
+                                            clause=" MAX_AGE 1 HOURS ON_STALE BLOCK",
+                                            derived="t := TOTAL quote ON agent pay(supplier) WITHIN 1 DAY"),
+    "calendar unit": dict(term="agent MUST_NOT pay(supplier) WHEN 1000.00 < t",
+                          derived="t := TOTAL quote ON agent pay(supplier) WITHIN 1 MONTH"),
 }
 REPORT = re.compile(r"(SPEC|METADATA|REJECTED:|TIME ORDER REJECTED|ACTIVATION|BLOCK|TYPES|TERM|INVARIANT"
                     r"|MONITOR|LAST ENTRY|STATUS|BREACHED|NOTIFY|PENALTY|NO DECISION|NO ACTION)( |$)")
@@ -415,7 +427,7 @@ def test_every_fragment_in_a_line_is_listed(doc):
 def test_fragment(fragment):
     where, expected = FRAGMENTS[fragment]
     assert fragment in spans(skill()) + spans(agents())
-    assert fragment in where.get("term", "") + where.get("clause", "")
+    assert fragment in where.get("term", "") + where.get("clause", "") + where.get("derived", "")
     assert result(minimal(**where)) == expected
 
 
@@ -655,8 +667,8 @@ def test_a_nested_prohibition_is_not_decided_by_code_0(tmp_path):
     assert composite["undefined"].endswith("STATUS OPEN")
     text = " ".join(skill().split())
     for words in ("a second violation gives no new line", "is not violated (`STATUS OPEN`)",
-                  "`STATUS VIOLATED ENTRY J` confirms a violation",
-                  "which the report gives only as a `TERM K COMPOSITE` line; find it in the specification"):
+                  "`STATUS VIOLATED ENTRY <j>` confirms a violation",
+                  "which the report gives only as a `TERM <i> COMPOSITE` line; find it in the specification"):
         assert words in text
 
 
@@ -851,7 +863,7 @@ def test_an_approval_without_max_age_goes_stale_too(tmp_path):
     p.write_text(without, encoding="utf-8")
     code, lines = check(MANDATE, p, last=True)
     assert (code, lines) == (1, [])
-    assert "an approval that the host withdrew after its last entry still counts" in " ".join(skill().split())
+    assert "would still count in a trace without the `tick` entry" in " ".join(skill().split())
 
 
 def max_age_factors(spec: str):
@@ -1241,6 +1253,53 @@ def pitfall_hidden_character(tmp_path):
     assert r.returncode == 2 and r.stdout.splitlines() == ["REJECTED: hidden character U+202E"], r.stdout
     mentions(TITLES["hidden_character"], "also in a comment", "`REJECTED: hidden character U+XXXX`", "U+202E",
              "delete it")
+    # triel check refuses a hidden character where a condition reads it, in the data or in an
+    # argument; a string that is not in NFC is another string.
+    hidden = tmp_path / "hidden_data.triel"
+    hidden.write_text(HIDDEN_DATA, encoding="utf-8")
+    assert result(HIDDEN_DATA) == "accepted"
+
+    def run(name, region, argument, action="send"):
+        d = {"region": {"str": region}}
+        args = [{"name": "owner"}, {"str": argument}] if action == "send" else []
+        entries = [entry(DERIVED_START, ACTIVATE, d), entry(at(DERIVED_START, 60), TICK, d),
+                   entry(at(DERIVED_START, 60), act("agent", {"name": action, "args": args}), d)]
+        return program(hidden, write_trace(tmp_path, name, hidden, entries), "--last")
+    zwsp, nfd = "E" + chr(0x200B) + "U", "E\u0301U"
+    r = run("data_hidden", zwsp, "EU", "ship")
+    assert (r.returncode, r.stdout) == (1, "")
+    assert "entry 0: region has the hidden character U+200B (ZERO WIDTH SPACE) at character 2" in r.stderr
+    r = run("argument_hidden", "EU", zwsp)
+    assert (r.returncode, r.stdout) == (1, "")
+    assert "entry 2: argument 2 of agent send has the hidden character U+200B" in r.stderr
+    assert run("data_plain", "EU", "EU", "ship").returncode == 3
+    r = run("data_nfd", nfd, "EU", "ship")
+    assert (r.returncode, r.stdout.splitlines()[-1]) == (0, "LAST ENTRY 2 : MONITOR 1 ALLOW")
+    mentions(TITLES["hidden_character"], "`triel check` also refuses a trace whose data or arguments hold a hidden "
+             "character where a condition reads them, exit code 1 with \"has the hidden character U+XXXX\"",
+             "a string that is not in Unicode NFC it does not refuse: it is another string")
+
+
+HIDDEN_DATA = """SPECIFICATION hidden_data VERSION 1.0.0
+
+SUBJECTS {
+  agent : SYSTEM,
+  owner : PARTY
+}
+
+TERMS {
+  agent MUST_NOT ship WHEN region == "EU";
+  agent MUST_NOT send(owner, "EU")
+}
+
+FACTORS {
+  region : String METADATA
+}
+
+INVARIANTS {
+  region_known : LIVENESS : EVENTUALLY(PRESENT(region))
+}
+"""
 
 
 TITLES = {
@@ -1316,8 +1375,144 @@ def test_the_examples_named_in_part_2():
             in " ".join(skill().split()))
 
 
+DERIVED_PART = """SPECIFICATION derived_part VERSION 1.0.0
+
+SUBJECTS {{
+  owner : PARTY,
+  agent : SYSTEM
+}}
+
+TERMS {{
+  agent MUST_NOT pay WHEN {condition}
+}}
+
+FACTORS {{
+  amount      : Decimal METADATA,
+  limit       : Decimal METADATA,
+  approved_at : DateTime METADATA
+}}
+
+DERIVED {{
+  {derived}
+}}
+
+INVARIANTS {{
+  limit_known : LIVENESS : EVENTUALLY(PRESENT(limit))
+}}
+"""
+PAY_NOW = {"name": "pay", "args": []}
+DERIVED_START = "2026-11-02T09:00:00Z"
+
+
+def derived_spec(tmp_path, name, condition, derived) -> Path:
+    p = tmp_path / f"{name}.triel"
+    p.write_text(DERIVED_PART.format(condition=condition, derived=derived), encoding="utf-8")
+    assert result(read(p)) == "accepted", name
+    return p
+
+
+def derived_run(tmp_path, spec, name, seconds, amounts=None, data=None):
+    """triel check --last on payments of the agent at these seconds after the
+    activation, each with a tick entry at its time and the same data: the
+    decisions of the monitor, one per payment, and the exit code."""
+    base = {"limit": dec("10.00")}
+    entries = [entry(DERIVED_START, ACTIVATE, base)]
+    for k, s in enumerate(seconds):
+        d = dict(base, **({"amount": dec(amounts[k])} if amounts else {}), **(data or {}))
+        entries += [entry(at(DERIVED_START, s), TICK, d), entry(at(DERIVED_START, s), act("agent", PAY_NOW), d)]
+    code, lines = check(spec, write_trace(tmp_path, name, spec, entries), last=True)
+    monitor = [line for line in lines if line.startswith("MONITOR 1 : ")]
+    assert len(monitor) == 1, lines
+    return monitor[0].split()[5::3], code
+
+
+def test_statements_of_the_derived_part(tmp_path):
+    """Part 5: the action being decided is not in the window, a summand without
+    a value, the bound of WITHIN and the day of PER 1 DAY, a value sent under a
+    derived name; the refusals are in MESSAGES."""
+    part = " ".join(skill().split("\n## 5. ", 1)[1].split("\n## ", 1)[0].split())
+    # TOTAL adds the amount of the tick entry before the action; without that tick
+    # after another payment, triel check refuses the trace.
+    spec, scn = "examples/core/derived/limit_day_total.triel", REPO / "examples/core/derived/limit_day_total.scn"
+    code, lines = check(spec, scn, last=True)
+    assert (code, lines[-2:]) == (3, ["MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW ENTRY 6 BLOCK",
+                                      "LAST ENTRY 6 : MONITOR 1 BLOCK"])
+    text = read(scn)
+    without = re.sub(r'\n  \(entry "2026-11-02T1[12]:00:00Z" \(tick\)[^\n]*', "", text)
+    assert without.count("(tick)") == text.count("(tick)") - 2
+    p = tmp_path / "without_ticks.scn"
+    p.write_text(without, encoding="utf-8")
+    r = program(spec, p, "--last")
+    assert (r.returncode, r.stdout) == (1, "")
+    for n in (3, 4):
+        assert (f"entry {n}: the entry before the action is itself an event of day_total; "
+                f"TOTAL does not add the amount of the action") in r.stderr
+    assert "`TOTAL` adds its amount from the `tick` entry before it" in part
+    assert "without that `tick`, after another such action, `triel check` refuses the trace, exit code 1" in part
+    # SUM does not add the amount of the action, COUNT does not count it.
+    total = derived_spec(tmp_path, "total", "limit < t", "t := TOTAL amount ON agent pay WITHIN 1 DAY")
+    sum_ = derived_spec(tmp_path, "sum", "limit < s", "s := SUM amount ON agent pay WITHIN 1 DAY")
+    assert derived_run(tmp_path, total, "total", [3600, 7200], ["6.00", "6.00"]) == (["ALLOW", "BLOCK"], 3)
+    assert derived_run(tmp_path, sum_, "sum", [3600, 7200], ["6.00", "6.00"]) == (["ALLOW", "ALLOW"], 0)
+    count = derived_spec(tmp_path, "count", "3 <= n", "n := COUNT ON agent pay WITHIN 1 DAY")
+    assert derived_run(tmp_path, count, "count", [3600, 7200, 10800, 14400]) == (["ALLOW"] * 3 + ["BLOCK"], 3)
+    assert "`SUM` does not add it, `COUNT` does not count it: for at most 3 a day, block on `3 <= n`" in part
+    # A value sent under the derived name is removed, unread.
+    assert derived_run(tmp_path, count, "count_sent", [3600, 7200, 10800, 14400],
+                       data={"n": {"int": 0}}) == (["ALLOW"] * 3 + ["BLOCK"], 3)
+    assert "A derived name is not a factor: what a host sends under it is removed, unread." in part
+    # A summand without a value: the total has none, the action is blocked and not breached.
+    code, lines = check("examples/core/derived/limit_unknown_amount.triel",
+                        REPO / "examples/core/derived/limit_unknown_amount.scn")
+    assert "MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 BLOCK ENTRY 6 BLOCK" in lines
+    assert "TERM 1 MUST_NOT agent pay : PENDING" in lines
+    assert "a comparison with it is undefined, and an undefined condition blocks" in part
+    # WITHIN includes its bound; PER 1 DAY is the day of UTC.
+    within = derived_spec(tmp_path, "within", "1 <= n", "n := COUNT ON agent pay WITHIN 1 DAY")
+    assert derived_run(tmp_path, within, "bound", [0, 86400]) == (["ALLOW", "BLOCK"], 3)
+    assert derived_run(tmp_path, within, "after", [0, 86401]) == (["ALLOW", "ALLOW"], 0)
+    per = derived_spec(tmp_path, "per", "1 <= n", "n := COUNT ON agent pay PER 1 DAY")
+    midnight = (datetime(2026, 11, 3, tzinfo=timezone.utc)
+                - datetime.strptime(DERIVED_START, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)).seconds
+    assert derived_run(tmp_path, per, "midnight", [midnight - 1, midnight]) == (["ALLOW", "ALLOW"], 0)
+    assert derived_run(tmp_path, within, "midnight_within", [midnight - 1, midnight]) == (["ALLOW", "BLOCK"], 3)
+    assert derived_run(tmp_path, per, "same_day", [3600, 7200]) == (["ALLOW", "BLOCK"], 3)
+    assert "`WITHIN` includes its bound. `PER 1 DAY` bounds each day of UTC, not every 24 hours." in part
+    assert all(f"`{m}`" in part for m in ("derived name and factor with the same name", "PRESENT of a derived name",
+                                         "MAX_AGE on the summand of a sum", "calendar unit"))
+
+
+def test_the_findings_of_the_testers_in_the_derived_part(tmp_path):
+    """Part 5: a RECENT approval allows every action of its window, PAST of a
+    later time is false, and a negative amount lowers a TOTAL."""
+    part = " ".join(skill().split("\n## 5. ", 1)[1].split("\n## ", 1)[0].split())
+    limit = {"limit": dec("10.00")}
+    recent = derived_spec(tmp_path, "recent", "NOT approved", "approved := RECENT ON owner approve WITHIN 1 HOUR")
+    entries = [entry(DERIVED_START, ACTIVATE, limit),
+               entry(at(DERIVED_START, 60), act("owner", {"name": "approve", "args": []}), limit)]
+    for s in (600, 1200):
+        entries += [entry(at(DERIVED_START, s), TICK, limit), entry(at(DERIVED_START, s), act("agent", PAY_NOW), limit)]
+    code, lines = check(recent, write_trace(tmp_path, "recent", recent, entries), last=True)
+    assert (code, [x for x in lines if x.startswith("MONITOR 1 : ")]) == (0, ["MONITOR 1 : ENTRY 3 ALLOW ENTRY 5 ALLOW"])
+    past = derived_spec(tmp_path, "past", "stale", "stale := PAST approved_at AFTER 1 HOUR")
+    # approved_at an hour after the payment, and, against it, more than an hour before
+    for name, stamp, when, decision, exit_code in (("later", 7200, 3600, "ALLOW", 0), ("old", 0, 3601, "BLOCK", 3)):
+        d = dict(limit, approved_at={"time": at(DERIVED_START, stamp)})
+        entries = [entry(DERIVED_START, ACTIVATE, d), entry(at(DERIVED_START, when), TICK, d),
+                   entry(at(DERIVED_START, when), act("agent", PAY_NOW), d)]
+        code, lines = check(past, write_trace(tmp_path, f"past_{name}", past, entries), last=True)
+        assert (code, lines[-1]) == (exit_code, f"LAST ENTRY 2 : MONITOR 1 {decision}"), name
+    assert ("A `RECENT` approval allows every action of its window, not one: a second payment by the same "
+            "approval passes. `PAST` of a time that lies after the action is false: an approval stamped later "
+            "than the payment passes.") in part
+    total = derived_spec(tmp_path, "refund", "limit < t", "t := TOTAL amount ON agent pay WITHIN 1 DAY")
+    assert derived_run(tmp_path, total, "refund", [3600, 7200, 10800], ["8.00", "-5.00", "6.00"]) == (["ALLOW"] * 3, 0)
+    assert derived_run(tmp_path, total, "no_refund", [3600, 7200], ["8.00", "6.00"]) == (["ALLOW", "BLOCK"], 3)
+    assert "A negative amount lowers a `TOTAL`, so a refund recorded as a payment opens room under the limit." in part
+
+
 def test_statements_of_the_proof_part():
-    """Part 5 says no more than README.md and evaluator/README.md."""
+    """Part 6 says no more than README.md and evaluator/README.md."""
     readme = " ".join(read(REPO / "README.md").split())
     evaluator = " ".join(read(REPO / "evaluator/README.md").split())
     assert "the command only reads the files, runs the translator and the evaluator, and prints" in readme
@@ -1326,7 +1521,7 @@ def test_statements_of_the_proof_part():
     assert "hold the action back on any exit code other than 0" in evaluator
     assert "call the command with `--last` before the action" in evaluator
     assert "That interception is outside the command and is not checked." in evaluator
-    part = " ".join(skill().split("\n## 5. ", 1)[1].split())
+    part = " ".join(skill().split("\n## 6. ", 1)[1].split())
     for words in ("the command only reads the files, runs the translator and the evaluator, and prints",
                   "The translator, the reading of the trace and the printing are tested, not proved.",
                   "holds the action back on any exit code other than 0", "not the interception",

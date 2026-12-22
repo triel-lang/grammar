@@ -41,7 +41,7 @@ Version 2.5.1 corrects errors in the semantics of v2.5. The grammar does not cha
 * the polarity written in an event is ignored by the trace semantics, as it already was by the verdicts (§2.5, §2.6)
 * the evaluator rejects a trace whose times decrease, instead of giving verdicts on it, and the finality of verdicts is proved for the evaluator itself, unless the longer list of observations is rejected for its time order or its types (§2.6; `formal/core/CORE.md`, section 9, decision 33)
 * the translator rejects what the evaluator would reject as an ill-formed block (a handler with no obligation or prohibition of its subject before it at the top level, two handlers for one norm, two continuations), a record type with a duplicate field, and a deadline or `FROM` read from a factor that is not a `DateTime`; the scenario driver reads strings as the evaluator does
-* the texts claim no more than is established: the scope of the formal core (§4), invariants on a finite prefix (§2.5), unambiguity (§2.12) and zero-knowledge factors (§1.3); every TRIEL excerpt of the documents is checked against the grammar in CI
+* the texts claim no more than is established: the scope of the formal core (§4), invariants on a finite prefix (§2.5), unambiguity (§2.12) and zero-knowledge factors (§1.3); the code blocks marked `triel` of the documents that `parser/test_documents.py` lists are checked against the grammar in CI
 
 Version 2.5 is version 2.4 (first published in July 2026) with the revisions made since in response to an independent technical audit and while formalising the core. Some of them are not backward-compatible:
 
@@ -72,15 +72,57 @@ Install. On Linux x86_64, the wheel of the package `triel` (Python 3.10 or later
 
 `triel check` takes a specification and a recorded trace (what happened, when, and with which data) and prints the verdict on every rule and the decision of the monitor of every top-level prohibition: for each occurrence of the prohibited action of its subject, `BLOCK` or `ALLOW`. With `--last` it adds the decision on the last entry of the trace: an agent that is about to act writes the action as the last entry and asks whether it may take it now. The monitor reads the state of the entry before the action, so that entry must give the data at the time of the action: if the last entry recorded is earlier, the agent first adds a `tick` entry with the same time as the action, which the example below can do without because nothing changed between its last two entries and none of the factors in its data has a `MAX_AGE`. The trace is a scenario file (`.scn`) or the same scenario in JSON, and `--json` prints the report as JSON.
 
-After building the evaluator ([`evaluator/README.md`](evaluator/README.md)) and installing the parser library (`pip install lark==1.3.1`), from the root of the repository:
+After building the evaluator ([`evaluator/README.md`](evaluator/README.md); building it needs GHC, the Haskell compiler) and installing the parser library (`pip install lark==1.3.1`), from the root of the repository:
 
 ```bash
 python3 parser/triel.py check examples/core/merchant_mandate.triel examples/core/scenarios/mandate_price_over_limit.scn --last
 ```
 
-The report contains `MONITOR 1 : ENTRY 2 BLOCK` and ends with `LAST ENTRY 2 : MONITOR 1 BLOCK`: the agent applies a price change of 35 percent without the owner's approval, and the monitor of the price rule blocks it, so the exit code is 3. The exit codes: 3 when a monitor blocks an action (with `--last`, the last one); 4 when the evaluator rejects the trace; 6 when, without `--last`, nothing is blocked but the report records a violation; 5 when, with `--last`, the monitor made no decision on the last action; 0 when, without `--last`, nothing is blocked and no violation is recorded, or, with `--last`, the last action is allowed; 2 when the translator rejects the specification, and also for a usage error of the command (a missing argument, an unknown option), which prints a usage message on standard error and no `REJECTED:` line; 1 for any other error. When several apply, the order of precedence is given in [`evaluator/README.md`](evaluator/README.md#exit-codes), section "Exit codes". With `--last` the code answers only the question about the last action.
+The report contains `MONITOR 1 : ENTRY 2 BLOCK` and ends with `LAST ENTRY 2 : MONITOR 1 BLOCK`: the agent applies a price change of 35 percent without the owner's approval, and the monitor of the price rule blocks it, so the exit code is 3. The exit codes: 3 when a monitor blocks an action (with `--last`, the last one); 4 when the evaluator rejects the trace; 6 when, without `--last`, nothing is blocked but the report records a violation; 5 when, with `--last`, the monitor made no decision on the last action; 0 when, without `--last`, nothing is blocked and no violation is recorded, or, with `--last`, the last action is allowed; 2 when the translator rejects the specification, and also for a usage error of the command (a missing argument, an unknown option), which prints a usage message on standard error and no `REJECTED:` line; 1 for any other error. When several apply, the order of precedence is given in [`evaluator/README.md`](evaluator/README.md#exit-codes), section "Exit codes". With `--last` the code answers only the question about the last action. The monitor reads the data of the entry before the action, the `tick`; `triel check` refuses a trace in which the action gives another value than that entry to a factor that the monitor reads, exit code 1.
 
 What is proved and what is not. Every verdict and every decision is computed by the code exported from the Isabelle theories of `formal/core`; the command only reads the files, runs the translator and the evaluator, and prints. The translator, the reading of the trace and the printing are tested, not proved. Isabelle's code generator is trusted, and the theorems are about strings of ASCII characters: a string or a name with another character is outside the type they are proved for (`formal/core/CORE.md`, section 10.6). The binary of the evaluator is compiled by GHC; the installed package adds as trusted GHC 9.6.7 with its runtime and base libraries, musl, the GCC runtime library, the build of the wheel in CI and the installation by pip ([`packaging/README.md`](packaging/README.md)). Collecting the data of the trace, and stopping an agent's call to a tool when the answer is `BLOCK`, happen outside the command and are not checked here. The formats, the exit codes and the JSON are described in [`evaluator/README.md`](evaluator/README.md#triel-check).
+
+## A sum over a window (version 2.6, in development)
+
+Version 2.6 is in development, not released. A derived factor is a name whose value is computed from the trace; a host does not record it. The specification `examples/core/derived/limit_day_total.triel`:
+
+```triel
+SPECIFICATION limit_day_total VERSION 1.0.0
+
+SUBJECTS {
+  agent : PARTY
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN daily_limit < day_total
+}
+
+FACTORS {
+  amount      : Decimal METADATA,
+  daily_limit : Decimal METADATA
+}
+
+DERIVED {
+  day_total := TOTAL amount ON agent pay WITHIN 1 DAY
+}
+
+INVARIANTS {
+  placeholder : ALWAYS(true)
+}
+```
+
+```bash
+python3 parser/triel.py check examples/core/derived/limit_day_total.triel examples/core/derived/limit_day_total.scn --last
+```
+
+The scenario `examples/core/derived/limit_day_total.scn` has three payments of 0.01 under a limit of 0.02, each with a `tick` entry before it. The report ends with these lines, exit code 3: with the third payment the total would be 0.03.
+
+```text
+MONITOR 1 : ENTRY 2 ALLOW ENTRY 4 ALLOW ENTRY 6 BLOCK
+LAST ENTRY 6 : MONITOR 1 BLOCK
+```
+
+`TOTAL` adds to the sum of the window the amount at the entry before the action, when that entry is not itself such an action. Unlike the example above, the trace needs, before each payment, an entry with the amount that is not itself a payment, such as a `tick`: without it `triel check` refuses the trace (exit code 1), and the evaluator alone leaves the amount out and can allow a payment over the limit. `WITHIN 1 DAY` is a sliding window, its bound included. The limit bounds the window only when the amounts and the limit are not negative: a refund written as a negative payment can break the bound. When an amount in the window is missing, the total has no value and the action is blocked; this is not a breach. The window holds only the entries of the trace, which starts at the activation: a payment made before it is not in the sum. The value is computed by the code exported from the theories; the translation of the block is tested, not proved ([`formal/core/CORE.md`](formal/core/CORE.md), section 12).
 
 ## For AI agents
 
@@ -98,7 +140,7 @@ The `examples/` directory contains sample TRIEL specifications:
 * `core/` — specifications inside the formal core, with scenarios and expected reports
   * `core/conformance/` — the core conformance suite: a manifest of the scenarios with their expected reports, and a runner that compares the reports of any implementation with the expected reports
 
-Every example is parsed against the grammar, with an ambiguity check, on every push to `main` and every pull request to `main` (`.github/workflows/parse-examples.yml`). The same workflow checks the grammar for ambiguity: exactly one derivation for every example and probe input (Earley, `lexer=dynamic`), and an LALR(1) table whose only conflicts are four that, by an argument made by hand, are not ambiguities (`TECHNICAL_REPORT.md` §2.12). It also checks that every TRIEL excerpt of the documents and of the grammar file conforms to the grammar (`parser/test_documents.py`).
+Every example is parsed against the grammar, with an ambiguity check, on every push to `main` and every pull request to `main` (`.github/workflows/parse-examples.yml`). The same workflow checks the grammar for ambiguity: exactly one derivation for every example and probe input (Earley, `lexer=dynamic`), and an LALR(1) table whose only conflicts are four that, by an argument made by hand, are not ambiguities (`TECHNICAL_REPORT.md` §2.12). It also checks, with `parser/test_documents.py`, that the code blocks marked `triel` of the documents that this script lists and every usage example of the grammar file conform to the grammar.
 
 Of these, `age_verification.triel` and `eudi_driving_license.triel` show identity and credential checks with hidden zero-knowledge factors; see `TECHNICAL_REPORT.md` §4 for the fuller scope statement. The areas for which the repository has worked examples, and what each example shows, are listed in [`WHERE_TO_USE.md`](WHERE_TO_USE.md).
 

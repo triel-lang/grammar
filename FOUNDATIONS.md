@@ -56,7 +56,7 @@ TRIEL draws on several traditions of logic and formal methods. It is a separate 
 
 ## The composition-nominative approach
 
-TRIEL takes from these works its definitions of partial truth values, named and nested data, equitone predicates and the indicator predicates for definedness. It applies them to one specification language; the rule that a specification writes `PRESENT(x)`, the total indicator E_x, for data absent for good and `x == x`, the partial indicator ↓x for a name whose value is not a record, for data not yet known is TRIEL's own design choice, not a claim about these works (`formal/core/CORE.md`, section 7.2 and section 9, decisions 1 and 11).
+TRIEL takes from these works its definitions of partial truth values, named and nested data, equitone predicates and the indicator predicates for definedness. It applies them to one specification language; the rule that a specification writes `PRESENT(x)`, the total indicator E_x, for data absent for good and `x == x`, the partial indicator ↓x for a name whose value is not a record, for data not yet known is TRIEL's own design choice, not a claim about these works (`formal/core/CORE.md`, section 7.2 and section 9, decisions 1 and 11). What an expression gives when a value is absent is decided by the semantics of each operator, and TRIEL defines it for each of its operators separately; this is TRIEL's own decision, not a claim about these works (`formal/core/CORE.md`, sections 1 and 7.2).
 
 ### References
 
