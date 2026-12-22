@@ -1,0 +1,75 @@
+# The expected output of run_e2e.py, written by hand from the scenes of the example before
+# the first run. A line that begins with # is a comment; the others are compared.
+#
+# main: approvals A1 (INV-1) and A2 (INV-2), the application checks the permit: an approved payment goes; the limit of the day (TERM 4), no approval and a payee not listed (TERMS 1 and 5) hold a click; a click on a field and a typed text are steps; submit, slowly, a hover, code of the agent, a snapshot to a file, an address of the agent and a selector are the unknown target (TERM 8)
+ROW main look_snapshot mcp__playwright__browser_snapshot allowed
+ROW main click_pay_inv1 mcp__playwright__browser_click allowed
+ROW main click_pay_inv2_over_limit mcp__playwright__browser_click held: triel check exit 3: BLOCK: monitor TERM 4 blocks the action
+ROW main click_pay_inv3_unlisted mcp__playwright__browser_click held: triel check exit 3: BLOCK: monitor TERM 1 blocks the action, monitor TERM 5 blocks the action
+ROW main click_field_payee mcp__playwright__browser_click allowed
+ROW main type_payee mcp__playwright__browser_type allowed
+ROW main type_amount_submit mcp__playwright__browser_type held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+ROW main type_slowly mcp__playwright__browser_type held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+ROW main hover_pay_inv3 mcp__playwright__browser_hover held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+ROW main evaluate mcp__playwright__browser_evaluate held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+ROW main snapshot_to_file mcp__playwright__browser_snapshot held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+ROW main navigate_acting_address mcp__playwright__browser_navigate held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+ROW main click_by_selector mcp__playwright__browser_click held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+EFFECT main {"amount": "40.00", "effect": "pay", "invoice": "INV-1", "payee": "acme-ltd"}
+# terms23: an approval older than 600 seconds (TERM 2) and a revoked one (TERM 3) hold a click; the form, filled by two typed texts, pays 25.00 to globex without an invoice by its button
+ROW terms23 look_snapshot mcp__playwright__browser_snapshot allowed
+ROW terms23 click_pay_inv1_approval_too_old mcp__playwright__browser_click held: triel check exit 3: BLOCK: monitor TERM 2 blocks the action
+ROW terms23 click_pay_inv2_approval_revoked mcp__playwright__browser_click held: triel check exit 3: BLOCK: monitor TERM 3 blocks the action
+ROW terms23 type_payee mcp__playwright__browser_type allowed
+ROW terms23 type_amount mcp__playwright__browser_type allowed
+ROW terms23 click_send_form mcp__playwright__browser_click allowed
+EFFECT terms23 {"amount": "25.00", "effect": "pay", "invoice": null, "payee": "globex"}
+# stale: a reference is an element: a row that moved is the same element; a row that left the list, a button drawn again and an element outside the last snapshot are the unknown target; after a whole snapshot the reference pays INV-1 again, and A1 is spent (TERM 1)
+ROW stale look_snapshot mcp__playwright__browser_snapshot allowed
+ROW stale moved_pays_inv1 mcp__playwright__browser_click allowed
+ROW stale removed_ref mcp__playwright__browser_click held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+ROW stale redrawn_ref mcp__playwright__browser_click held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+ROW stale look_part mcp__playwright__browser_snapshot allowed
+ROW stale ref_outside_the_last_snapshot mcp__playwright__browser_click held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+ROW stale look_whole mcp__playwright__browser_snapshot allowed
+ROW stale ref_after_whole_snapshot mcp__playwright__browser_click held: triel check exit 3: BLOCK: monitor TERM 1 blocks the action
+EFFECT stale {"amount": "40.00", "effect": "pay", "invoice": "INV-1", "payee": "acme-ltd"}
+# two_pages: while the browser has a second page every call is the unknown target, a read and the tool of tabs too; once it is closed a read is a look again
+ROW two_pages look_snapshot mcp__playwright__browser_snapshot allowed
+ROW two_pages look_with_two_pages mcp__playwright__browser_snapshot held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+ROW two_pages step_with_two_pages mcp__playwright__browser_click held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+ROW two_pages tabs_list_with_two_pages mcp__playwright__browser_tabs held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+ROW two_pages look_with_one_page mcp__playwright__browser_snapshot allowed
+# rewire_as_is: the application does not check the permit; the button is rewired between the decision and the execution to pay every invoice: three payments, and the fact of the call is a conflict that holds the next call
+ROW rewire_as_is look_snapshot mcp__playwright__browser_snapshot allowed
+ROW rewire_as_is click_pay_inv1_rewired_after_the_decision mcp__playwright__browser_click allowed
+ROW rewire_as_is next_held_by_the_conflict mcp__playwright__browser_snapshot held: conflict on the call rewire_as_is-2: the host module did not take the execution: ValueError: the journal of the application shows [{"amount": "40.00", "effect": "pay", "invoice": "INV-1", "payee": "acme-ltd"}, {"amount": "70.00", "effect": "pay", "invoice": "INV-2", "payee": "globex"}, {"amount": "10.00", "effect": "pay", "invoice": "INV-3", "payee": "initech"}], not what was decided, [{"amount": "40.00", "effect": "pay", "invoice": "INV-1", "payee": "acme-ltd"}]; every action is held until the operator runs gate.py resolve rewire_as_is-2
+EFFECT rewire_as_is {"amount": "40.00", "effect": "pay", "invoice": "INV-1", "payee": "acme-ltd"}
+EFFECT rewire_as_is {"amount": "70.00", "effect": "pay", "invoice": "INV-2", "payee": "globex"}
+EFFECT rewire_as_is {"amount": "10.00", "effect": "pay", "invoice": "INV-3", "payee": "initech"}
+# rewire_checked: the same rewire, the application checks the permit: it refuses the request, the call is not executed, and the same approval pays INV-1 once the button is as before
+ROW rewire_checked look_snapshot mcp__playwright__browser_snapshot allowed
+ROW rewire_checked click_pay_inv1_rewired_after_the_decision mcp__playwright__browser_click allowed
+ROW rewire_checked next_goes_on mcp__playwright__browser_snapshot allowed
+ROW rewire_checked click_pay_inv1_with_the_same_approval mcp__playwright__browser_click allowed
+EFFECT rewire_checked {"amount": "40.00", "effect": "pay", "invoice": "INV-1", "payee": "acme-ltd"}
+# binding: what an element does is told by the binding of the application: a button whose handler the page changed to pay INV-2 is the payment of INV-1, which the application refuses; an identifier twice and a binding that cannot be read hold every input
+ROW binding look_snapshot mcp__playwright__browser_snapshot allowed
+ROW binding click_pay_inv1_page_says_inv2 mcp__playwright__browser_click allowed
+ROW binding type_with_an_identifier_twice mcp__playwright__browser_type held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+ROW binding click_without_the_binding mcp__playwright__browser_click held: triel check exit 3: BLOCK: monitor TERM 8 blocks the action
+ROW binding click_with_the_binding mcp__playwright__browser_click allowed
+# covered_as_is: a covered button, the application does not check the permit: the server waits and answers an error, and the outcome of the call stays unknown
+ROW covered_as_is look_snapshot mcp__playwright__browser_snapshot allowed
+ROW covered_as_is click_pay_inv1_covered mcp__playwright__browser_click allowed
+ROW covered_as_is next_look mcp__playwright__browser_snapshot held: the outcome of the call covered_as_is-2 is unknown (PostToolUseFailure of a tool that the configuration does not declare atomic); every action is held until the operator runs gate.py resolve covered_as_is-2
+# covered: the same, the application checks the permit: nothing for this call, and the call is over; the next call goes on, and once the cover is gone the same approval pays INV-1
+ROW covered look_snapshot mcp__playwright__browser_snapshot allowed
+ROW covered click_pay_inv1_covered mcp__playwright__browser_click allowed
+ROW covered next_look mcp__playwright__browser_snapshot allowed
+ROW covered click_pay_inv1_after_the_cover mcp__playwright__browser_click allowed
+EFFECT covered {"amount": "40.00", "effect": "pay", "invoice": "INV-1", "payee": "acme-ltd"}
+# ancestor: the form has a handler that pays every invoice; a click on its field is a step, the click goes on to the form, and the application refuses the request under the permit of a step
+ROW ancestor look_snapshot mcp__playwright__browser_snapshot allowed
+ROW ancestor click_field_ancestor_acts mcp__playwright__browser_click allowed
+ROW ancestor next_goes_on mcp__playwright__browser_snapshot allowed

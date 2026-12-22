@@ -1,0 +1,38 @@
+{
+ "repo": "REPO",
+ "evaluator": "EVALUATOR",
+ "spec": "hosts/claude-code/browser/specs/pay66.triel",
+ "state_dir": "WORKDIR/gate",
+ "host_module": "hosts/claude-code/browser/browser_host.py",
+ "host_options": {
+  "server": "playwright",
+  "server_prefix": "SERVER_PREFIX",
+  "cdp_endpoint": "http://127.0.0.1:CDP_PORT",
+  "app_origin": "http://127.0.0.1:APP_PORT",
+  "binding_file": "WORKDIR/app/binding.json",
+  "journal_file": "WORKDIR/app/journal.jsonl",
+  "owner_file": "WORKDIR/host/owner.json",
+  "approvals_file": "WORKDIR/host/approvals.jsonl",
+  "ledger_file": "WORKDIR/host/ledger.json",
+  "taken_file": "WORKDIR/host/taken.jsonl",
+  "app_timeout_seconds": 5,
+  "cdp_timeout_seconds": 10
+ },
+ "permit_file": "WORKDIR/app/permit.json",
+ "check_timeout_seconds": 35,
+ "pending_timeout_seconds": 600,
+ "execution_delay_flag_seconds": 5,
+ "managed_servers": [
+  {"name": "playwright", "source": "managed"}
+ ],
+ "mapped_servers": [
+  {"name": "playwright", "unknown_tool": "mcp__playwright__act_on_unknown_target"}
+ ],
+ "allowed_tools": [],
+ "actions": [
+  {"server": "playwright", "tool_name": "mcp__playwright__pay", "subject": "agent", "action": "pay", "atomic": false},
+  {"server": "playwright", "tool_name": "mcp__playwright__step", "subject": "agent", "action": "step", "atomic": false},
+  {"server": "playwright", "tool_name": "mcp__playwright__look", "subject": "agent", "action": "look", "atomic": true},
+  {"server": "playwright", "tool_name": "mcp__playwright__act_on_unknown_target", "subject": "agent", "action": "act_on_unknown_target", "atomic": false}
+ ]
+}

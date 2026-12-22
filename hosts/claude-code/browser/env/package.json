@@ -1,0 +1,9 @@
+{
+  "name": "triel-browser-env",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The Playwright MCP server of the example hosts/claude-code/browser, pinned; installed outside the repository by setup.sh",
+  "dependencies": {
+    "@playwright/mcp": "0.0.87"
+  }
+}

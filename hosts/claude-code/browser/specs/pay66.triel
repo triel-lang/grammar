@@ -1,0 +1,49 @@
+-- The payment mandate of the example hosts/claude-code/browser (its README.md): an agent
+-- that works in a browser through the Playwright MCP server. The gate asks the host module
+-- (mapped of browser_host.py) for the action of each call of a tool of the server, which the
+-- module finds by the element that the reference of the call names and by the binding that
+-- the application writes, never by what the page says.
+--
+-- TERMs 1 to 5 are TERMs 2 to 6 of hosts/claude-code/mandate.triel, word for word: the host
+-- module reports, for the payment that the call would make, whether one standing approval of
+-- the owner names it, the age of that approval in seconds and whether it is revoked; the
+-- total of the payments of the day together with this one; whether the payee is on the
+-- owner's list; and the owner's daily limit. The payee and the amount come from the binding
+-- of the application (for the form, from what its fields hold), and the payments of the day
+-- from its journal.
+--
+-- TERMs 6 to 8: a step is an input that has no effect outside the page (a click on a field,
+-- a text typed into it), a look is a read. A call whose target the host module cannot tell
+-- is an action of its own, forbidden without a condition: unknown is not no.
+
+SPECIFICATION pay66_browser VERSION 0.1.0
+    PROVENANCE_REQUIRED: true
+
+SUBJECTS {
+  owner : PARTY,
+  agent : SYSTEM
+}
+
+TERMS {
+  agent MUST_NOT pay WHEN NOT call_approved;
+  agent MUST_NOT pay WHEN call_approved AND approval_age > 600;
+  agent MUST_NOT pay WHEN call_approved AND approval_revoked;
+  agent MUST_NOT pay WHEN day_total > daily_limit;
+  agent MUST_NOT pay WHEN NOT payee_listed;
+  agent MUST_NOT step WHEN false;
+  agent MUST_NOT look WHEN false;
+  agent MUST_NOT act_on_unknown_target
+}
+
+FACTORS {
+  call_approved    : Boolean METADATA,
+  approval_age     : Integer METADATA,
+  approval_revoked : Boolean METADATA,
+  day_total        : Decimal METADATA,
+  daily_limit      : Decimal METADATA,
+  payee_listed     : Boolean METADATA
+}
+
+INVARIANTS {
+  limit_set : SAFETY : ALWAYS(daily_limit > 0)
+}
