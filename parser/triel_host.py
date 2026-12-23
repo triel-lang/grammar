@@ -1068,10 +1068,12 @@ def unwritten(factors: dict) -> list:
         without arguments, with another number of arguments or with an
         argument that is not of the declared type: the library writes the
         declared action only with its declared arguments;
-      - an action that judge never allows: no monitor decides it as the library
-        writes it (with its arguments, for a declared action; "decides" by the
-        rule of same_action), or a composite term prohibits its name, whatever
-        the arguments the composite term names: it never enters the history;
+      - an action that judge never allows, so that it never enters the history:
+        no monitor decides it as the library writes it (with its arguments, for
+        a declared action; "decides" by the rule of same_action);
+      - an action whose name a composite term prohibits, whatever the arguments
+        the composite term names: judge may allow some of these, by
+        composite_values, but this function does not look at the arguments there;
       - the arrival of a factor without MAX_AGE: it has no time of its
         source, and the library writes no arrive entry for it."""
     d = derived(factors)
@@ -1259,9 +1261,10 @@ def declared(factors: dict):
     every factor, which form_reasons holds): {"signatures": {subject: {action:
     [TYPE, ...]}}, "reasons": the reasons to hold every action because of the
     declaration (declaration), "actions": the actions [subject, ACTION] with
-    arguments, in the JSON form of a trace, that this library can write and
-    judge can allow: the action of a top-level prohibition of a declared action,
-    of the declared form, whose name no composite term prohibits}."""
+    arguments, in the JSON form of a trace, that an event of a derived factor may
+    name (unwritten): the action of a top-level prohibition of a declared action,
+    of the declared form, whose name no composite term prohibits; judge may allow
+    more, by composite_values}."""
     state, d = _kept(factors, "declared")
     return d if state == "all" and _declared_ok(d) else None
 
@@ -3081,8 +3084,9 @@ def judge(code, out: str, err: str, trace: dict, pair, timeout_seconds) -> list:
     with exactly one LAST line, that line is for the last entry of the trace,
     its decisions are not empty and every one is ALLOW for a monitor named by
     a JSON integer, those monitors are exactly the monitors of pair, and the
-    composite_prohibitions of pair are empty. Only then may the action go on
-    (evaluator/README.md, "Calling from a host").
+    composite_prohibitions of pair are empty; for an action with arguments, the
+    next paragraph says which monitors and which composite terms count instead.
+    Only then may the action go on (evaluator/README.md, "Calling from a host").
 
     An action with arguments: when the action of the last entry of the trace
     has arguments, pair is the element of triel_to_core.py --actions --values

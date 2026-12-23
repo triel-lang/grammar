@@ -5,16 +5,21 @@
 # (the build and the lint of the copy for the Archive of Formal Proofs that
 # tools/make_afp_copy.sh writes); in evaluator.yml, the tests of the command
 # line of the parser (parser/test_parser_cli.py), the check of the corpus of
-# the translator (parser/test_corpus.py), the test of the documentation for
-# AI agents (parser/test_skill.py), the tests of the trace of a host
+# the translator (parser/test_corpus.py), the test of the documentation for AI
+# agents (parser/test_skill.py), the tests of the trace of a host
 # (parser/test_host.py) and of the adapter for Claude Code
-# (hosts/claude-code/test_gate.py), the tests of the checks of CI
-# (tools/test_ci61.sh), the check of the workflow files
+# (hosts/claude-code/test_gate.py, test_gate_args.py and test_gate_mapped.py),
+# the job check-desktop (the tests, the cases, the scripted run and the time of
+# the example of a desktop, hosts/claude-code/desktop), the tests of the checks
+# of CI (tools/test_ci61.sh), the check of the workflow files
 # (tools/check_workflows.py) and the check of the imports of the code that a
-# host runs (tools/check_no_network.py, with its tests); in
-# parse-examples.yml, the check that the version of Unicode of its Python is
-# the one formal/core/CORE.md names and the check of hidden characters in the
-# files of the repository (tools/check_hidden_characters.py, with its tests).
+# host runs (tools/check_no_network.py, with its tests); in parse-examples.yml,
+# the check that the table of hidden characters parser/hidden_characters.txt is
+# what tools/make_hidden_table.py makes and has the version of Unicode that
+# formal/core/CORE.md names, the check of hidden characters in the files of the
+# repository (tools/check_hidden_characters.py, with its tests) and the job
+# hidden-table (tools/test_hidden_table.py on Python 3.10, 3.11, 3.12 and
+# 3.13).
 # Then build
 # the session of the theorems cited in the paper (and further ones) and print
 # a summary. All numbers in the summary are computed by this run.

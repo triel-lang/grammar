@@ -149,11 +149,15 @@ sc("probe_written_block", [(t("06:00:00"), A, {}, None),
 PROBE = {"probe_written_block": S.pop("probe_written_block")}
 
 out_dir = workdir("migration_bitcoin")
-# Every written outcome is one of the words the checks read; another word would be skipped.
+# Every action has a written outcome, one of the words the checks read: another word, or none, would
+# be skipped. An activation and a tick have none: no monitor decides them.
 for _name, _s in list(S.items()) + list(PROBE.items()):
-    for _e in _s["entries"]:
-        if _e[3] not in (None, "ALLOW", "BLOCK", "FORCED"):
-            print(f"FAIL {_name}: the outcome {_e[3]!r} is not ALLOW, BLOCK or FORCED"); sys.exit(1)
+    for _tm, _ev, _facts, _exp in _s["entries"]:
+        if _ev in ("activate", "tick"):
+            if _exp is not None:
+                print(f"FAIL {_name}: the outcome {_exp!r} of {_ev}, which no monitor decides; write None"); sys.exit(1)
+        elif _exp not in ("ALLOW", "BLOCK", "FORCED"):
+            print(f"FAIL {_name}: the outcome {_exp!r} of {_ev} is not ALLOW, BLOCK or FORCED"); sys.exit(1)
 S = select(S, PROBE)
 fails, results = 0, []
 for name, s in S.items():
