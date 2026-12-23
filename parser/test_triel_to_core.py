@@ -112,6 +112,19 @@ def test_not_equal_is_visible():
     assert '(not (eq (name (path "g")) (const (str "x"))))' in c
 
 
+# NOT is the keyword only as a word of its own: a name that begins with NOT is a
+# name, whether or not the rest of it is declared too (section 11 of the EBNF).
+@pytest.mark.parametrize("name, other", [("NOTIFIED", "IFIED"), ("NOTIFIED", "f"), ("NOT1", "f")])
+@pytest.mark.parametrize("cond, expected", [
+    ("@", '(always (eq (name (path "@")) (const (bool true))))'),
+    ("NOT @", '(always (not (eq (name (path "@")) (const (bool true)))))'),
+])
+def test_name_that_begins_with_not_is_a_name(cond, expected, name, other):
+    c = core(spec(invariants=f"i : ALWAYS({cond.replace('@', name)})",
+                  factors=f"{name} : Boolean METADATA, {other} : Boolean METADATA"))
+    assert expected.replace("@", name) in c
+
+
 def test_decimal_literal_is_exact():
     c = core(spec(invariants="i : ALWAYS(g >= 12.50)", factors="g : Decimal METADATA"))
     assert '(factor "g" (prim decimal) (none))' in c

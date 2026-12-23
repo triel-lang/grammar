@@ -306,7 +306,10 @@ expr: implication_expr | if_expr | let_expr
 implication_expr: disjunction_expr ("IMPLIES" implication_expr)?
 disjunction_expr: conjunction_expr ("OR" conjunction_expr)*
 conjunction_expr: negation_expr ("AND" negation_expr)*
-negation_expr: "NOT" negation_expr | comparison_expr
+// NOT is the keyword only when no letter, digit or underscore follows it: a name
+// that begins with NOT, such as NOTIFIED, is an identifier (section 11 of the EBNF).
+negation_expr: NOT_KEYWORD negation_expr | comparison_expr
+NOT_KEYWORD: /NOT\b/
 comparison_expr: arithmetic_expr (comparison_op arithmetic_expr)?
 arithmetic_expr: mul_expr (ADD_OP mul_expr)*
 ADD_OP: "+" | "-"
