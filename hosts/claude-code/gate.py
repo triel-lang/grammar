@@ -92,6 +92,23 @@ A state.json that does not know a call that log.jsonl records as executed is
 older than its journal, put back from an earlier copy: every command that reads
 the state is held (journal_ahead).
 
+The journal does not show every older copy, so every state is written twice, the
+same bytes, with the number of its update: state_dir/state.json and the last
+state, STATE_DIR.last/state.json, in a folder beside state_dir (save_state,
+last_path). A state.json of an earlier update than the last state is an older
+copy: every command and every event after a call is held, and the reason says
+where the last state is (load_state). So are they beside a last state that is
+not there, is no state of the gate or is of another activation. resolve alone
+works on the last state, and says so on standard output. The marks of the events
+have their copies in STATE_DIR.last/unrecorded (copy_mark), which hold as the
+marks do, and a state_dir that is gone whole beside a last state is a lost
+state (state_lost).
+
+A PostToolUse whose tool_response is an object with isError, with any value but
+false, does not say whether the call did anything: with the tool and the input of
+PreToolUse it leaves the outcome of the call unknown, the host module is asked,
+and the operator decides (record, error_answer).
+
 Exit code: 0 lets the call go on to the permission flow of Claude Code, with
 nothing on standard output, or a command succeeded. 2 gives the reason on
 standard error: before a call (pre) the call is held, and the first line is
@@ -146,6 +163,11 @@ class Held(Exception):
     def __init__(self, reasons):
         super().__init__("; ".join(reasons))
         self.reasons = list(reasons)
+
+
+class Older(Held):
+    """state.json is an older copy: the last state, the one beside state_dir, is of
+    a later update (load_state). pre gives the reason of a mark before it."""
 
 
 class LongInteger:
@@ -228,6 +250,12 @@ def run(argv, ctx) -> int:
         def error(self, message):  # the reason on the first line, as for any refusal
             raise Held([f"the arguments: {message}"])
 
+        def print_help(self, file=None):
+            # The help that argparse prints for -h beside another argument, before it
+            # exits 0: nothing is printed, whatever the length of the help, so that
+            # nothing of it is on standard output when the command exits 2.
+            pass
+
     ap = Arguments(prog="gate.py", description=__doc__,
                    formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=list(COMMANDS))
@@ -243,7 +271,7 @@ def run(argv, ctx) -> int:
     if argv == ["-h"] or argv == ["--help"]:
         # Help only as the only argument: with any other, argparse's help would exit 0 and
         # let the call of a hook go on. A help that cannot be written is a failure: 2.
-        ap.print_help()
+        argparse.ArgumentParser.print_help(ap)
         sys.stdout.flush()
         return 0
     args = ap.parse_args(argv)
@@ -798,9 +826,12 @@ def marked_entry(cfg, tid, unknown):
     mapped server holds: that of the kept mapping of its record (kept_entry) in the
     state as it is read before the lock (pending, unknown, not executed, or in the
     history), or unknown, the entry of the unknown_tool of its server, when there
-    is no state, no such record, or the state cannot be read."""
+    is no state, no such record, or the state cannot be read. Without the lock,
+    beside a process that writes, state.json can be read from before an update and
+    the state beside from after it, which looks like an older copy: the last state
+    is read (load_state with last), the one that knows the call."""
     try:
-        st = load_state(cfg)
+        st = load_state(cfg, last=True)
         if st is None:
             return unknown
         rec, _ = find(st, tid)
@@ -983,22 +1014,30 @@ def empty_state():
 
 
 # A state written before the gate kept the breaches has no key breaches; it is read
-# as a state with an empty list.
-OPTIONAL_STATE_KEYS = ("breaches",)
+# as a state with an empty list. One written before the gate kept the number of its
+# update has no key update; it is read as a state of update 0.
+OPTIONAL_STATE_KEYS = ("breaches", "update")
 
 
-def load_state(cfg):
-    """The state, or None when there is none. A state has the keys of empty_state
-    and, when it was activated by a gate that keeps the mapping of the activation,
-    the key mapping: a list of objects with the keys of MAPPING_KEYS; and, when
-    the configuration of the activation had mapped servers, the key
+def last_path(cfg):
+    """The path of the last state, the second place of the state of the mandate:
+    state.json in the folder beside state_dir with the name of state_dir and
+    .last. No folder is made."""
+    from pathlib import Path
+    d = Path(cfg["state_dir"])
+    return d.with_name(d.name + ".last") / "state.json"
+
+
+def read_state(p):
+    """The state in the file p, read and checked. A state has the keys of
+    empty_state and, when it was activated by a gate that keeps the mapping of the
+    activation, the key mapping: a list of objects with the keys of MAPPING_KEYS;
+    and, when the configuration of the activation had mapped servers, the key
     mapped_servers: a list, not empty, of objects with the keys of
-    MAPPED_SERVER_KEYS. A state that is older than its journal is held with
-    STALE (journal_ahead), for every command that reads the state."""
+    MAPPED_SERVER_KEYS; and the key update, the number of its update, an integer
+    from 0 up (0 for a state without the key, written by a gate that did not keep
+    it). Any other JSON value is not a state of the gate (Held)."""
     import json
-    p = state_dir(cfg) / "state.json"
-    if not p.exists():
-        return None
     st = json.loads(p.read_text(encoding="utf-8"))
     keys = set(empty_state()) - set(OPTIONAL_STATE_KEYS)
     if not (isinstance(st, dict)
@@ -1006,12 +1045,56 @@ def load_state(cfg):
                                                        keys | {"mapping", "mapped_servers"})
             and ("mapping" not in st or mapping_ok(st["mapping"]))
             and ("mapped_servers" not in st or mapped_servers_ok(st["mapped_servers"]))
-            and ("breaches" not in st or breaches_ok(st["breaches"]))):
+            and ("breaches" not in st or breaches_ok(st["breaches"]))
+            and type(st.get("update", 0)) is int and st.get("update", 0) >= 0):
         raise Held([f"the state {p} is not a state of the gate"])
     st.setdefault("breaches", [])
+    st.setdefault("update", 0)
+    return st
+
+
+def load_state(cfg, last=False):
+    """The state, or None when there is no state.json (read_state). A state that is
+    older than its journal is held with STALE (journal_ahead), for every command
+    that reads the state. Then state.json is compared with the last state, the one
+    beside state_dir (last_path), which save_state writes with every update:
+      - no state beside: held with NO_LAST, since state.json may be an older copy;
+        a state of update 0, of a gate that wrote no second state, passes, and its
+        first update writes the one beside;
+      - the one beside is not a state of the gate: held; one that cannot be opened
+        is a failure of the gate, and is never passed over;
+      - the two are of two activations: held with OTHER_LAST;
+      - the one beside is of a later update: state.json is an older copy, put back
+        from an earlier one, which would count the limits without the calls made
+        since. Held with OLDER (Older); with last, the state beside is returned.
+      - else state.json.
+    All but the last hold every command and every event after a call, with last
+    too: an event recorded on an older copy would write it in both places, and the
+    calls made since would be lost. Only resolve, and marked_entry, which writes
+    nothing, read with last: the outcome that the operator gives goes into the
+    last state."""
+    p = state_dir(cfg) / "state.json"
+    if not p.exists():
+        return None
+    st = read_state(p)
     ahead = journal_ahead(cfg, st)
     if ahead is not None:
         raise Held([STALE.format(ahead)])
+    q = last_path(cfg)
+    try:
+        beside = read_state(q) if q.exists() else None
+    except ValueError:
+        raise Held([f"the state {q} is not a state of the gate"]) from None
+    if beside is None:
+        if st["update"] > 0:
+            raise Held([NO_LAST.format(q)])
+        return st
+    if beside["activation"] != st["activation"]:
+        raise Held([OTHER_LAST.format(q)])
+    if beside["update"] > st["update"]:
+        if not last:
+            raise Older([OLDER.format(st["update"], q, beside["update"])])
+        return beside
     return st
 
 
@@ -1019,6 +1102,16 @@ def load_state(cfg):
 EXECUTED_EVENTS = ("executed", "executed by the host module")
 STALE = ("the state of the mandate is older than its journal: log.jsonl records the call {} as "
          "executed, and state.json does not know it; put back the last state.json")
+# The reasons of load_state on state.json and the last state, {1} or {0}, and the line of resolve.
+OLDER = ("the state of the mandate is an older copy: state.json is of update {0}, and the last "
+         "state, {1}, is of update {2}; copy {1} to state.json")
+NO_LAST = ("the last state of the mandate, {0}, is not there, so state.json may be an older copy; "
+           "put it back, or, if state.json is the last state, copy state.json to it, in a folder "
+           "that the hook can write, as state_dir is")
+OTHER_LAST = ("state.json and {0} are of two activations; put the last state of this mandate in "
+              "both places, or begin a new state_dir")
+TAKEN = ("state.json is of update {0}, an older copy: resolve works on the last state, {1}, of "
+         "update {2}")
 
 
 def journal_ahead(cfg, st):
@@ -1071,24 +1164,34 @@ def mapping_ok(x) -> bool:
 
 
 def save_state(cfg, st, then=None):
-    """Write the state whole and sync its folder; then call then (the marks of
-    the events that the state records are removed there); then write the lines
-    of the journal of this update (later). A state with a value that JSON or
-    UTF-8 cannot write is refused before the file is opened, and the file stays
-    as it was."""
+    """Write the state whole, twice and the same bytes: state_dir/state.json, and
+    the last state beside state_dir (last_path), in a folder made with mode 0o700.
+    The state gets the number of its update, the one before it plus one; the
+    activation is update 1. Both are first written whole to state.json.tmp in
+    their folders and synced; then state.json takes its place, then the one
+    beside, and each folder is synced. So a write that fails leaves both states as
+    they were, and a process stopped between the two leaves the later state in
+    state_dir. A rename that fails, of the one beside too, is a failure of the
+    gate. Then call then (the marks of the events that the state records are
+    removed there); then write the lines of the journal of this update (later). A
+    state with a value that JSON or UTF-8 cannot write is refused before a file is
+    opened, and the files stay as they were."""
     import json
     import os
     lines = LATER[:]
     LATER.clear()
+    st["update"] = st.get("update", 0) + 1
     data = json.dumps(st, ensure_ascii=False, indent=1, allow_nan=False).encode("utf-8")
-    d = state_dir(cfg)
-    tmp = d / "state.json.tmp"
-    with open(tmp, "wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, d / "state.json")
-    sync_dir(d)
+    both = (state_dir(cfg) / "state.json", last_path(cfg))
+    for p in both:
+        p.parent.mkdir(mode=0o700, exist_ok=True)
+        with open(p.with_name("state.json.tmp"), "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+    for p in both:  # state.json, then the one beside
+        os.replace(p.with_name("state.json.tmp"), p)
+        sync_dir(p.parent)
     if then is not None:
         then()
     for at, fields in lines:  # the journal of this update, once the state is written
@@ -1212,19 +1315,56 @@ class Mark:
 
 
 def create_mark(cfg, event, fields):
-    """The mark of an event after a call, created whole: its fields (MARK_KEYS)
-    as one JSON object, written with ensure_ascii and allow_nan=False to a
-    temporary file unrecorded/.tmp-SUFFIX that this process locks with flock,
-    synced, then linked to the name of the mark; the lock belongs to the inode
-    and stays on the mark. Returns the Mark, or None when the mark of this event
-    of the call is there already (it is left as it is); raises OSError or
-    ValueError when it cannot be created, also on a filesystem without hard
-    links."""
+    """The mark of an event after a call, in state_dir/unrecorded, created whole
+    (own_mark). Returns the Mark, or None when the PermissionDenied of the call has
+    its mark already (it is left as it is); raises OSError or ValueError when it
+    cannot be created, also on a filesystem without hard links."""
+    return own_mark(state_dir(cfg) / "unrecorded", event, fields)
+
+
+def copy_mark(cfg, event, fields):
+    """The copy of the mark of an event after a call, in STATE_DIR.last/unrecorded,
+    the folder of the marks beside the last state (last_path), made as the mark
+    is (own_mark): a state_dir put back from a copy made before the mark does not
+    take it away. Returns the Mark of the copy, or None: when there is no folder
+    STATE_DIR.last (it is not made here), when that folder cannot be looked at,
+    when the copy cannot be made, and when the PermissionDenied of the call has its
+    copy already. It never raises OSError or ValueError: the event goes on with
+    its mark alone."""
+    try:
+        d = last_path(cfg).parent
+        if not d.is_dir():
+            return None
+        return own_mark(d / "unrecorded", event, fields)
+    except (OSError, ValueError):
+        return None
+
+
+def own_mark(d, event, fields):
+    """A mark in the folder d under the name of the event (new_mark), or, when a mark
+    of that name is there, made by another event of the call, under a name of its
+    own for a PostToolUse or a PostToolUseFailure, EVENT-<16 hexadecimal digits> at
+    random; a PermissionDenied that finds its mark makes none (None)."""
+    mark = new_mark(d, event, fields)
+    if mark is None and event in ("post", "failure"):  # a mark of another event is there
+        import secrets
+        mark = new_mark(d, f"{event}-{secrets.token_hex(8)}", fields)
+    return mark
+
+
+def new_mark(d, event, fields):
+    """A mark in the folder d, which is made with mode 0o700 when it is not there,
+    created whole: its fields (MARK_KEYS) as one JSON object, written with
+    ensure_ascii and allow_nan=False to a temporary file .tmp-SUFFIX of d that
+    this process locks with flock, synced, then linked to the name of the mark;
+    the lock belongs to the inode and stays on the mark. Returns the Mark, or None
+    when a mark of this name is there already (it is left as it is); raises
+    OSError or ValueError when it cannot be created, also on a filesystem without
+    hard links."""
     import fcntl
     import json
     import os
     import secrets
-    d = state_dir(cfg) / "unrecorded"
     d.mkdir(mode=0o700, exist_ok=True)
     data = json.dumps(fields, ensure_ascii=True, allow_nan=False).encode("ascii")
     path = d / mark_name(fields["tool_use_id"], event)
@@ -1327,31 +1467,45 @@ def mark_fields(data, name):
 
 
 def marks(cfg, tid=None):
-    """The marks in state_dir/unrecorded, of the call tid or of every call: each
-    {"name", "path", "event", "live", "fields"} (fields None when the mark cannot
-    be read), the readable ones by came, then by name, then the others by name.
-    Only a name <64 hexadecimal digits>.<post|failure|denied>, or
+    """The marks of the call tid or of every call, in state_dir/unrecorded and, their
+    copies (copy_mark), in STATE_DIR.last/unrecorded: each {"name", "paths",
+    "event", "live", "fields"} (fields None when the mark cannot be read), the
+    readable ones by came, then by name, then the others by name. A mark and a
+    copy that have the same fields are one mark, with its two paths, the mark
+    first; a copy without its mark is a mark, and holds as one. The same name does
+    not make them one: with two fields they are two events of the call, and when
+    one of the two cannot be read, nothing shows that they are of one event, so
+    each counts. Only a name <64 hexadecimal digits>.<post|failure|denied>, or
     <64 hexadecimal digits>.<post|failure>-<16 hexadecimal digits>, is a mark; a
     mark that is removed while it is read is left out."""
     import os
     import re
-    d = state_dir(cfg) / "unrecorded"
-    if not os.path.lexists(d):
-        return []
     pattern = re.compile(r"[0-9a-f]{64}\.(?:(post|failure)(?:-[0-9a-f]{16})?|(denied))")
     prefix = None if tid is None else mark_name(tid, "")
     found = []
-    for name in os.listdir(d):
-        m = pattern.fullmatch(name)
-        if m is None or (prefix is not None and not name.startswith(prefix)):
+    for d in (state_dir(cfg) / "unrecorded", last_path(cfg).parent / "unrecorded"):
+        own = found[:]  # none for the marks; for the copies, the marks of state_dir
+        if not os.path.lexists(d):
             continue
-        try:
-            live, data = probe_mark(d / name)
-        except FileNotFoundError:
-            continue
-        found.append({"name": name, "path": d / name, "event": EVENTS[m.group(1) or m.group(2)],
-                      "live": live,
-                      "fields": mark_fields(data, name)})
+        for name in sorted(os.listdir(d)):
+            m = pattern.fullmatch(name)
+            if m is None or (prefix is not None and not name.startswith(prefix)):
+                continue
+            try:
+                live, data = probe_mark(d / name)
+            except FileNotFoundError:
+                continue
+            fields = mark_fields(data, name)
+            # A copy is of the first mark with its fields that has no copy yet.
+            twin = [k for k in own if len(k["paths"]) == 1 and (
+                fields is not None and k["fields"] == fields)]
+            if twin:
+                twin[0]["paths"].append(d / name)
+                twin[0]["live"] = twin[0]["live"] or live
+                continue
+            found.append({"name": name, "paths": [d / name],
+                          "event": EVENTS[m.group(1) or m.group(2)], "live": live,
+                          "fields": fields})
     readable = sorted((k for k in found if k["fields"] is not None),
                       key=lambda k: (k["fields"]["exact"], k["name"]))
     return readable + sorted((k for k in found if k["fields"] is None), key=lambda k: k["name"])
@@ -1370,11 +1524,16 @@ def mark_reason(k) -> str:
 
 
 def remove_marks(ks):
+    """Remove the marks ks, each with its copy, and sync their folders."""
     import os
+    folders = []
     for k in ks:
-        os.unlink(k["path"])
-    if ks:
-        sync_dir(ks[0]["path"].parent)
+        for p in k["paths"]:
+            os.unlink(p)
+            if p.parent not in folders:
+                folders.append(p.parent)
+    for d in folders:
+        sync_dir(d)
 
 
 # --- The specification and the host module -------------------------------------
@@ -1502,7 +1661,13 @@ def pre(cfg, hook, h, now) -> int:
     m, mod, mapping, named = info, None, None, {}
     with locked(cfg, waits=1):
         h = now()
-        st = load_state(cfg)
+        try:
+            st = load_state(cfg)
+        except Older as e:  # with a mark, resolve of its call is the way on: its reason first
+            ks = marks(cfg)
+            if ks:
+                raise Held([mark_reason(ks[0])] + e.reasons)
+            raise
         if st is None or st["activation"] is None:
             lost = state_lost(cfg) if st is None else None
             reasons = [lost if lost is not None else
@@ -1708,31 +1873,65 @@ def write_permit(cfg, mod, call, h):
             from None
 
 
-# The reasons of an unknown outcome on which the host module is asked: a failure that
-# does not say whether the call did anything, and no event within the time.
+# The reasons of an unknown outcome on which the host module is asked: a failure or an
+# answer with an error, which do not say whether the call did anything, and no event
+# within the time.
 def asked_why(cfg, why) -> bool:
-    return why in (WHY_INTERRUPT, WHY_NOT_ATOMIC) or why == expired(cfg)
+    return why in (WHY_INTERRUPT, WHY_NOT_ATOMIC, WHY_ERROR) or why == expired(cfg)
 
 
 WHY_INTERRUPT = "PostToolUseFailure with is_interrupt"
 WHY_NOT_ATOMIC = "PostToolUseFailure of a tool that the configuration does not declare atomic"
+WHY_ERROR = "PostToolUse whose tool_response has isError"
+
+
+def error_answer(hook) -> bool:
+    """Whether the PostToolUse is an answer with an error: its tool_response is an
+    object that has the key isError with a value that is not false. A list of
+    parts, a string and no tool_response are not an error. The answer of a server
+    with an error does not say whether the call did anything."""
+    x = hook.get("tool_response")
+    return isinstance(x, dict) and x.get("isError", False) is not False
+
+
+def other_came(rec) -> bool:
+    """Whether another input or another tool came for the call of the record rec: it
+    has a post_input, and not that of an answer with an error with the input
+    decided (why is WHY_ERROR, the post_input is not null, and the two inputs are
+    equal). A post_input null counts as two inputs (late_failure writes it), also
+    for a call that was decided without an input."""
+    if "post_input" not in rec:
+        return False
+    return not (rec.get("why") == WHY_ERROR and rec["post_input"] is not None
+                and canonical(rec["post_input"]) == canonical(rec["tool_input"]))
+
+
+def module_said(rec, where) -> bool:
+    """Whether the call is recorded as not executed (where) on the word of the host
+    module: at a PostToolUse with the input of PreToolUse, by outcome, or at a
+    resolve of a conflict. The module may have said so after a PostToolUse without
+    an error, and the record does not show it."""
+    return where == "not_executed" and isinstance(rec.get("why"), str) and rec["why"].startswith(
+        ("the host module: ", "resolve --not-executed; the host module: "))
 
 
 def settle_unknown(cfg, st, h, only=None):
     """Ask outcome(fact, options) of the host module, when it has that function,
-    for every unknown call whose reason is a failure or no event in time (asked_why)
-    and that has no post_input (another input came: the operator resolves it),
-    or only for the call only. A call that the module says was not executed is
-    recorded as not executed; one it says was executed at a time not earlier than
+    for every unknown call whose reason is a failure, an answer with an error or no
+    event in time (asked_why) and for which no other input and no other tool came
+    (other_came: the operator resolves it), or only for the call only. A call that
+    the module says was not executed is recorded as not executed, and its record
+    keeps the input of an answer with an error (post_input, with answered), so that
+    another input of a later event makes two; one it says was executed at a time not earlier than
     its decision and not later than h goes into the history at that time, and
     executed of the module gets the fact. Any other answer, None, or an exception
     leaves the call unknown; the journal says why for all but None."""
     from datetime import datetime
     from decimal import Decimal
     import triel_host
-    ids = [t for t, x in st["unknown"].items()  # not with post_input: it would be asked
+    ids = [t for t, x in st["unknown"].items()  # not after another input: it would be asked
            if (only is None or t == only) and asked_why(cfg, x.get("why"))  # of the input decided
-           and "post_input" not in x]
+           and not other_came(x)]
     if not ids:
         return
     try:
@@ -1769,7 +1968,8 @@ def settle_unknown(cfg, st, h, only=None):
         if kind == "not_executed" and set(ans) <= {"outcome", "why"}:
             del st["unknown"][tid]
             why = "the host module: " + (said or "the call was not executed")
-            x = {k: v for k, v in rec.items() if k not in ("why", "post_input")}
+            x = {k: v for k, v in rec.items()
+                 if k != "why" and (k != "post_input" or "answered" in rec)}
             st["not_executed"][tid] = dict(x, why=why)
             later(h, event="not executed", tool_use_id=tid, tool_name=rec["tool_name"], why=why)
             continue
@@ -1938,10 +2138,15 @@ def unknown_data(cfg, st, tid, x, inputs, h):
 def after(cfg, hook, h, event) -> int:
     """Record the outcome of a call of a mapped tool of a managed server, or of
     any call of a mapped server (never "ignored"; mapped is not asked).
-    The mark of the event is created before the wait for the lock and removed once
-    the state with the event is written; an event that is not recorded leaves
-    its mark and a line "EVENT not recorded" in the journal, if it can be
-    written. Each PostToolUse and each PostToolUseFailure has a mark of its own:
+    The mark of the event is created before the wait for the lock, after its copy
+    beside the last state (copy_mark), and both are removed once the state with
+    the event is written, the mark first; one of the two is enough, and the event
+    goes on without a mark only when neither could be made. An event that is not
+    recorded leaves its mark, its copy and a line "EVENT not recorded" in the
+    journal, if it can be written: on a state that is an older copy, or beside a
+    last state that is not there, is no state or is of another activation
+    (load_state), as on any other failure.
+    Each PostToolUse and each PostToolUseFailure has a mark of its own:
     when a mark of the name <sha256>.post (.failure) is there, created by another
     event of the call, the mark gets the name <sha256>.post-<16 hexadecimal digits>
     (.failure-...), at random; a PermissionDenied that finds its mark makes none.
@@ -1970,19 +2175,25 @@ def after(cfg, hook, h, event) -> int:
             raise Held(reasons)
     tool_input = hook.get("tool_input")
     bad = unwritable(tool_input)
-    no_mark, mark, recorded = [], None, []
+    no_mark, made, recorded = [], [], []  # made: the copy of the mark, then the mark
     if unknown is not None:  # the subject and the action of the mark
         m = marked_entry(cfg, tid, unknown)
+
+    def forget():  # the event is recorded: its own mark goes, then its copy, and no other
+        recorded.append(True)
+        for x in reversed(made):
+            if x is not None:
+                x.remove()
+
     try:
         fields = {"tool_use_id": tid, "event": EVENTS[event], "came": triel_host.exact(h),
                   "tool_name": tool, "subject": m["subject"], "action": m["action"],
                   "tool_input": None if bad else tool_input, "input_written": bad is None}
-        mark = create_mark(cfg, event, fields)
-        if mark is None and event in ("post", "failure"):  # a mark of another event is there
-            import secrets
-            mark = create_mark(cfg, f"{event}-{secrets.token_hex(8)}", fields)
+        made.append(copy_mark(cfg, event, fields))
+        made.append(create_mark(cfg, event, fields))
     except Exception as e:  # noqa: B902 - the event goes on without its mark
-        no_mark.append(f"the mark of the event was not created: {described(e) or 'an exception'}")
+        if all(x is None for x in made):  # one of the two is enough
+            no_mark.append(f"the mark of the event was not created: {described(e) or 'an exception'}")
     try:
         if bad:
             raise Held([input_reason(bad)])
@@ -1993,20 +2204,12 @@ def after(cfg, hook, h, event) -> int:
                 if lost is not None:  # the gate may have allowed the call: its mark stays
                     raise Held([lost])
                 # Without an activation the gate allowed no call.
-                recorded.append(True)
-                if mark:
-                    mark.remove()
+                forget()
                 log(cfg, h, event=f"{event} without a state", tool_use_id=tid, tool_name=tool)
                 return 0
             stray = record(cfg, st, hook, h, event, m, tid, tool, unknown)
-
-            def written():  # the state with the event is written: its mark goes
-                recorded.append(True)
-                if mark:
-                    mark.remove()
-
             try:
-                save_state(cfg, st, then=written)
+                save_state(cfg, st, then=forget)  # the state with the event is written: its mark goes
             finally:  # a line that describes no change of the state, after those that do
                 if stray:
                     log(cfg, h, **stray)
@@ -2018,8 +2221,9 @@ def after(cfg, hook, h, event) -> int:
         note(cfg, h, event=f"{event} not recorded", tool_use_id=tid, tool_name=tool, reasons=reasons)
         raise Held(reasons) from None
     finally:
-        if mark:
-            mark.close()
+        for x in made:
+            if x is not None:
+                x.close()
 
 
 def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
@@ -2031,7 +2235,18 @@ def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
     PreToolUse is one with another input; an event of a call without a record is
     recorded as at the base, under unknown (m). For a call already in the history
     only the input is compared: another tool with the same input leaves its data
-    (README.md, "Another input than the one decided")."""
+    (README.md, "Another input than the one decided").
+    An answer with an error (error_answer), with the tool and the input of
+    PreToolUse, for a call that is pending, unknown or not executed, for which no
+    other input and no other tool came before (other_came) and which the host
+    module did not take back (module_said), does not say whether the call did
+    anything: the call becomes unknown with the reason WHY_ERROR, and the host
+    module is asked (settle_unknown). The record gets the key answered and keeps
+    the input of the answer as post_input, so that another input of a later event
+    makes two inputs. answered means that a PostToolUse came for the call: one
+    without an error that comes after it is the second one of the call, which goes
+    into the history once, with a conflict. Every other PostToolUse is recorded
+    whether its answer has an error or not."""
     import math
     from decimal import Decimal, InvalidOperation
     import triel_host
@@ -2053,7 +2268,13 @@ def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
         same = rec is not None and canonical(hook.get("tool_input")) == canonical(rec["tool_input"])
         # A call of a mapped server is also compared on its tool: the mapping was of that tool.
         same_tool = rec is None or unknown is None or tool == rec["tool_name"]
-        if where == "pending":
+        if not module_said(rec, where) and \
+                where is not None and same and same_tool and error_answer(hook) and not other_came(rec):
+            del st[where][tid]  # an answer with an error: the outcome is not known
+            st["unknown"][tid] = dict(rec, answered=True, why=WHY_ERROR, post_input=hook.get("tool_input"))
+            later(h, event="unknown", tool_use_id=tid, tool_name=rec["tool_name"], why=WHY_ERROR)
+            settle_unknown(cfg, st, h, only=tid)
+        elif where == "pending":
             del st["pending"][tid]
             if same and same_tool:  # the module may answer that it was not executed
                 execute(cfg, st, tid, rec, executed_at, hook.get("tool_input"), h, may_not=True)
@@ -2083,6 +2304,8 @@ def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
                                      "PreToolUse")
             elif not same:
                 conflict(st, tid, h, "the late PostToolUse has another input than PreToolUse")
+            elif "answered" in rec:  # the second PostToolUse of the call: it may have run twice
+                conflict(st, tid, h, "a PostToolUse came for a call already in the history")
         elif any(x["tool_use_id"] == tid for x in st["history"]):
             x = next(x for x in st["history"] if x["tool_use_id"] == tid)
             if canonical(hook.get("tool_input")) != canonical(x["tool_input"]):
@@ -2144,7 +2367,8 @@ def late_failure(cfg, st, tid, rec, where, hook, h) -> bool:
     an equal input and for a call without a record. Of an unknown call: the record
     keeps the input as post_input, or null when it has another post_input; its why
     stays. Of a call recorded as not executed: it becomes unknown again, with the
-    input as post_input. Of a call in the history: its entry loses its data
+    input as post_input, or null when its record keeps the input of an answer with
+    an error (answered): two inputs. Of a call in the history: its entry loses its data
     (unknown_data), and a conflict says that the host module took one input."""
     given = hook.get("tool_input")
     if where == "unknown":
@@ -2159,6 +2383,8 @@ def late_failure(cfg, st, tid, rec, where, hook, h) -> bool:
             return False
         del st["not_executed"][tid]
         x = {k: v for k, v in rec.items() if k != "why"}
+        if "answered" in rec:  # the input of its answer with an error, and this one
+            given = None
         st["unknown"][tid] = dict(x, why=FAILURE_AFTER_NOT_EXECUTED, post_input=given)
         later(h, event="failure with another input", tool_use_id=tid, tool_name=rec["tool_name"],
               why=FAILURE_AFTER_NOT_EXECUTED, post_input=given)
@@ -2313,6 +2539,9 @@ LOST = ("the state of the mandate is lost: log.jsonl of state_dir is that of a m
 LOST_TRACES = ("the state of the mandate is lost: state_dir/traces holds the traces of decisions of "
                "a mandate that was activated, and state.json is not there; put state.json back, or "
                "begin a new state_dir")
+LOST_LAST = ("the state of the mandate is lost: {} is the last state of a mandate that was "
+             "activated, and state_dir has no state.json; copy it to state.json, or begin a new "
+             "state_dir")
 # The events of the journal that only a mandate that was activated writes.
 ACTIVATED_EVENTS = ("activated", "allowed", "executed", "unknown", "not executed",
                     "resolved conflict", "breached")
@@ -2326,7 +2555,9 @@ def state_lost(cfg):
     else its folder traces is not empty, the reason LOST_TRACES: the journal may
     be rotated away whole, or removed with state.json, and each decision that
     reached triel check left its trace there (a call held before the check
-    leaves none). The journal is read first. A line that cannot be read does not
+    leaves none), or else the last state is there beside state_dir (last_path),
+    the reason LOST_LAST: the whole of state_dir may be gone. The journal is read
+    first. A line that cannot be read does not
     count, and the reading goes on; a journal that is missing or cannot be
     opened does not end the search, and the traces are looked at next. A folder
     traces that cannot be listed is a failure of the gate. Nothing is written,
@@ -2351,7 +2582,7 @@ def state_lost(cfg):
         pass
     if os.path.isdir(d / "traces") and os.listdir(d / "traces"):
         return LOST_TRACES
-    return None
+    return LOST_LAST.format(last_path(cfg)) if last_path(cfg).exists() else None
 
 
 def activate(cfg, now) -> int:
@@ -2411,7 +2642,12 @@ def resolve(cfg, args, h) -> int:
     PostToolUse (module_only) takes the call out of the history and records it as
     not executed, and is refused for any other conflict; --not-executed gives the
     fact of its history entry to the module, and ends the conflict only when the
-    module answers not_executed. Both then print "not executed ID: REASON"."""
+    module answers not_executed. Both then print "not executed ID: REASON".
+    resolve alone works on the last state when state.json is an older copy
+    (load_state with last): the outcome goes into the last state, and both places
+    get it. It then prints the line TAKEN on standard output first, unless it only
+    drops a mark, which reads and writes no state. Beside a last state that is not
+    there, is no state or is of another activation it is held, as every command."""
     from decimal import Decimal
     import triel_host
     tid = args.id
@@ -2439,7 +2675,12 @@ def resolve(cfg, args, h) -> int:
         return given
 
     with locked(cfg):
-        st = load_state(cfg)
+        st = load_state(cfg, last=True)
+        if st is not None and not args.drop_mark:
+            own = read_state(state_dir(cfg) / "state.json")["update"]
+            if own < st["update"]:  # the state beside was taken: the operator is told
+                print(TAKEN.format(own, last_path(cfg), st["update"]))
+                sys.stdout.flush()
         ks = marks(cfg, tid)
         live = [k for k in ks if k["live"]]
         if live:

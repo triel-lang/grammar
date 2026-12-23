@@ -162,6 +162,8 @@ class Mandate:
         if key in ACTIVATIONS:
             self.state_dir.mkdir(exist_ok=True)
             (self.state_dir / "state.json").write_text(ACTIVATIONS[key])
+            self.state_dir.with_name(self.state_dir.name + ".last").mkdir()
+            (self.state_dir.with_name(self.state_dir.name + ".last") / "state.json").write_text(ACTIVATIONS[key])
             return
         r = self.run(["activate"], now=now)
         assert r.returncode == 0, r.stderr

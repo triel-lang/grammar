@@ -639,7 +639,7 @@ def test_gate_mapped_event_without_a_record(tmp_path):
         ok(getattr(x, event)(CLICK, f"u{2 + i}", at(2 + i)))
         assert x.log()[-1] == dict(x.log()[-1], event=f"{event} for a call that is not pending",
                                    tool_use_id=f"u{2 + i}", recorded_as=None)
-    assert x.state() == before
+    assert dict(x.state(), update=None) == dict(before, update=None)
     # The marks: one without a record, one with.
     (x.state_dir / "state.json.tmp").mkdir()
     r = x.post(CLICK, "u4", at(10))

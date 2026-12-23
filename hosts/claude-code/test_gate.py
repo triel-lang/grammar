@@ -170,6 +170,8 @@ class Mandate:
         if key in ACTIVATIONS:
             self.state_dir.mkdir()
             (self.state_dir / "state.json").write_text(ACTIVATIONS[key])
+            self.state_dir.with_name(self.state_dir.name + ".last").mkdir()
+            (self.state_dir.with_name(self.state_dir.name + ".last") / "state.json").write_text(ACTIVATIONS[key])
             return
         r = self.run(["activate"], now=now)
         assert r.returncode == 0, r.stderr
@@ -5395,6 +5397,7 @@ def r9_commands(x):
     a_same = files_of(x) == before
     if a.returncode == 0:  # back to no state, and the journal of before
         (x.state_dir / "state.json").unlink()
+        shutil.rmtree(x.state_dir.with_name(x.state_dir.name + ".last"), ignore_errors=True)
         if "log.jsonl" in before:
             (x.state_dir / "log.jsonl").write_bytes(before["log.jsonl"])
         else:
@@ -5878,7 +5881,7 @@ def test_g1_an_event_of_a_lost_state_keeps_its_mark(tmp_path, copy_after, rename
     assert resolve(x, "p1", "--executed", "--at", g1_at(5, 1), now=g1_at(8)) == (0, "")
     history = x.state()["history"]
     assert [e["tool_use_id"] for e in history] == ["p1"] and mark_names(x) == []
-    if copy_after:
+    if copy_after or "update" in x.state():  # with the last state beside, p1 keeps its data
         assert history[0]["data"] == {"amount": {"dec": "0.01"}, "daily_limit": {"dec": "0.02"}}
         paid(x, "p2", 9)
     else:
@@ -5991,3 +5994,1665 @@ def test_g1_a_key_twice_in_a_file_of_the_operator_is_held(tmp_path):
     assert resolve(x, "p1", "--executed", "--at", g1_at(6, 1), "--input", str(path), now=g1_at(7)) == (0, "")
     assert [(e["tool_use_id"], e["tool_input"]) for e in x.state()["history"]] == [
         ("p1", {"to": "acme", "memo": {"n": 1, "m": 2}})]
+
+
+# --- Stage 26g2: an older copy of the state, and an answer with an error -------------------
+# The cases of the probes of the stage, with the scripted host module. Every state is written
+# twice, in state_dir and in the folder STATE_DIR.last beside it, with the number of its
+# update. The limit of each mandate is one payment a day (or one pay(1) and one pay(2) an
+# hour), so a second payment that is allowed shows a payment that the gate lost.
+
+G2_TERMS = ("agent MUST_NOT pay WHEN daily_limit < day_total;\n"
+            "  agent MUST_NOT pay WHEN needs_check AND NOT checked;\n"
+            "  agent MUST_NOT inspect WHEN daily_limit < amount;\n"
+            "  agent MUST_NOT report WHEN daily_limit < amount")
+G2_ARGS_TERMS = ("agent MUST_NOT pay(1) WHEN 1 <= n_1;\n  agent MUST_NOT pay(2) WHEN 1 <= n_2;\n"
+                 "  agent MUST_NOT inspect WHEN daily_limit < amount;\n"
+                 "  agent MUST_NOT report WHEN daily_limit < amount")
+G2_FACTORS = ("amount : Decimal METADATA,\n  daily_limit : Decimal METADATA,\n"
+              "  needs_check : Boolean METADATA")
+G2_DERIVED = ("day_total := TOTAL amount ON agent pay WITHIN 1 DAY,\n"
+              "  checked := RECENT ON agent inspect WITHIN 1 HOUR")
+G2_ARGS_DERIVED = ("n_1 := COUNT ON agent pay(1) WITHIN 1 HOUR,\n"
+                   "  n_2 := COUNT ON agent pay(2) WITHIN 1 HOUR")
+G2_CLICK, G2_TYPE = "mcp__payments__click", "mcp__payments__type"  # tools of a mapped server
+G2_MAPPED = ('\n\ndef mapped(call, options):\n    return {"tool_name": "mcp__payments__pay", '
+             '"tool_input": {"to": "acme", "amount": 0.01}}\n')
+G2_OUTCOME = {
+    "not": '\n\ndef outcome(fact, options):\n'
+           '    return {"outcome": "not_executed", "why": "no payment there"}\n',
+    "yes": '\n\ndef outcome(fact, options):\n    from datetime import datetime, timezone\n'
+           '    return {"outcome": "executed", "at": datetime(2026, 11, 13, 9, 5, 1, '
+           'tzinfo=timezone.utc)}\n',
+    # None until the file facts.jsonl.asked is there
+    "later": '\n\ndef outcome(fact, options):\n    import os\n'
+             '    if os.path.exists(options["facts"] + ".asked"):\n'
+             '        return {"outcome": "not_executed", "why": "no payment there"}\n'}
+G2_SAYS_NO = ('\n\ndef executed(fact, options):\n'
+              '    return {"outcome": "not_executed", "why": "no payment there"}\n')
+G2_OLDER = ("the state of the mandate is an older copy: state.json is of update {0}, and the last "
+            "state, {1}, is of update {2}; copy {1} to state.json")
+G2_NO_LAST = ("the last state of the mandate, {0}, is not there, so state.json may be an older copy; "
+              "put it back, or, if state.json is the last state, copy state.json to it, in a folder "
+              "that the hook can write, as state_dir is")
+G2_OTHER_LAST = ("state.json and {0} are of two activations; put the last state of this mandate in "
+                 "both places, or begin a new state_dir")
+G2_LOST_LAST = ("the state of the mandate is lost: {} is the last state of a mandate that was "
+                "activated, and state_dir has no state.json; copy it to state.json, or begin a new "
+                "state_dir")
+G2_TAKEN = ("state.json is of update {0}, an older copy: resolve works on the last state, {1}, of "
+            "update {2}")
+G2_NOT_A_STATE = "the state {} is not a state of the gate"
+G2_WHY_ERROR = "PostToolUse whose tool_response has isError"
+G2_UNKNOWN = ("the outcome of the call {0} is unknown ({1}); every action is held until the operator "
+              "runs gate.py resolve {0}")
+G2_BY_TIME = "no PostToolUse or PostToolUseFailure within 600 s"
+G2_WAITS = "waits for the outcome of the previous action, the call {}"
+G2_CONFLICT = ("conflict on the call {0}: {1}; every action is held until the operator runs gate.py "
+               "resolve {0}")
+G2_NOT_CHECKED = (2, held("triel check exit 3: BLOCK: monitor TERM 2 blocks the action"))
+G2_ERROR = {"content": [{"type": "text", "text": "timeout"}], "isError": True}
+G2_NO_ERROR = {"content": [], "isError": False}
+G2_BOB = {"to": "bob", "amount": 0.01}
+G2_EVENTS = {"pre": "PreToolUse", "post": "PostToolUse", "failure": "PostToolUseFailure",
+             "denied": "PermissionDenied"}
+# gate.py run with os.NAME (replace, link or unlink) changed: the call number N of it ends
+# the process at once with the exit code 99, before it is made; when NAME ends with "!",
+# that call fails instead.
+G2_STOP = '''import os, runpy, sys
+name, n = sys.argv[1], [int(sys.argv[2])]
+fails, name = name.endswith("!"), name.rstrip("!")
+real = getattr(os, name)
+
+
+def stop(*a, **k):
+    n[0] -= 1
+    if n[0] == 0 and fails:
+        raise OSError(5, "made by the test")
+    if n[0] == 0:
+        os._exit(99)
+    return real(*a, **k)
+
+
+setattr(os, name, stop)
+del sys.argv[:3]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+# gate.py run by a user who may not open the file PATH for reading: what the system answers
+# for a file of mode 0o200 or 0o000, and does not answer to root.
+G2_NOT_READ = '''import builtins, io, os, runpy, sys
+path, real = os.path.realpath(sys.argv[1]), builtins.open
+
+
+def refuse(file, mode="r", *a, **k):
+    if isinstance(file, (str, os.PathLike)) and os.path.realpath(file) == path \\
+            and not set(mode) & set("wxa+"):
+        raise PermissionError(13, "Permission denied", str(file))
+    return real(file, mode, *a, **k)
+
+
+builtins.open = io.open = refuse
+del sys.argv[:2]
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+
+
+def g2_run(x, args, now, stdin=""):
+    """gate.py as x.run runs it; with x.stop = (NAME, N), under G2_STOP; with x.unread = PATH,
+    under G2_NOT_READ."""
+    how = [GATE]
+    if x.stop is not None:
+        how = ["-c", G2_STOP, x.stop[0], str(x.stop[1]), GATE]
+    elif x.unread is not None:
+        how = ["-c", G2_NOT_READ, str(x.unread), GATE]
+    return subprocess.run([sys.executable, "-I"] + how + args + ["--config", str(x.config_path),
+                                                                 "--now", now],
+                          input=stdin, capture_output=True, text=True, encoding="utf-8", cwd=x.tmp)
+
+
+def g2_ok(r):
+    assert r.returncode == 0, (r.returncode, r.stderr)
+    return r
+
+
+def g2_said(r):
+    """The exit code and the first line of standard error."""
+    return r.returncode, first(r)
+
+
+G2_ACTIVATED = {}  # state.json and log.jsonl after the activation, by everything that makes them
+
+
+def g2_mandate(tmp, atomic=False, mapped=False, outcome=None, needs_check=False, args=False,
+               module="", fresh=False):
+    """A mandate with the scripted host module, activated at ACT by gate.py. Its limit is one
+    payment a day (the amount 0.01, the limit 0.01); with needs_check a payment needs an
+    inspection within the hour before it; no limit holds inspect and report. args: one pay(1)
+    and one pay(2) an hour, the argument read from /n of the input. atomic: what the
+    configuration declares for each tool. mapped: payments is a mapped server whose module
+    gives every call as the payment CENT, and report is its unknown_tool. outcome: the function
+    outcome of the module, of G2_OUTCOME; module: more text for the module. x.beside is the
+    folder STATE_DIR.last and x.last the state in it. As in Mandate.activate, the files that
+    an activation with the same specification, mapping and answers left are copied, in both
+    places, and not computed again, unless fresh."""
+    actions = [{"server": "payments", "tool_name": t, "subject": "agent", "action": a,
+                "atomic": atomic} for t, a in ((PAY, "pay"), (INSPECT, "inspect"), (REPORT, "report"))]
+    if args:
+        actions[0]["args"] = [{"pointer": "/n", "type": "Integer"}]
+    config = {"actions": actions}
+    if mapped:
+        config["mapped_servers"] = [{"name": "payments", "unknown_tool": REPORT}]
+    terms, derived = (G2_ARGS_TERMS, G2_ARGS_DERIVED) if args else (G2_TERMS, G2_DERIVED)
+    x = Mandate(tmp, terms=terms, factors=G2_FACTORS, host="scripted", config=config,
+                answers={"amount": "0.01", "daily_limit": "0.01", "needs_check": needs_check})
+    x.spec.write_text(spec_text(terms, G2_FACTORS).replace(
+        "\n\nINVARIANTS", f"\n\nDERIVED {{\n  {derived}\n}}\n\nINVARIANTS"), encoding="utf-8")
+    (x.tmp / "scripted_host.py").write_text(
+        SCRIPTED + (G2_MAPPED if mapped else "") + (G2_OUTCOME[outcome] if outcome else "") + module,
+        encoding="utf-8")
+    x.beside = x.state_dir.with_name(x.state_dir.name + ".last")
+    x.last = x.beside / "state.json"
+    x.stop = x.unread = None
+    key = (x.spec.read_text(encoding="utf-8"), json.dumps(config, sort_keys=True), needs_check)
+    if fresh or key not in G2_ACTIVATED:
+        g2_ok(g2_run(x, ["activate"], ACT))
+        G2_ACTIVATED[key] = {n: (x.state_dir / n).read_bytes() for n in ("state.json", "log.jsonl")}
+        return x
+    x.state_dir.mkdir()
+    for n, data in G2_ACTIVATED[key].items():
+        (x.state_dir / n).write_bytes(data)
+    x.beside.mkdir(mode=0o700)
+    x.last.write_bytes(G2_ACTIVATED[key]["state.json"])
+    return x
+
+
+def g2_hook(x, command, tid, now, tool=PAY, tool_input=CENT, **more):
+    """A hook of the call tid with the input of Claude Code; tool_input None is the JSON null."""
+    text = "null" if tool_input is None else json.dumps(tool_input)
+    return g2_run(x, [command], now, raw_hook(x, G2_EVENTS[command], tool, tid, text, **more))
+
+
+def g2_pre(x, tid, minute, tool=PAY, tool_input=CENT):
+    return g2_hook(x, "pre", tid, g1_at(minute), tool, tool_input)
+
+
+def g2_post(x, tid, minute, tool=PAY, response=None, tool_input=CENT):
+    """A PostToolUse at 09:MM:01 with the tool_response given; "none": without the key."""
+    more = {} if response == "none" else {"tool_response": {"ok": True} if response is None
+                                          else response}
+    return g2_hook(x, "post", tid, g1_at(minute, 1), tool, tool_input, duration_ms=5, **more)
+
+
+def g2_failure(x, tid, minute, tool=PAY, tool_input=CENT):
+    return g2_hook(x, "failure", tid, g1_at(minute, 1), tool, tool_input, error="x",
+                   is_interrupt=False)
+
+
+def g2_denied(x, tid, minute):
+    return g2_hook(x, "denied", tid, g1_at(minute, 1), **AFTER["denied"][1])
+
+
+def g2_resolve(x, tid, minute, *args):
+    return g2_run(x, ["resolve", tid, *args], g1_at(minute, 30))
+
+
+def g2_pay(x, tid, minute):
+    """The payment tid, allowed at 09:MM and executed a second later."""
+    assert g2_said(g2_pre(x, tid, minute)) == (0, "")
+    assert g2_said(g2_post(x, tid, minute)) == (0, "")
+
+
+def g2_no_lock(x, event, *a, **k):
+    """event(x, ...) while another command of the gate keeps the lock of the state: the
+    event is not recorded."""
+    import fcntl
+    wait, x.config["check_timeout_seconds"] = x.config["check_timeout_seconds"], 0.2
+    x.write_config()
+    try:
+        with open(x.state_dir / "lock", "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            r = event(x, *a, **k)
+    finally:
+        x.config["check_timeout_seconds"] = wait
+        x.write_config()
+    assert r.returncode == 2, r.stderr
+    return r
+
+
+def g2_older(x):
+    """The reason of a state.json older than the state beside it."""
+    return G2_OLDER.format(x.state()["update"], x.last,
+                           json.loads(x.last.read_text(encoding="utf-8"))["update"])
+
+
+def g2_last_to_state(x):
+    """What the reason of an older copy tells the operator to do."""
+    shutil.copy(x.last, x.state_dir / "state.json")
+
+
+def g2_marks(x, where=None):
+    """The events of the marks in the folder unrecorded of state_dir, or of where; a
+    temporary file .tmp-SUFFIX is no mark."""
+    d = (where or x.state_dir) / "unrecorded"
+    return sorted(n.split(".")[1] for n in os.listdir(d) if n[:1] != ".") if d.is_dir() else []
+
+
+def g2_folder(x, name):
+    """A copy of the whole of state_dir."""
+    shutil.copytree(x.state_dir, x.tmp / name)
+
+
+def g2_folder_back(x, name):
+    shutil.rmtree(x.state_dir)
+    shutil.copytree(x.tmp / name, x.state_dir)
+
+
+def g2_rotate(x):
+    (x.state_dir / "log.jsonl").rename(x.state_dir / "log.jsonl.1")
+
+
+def g2_history(x):
+    return [(e["tool_use_id"], e["action"]) for e in x.state()["history"]]
+
+
+def g2_inputs(x):
+    return [e["tool_input"] for e in x.state()["history"]]
+
+
+def g2_other_activation(st):
+    """The state st as a state of another activation."""
+    return dict(st, activation=dict(st["activation"], time="0"))
+
+
+def test_g2_s0_control_the_limit_and_the_last_copy_put_back(tmp_path):
+    """Controls: the limit of one payment a day holds the second payment; the state.json of
+    this moment put back byte for byte holds nothing, and the next day the payment is
+    allowed; both states are the same bytes after every update, and no mark stays. A gate
+    that holds whenever state.json was written by another hand fails here."""
+    x = g2_mandate(tmp_path, fresh=True)
+    assert x.state()["update"] == 1 and x.last.read_bytes() == state_bytes(x)
+    g2_pay(x, "p1", 5)
+    assert x.state()["update"] == 3 and x.last.read_bytes() == state_bytes(x)
+    assert g2_said(g2_pre(x, "p2", 6)) == BLOCKED_PAY
+    assert x.last.read_bytes() == state_bytes(x)
+    assert g2_marks(x) == g2_marks(x, x.beside) == []
+    put_back(x, state_bytes(x))
+    assert g2_said(g2_hook(x, "pre", "p3", "2026-11-14T10:00:00Z")) == (0, "")
+
+
+def test_g2_s1_the_copy_from_before_a_call_that_still_runs(tmp_path):
+    """The case of the stage: state.json put back from the copy made before a call that still
+    runs. The journal has no line of an execution yet, so it is not ahead; the number of the
+    update shows the older copy. The next payment is held with the reason, and pre writes no
+    line; the PostToolUse of the call is not recorded and keeps its mark and the copy of it;
+    then the reason is the mark, with the way on; resolve --executed takes the last state,
+    says so on standard output, and gives the call to the history, and the limit counts it. A
+    gate that reads the copy as the state allows a second payment and records the PostToolUse
+    of a call that it does not know, and fails here; so does one that holds the decision and
+    not the events after a call, and one whose resolve works on the older copy."""
+    x = g2_mandate(tmp_path)
+    copy = state_bytes(x)
+    g2_ok(g2_pre(x, "p1", 5))
+    put_back(x, copy)
+    older, journal = g2_older(x), journal_bytes(x)
+    assert older == G2_OLDER.format(1, x.last, 2)
+    assert g2_said(g2_pre(x, "p2", 6)) == (2, held(older))
+    assert (state_bytes(x), journal_bytes(x)) == (copy, journal)
+    r = g2_post(x, "p1", 7)
+    assert g2_said(r) == (2, NOT_RECORDED + older)
+    assert g2_marks(x) == g2_marks(x, x.beside) == ["post"] and state_bytes(x) == copy
+    assert g2_said(g2_pre(x, "p2", 8)) == (2, unrecorded("post", "p1"))
+    r = g2_resolve(x, "p1", 9, "--executed", "--at", g1_at(7, 1))
+    assert r.returncode == 0 and g2_history(x) == [("p1", "pay")], r.stderr
+    assert r.stdout.splitlines()[:1] == [G2_TAKEN.format(1, x.last, 2)]
+    assert g2_marks(x) == g2_marks(x, x.beside) == [] and x.last.read_bytes() == state_bytes(x)
+    assert g2_said(g2_pre(x, "p3", 10)) == BLOCKED_PAY
+
+
+def test_g2_s1_the_copy_from_before_a_call_without_an_outcome(tmp_path):
+    """The same copy, and the call never gets an outcome: the next payment is held on the
+    older copy; with the last state put back it is held on the call, unknown by the time; and
+    resolve --not-executed on the older copy itself works on the last state, after which the
+    next payment is allowed. A gate whose resolve reads the older copy does not find the call
+    and fails here."""
+    x = g2_mandate(tmp_path)
+    copy = state_bytes(x)
+    g2_ok(g2_pre(x, "p1", 5))
+    put_back(x, copy)
+    assert g2_said(g2_pre(x, "p2", 30)) == (2, held(g2_older(x)))
+    g2_last_to_state(x)
+    assert g2_said(g2_pre(x, "p2", 31)) == (2, held(G2_UNKNOWN.format("p1", G2_BY_TIME)))
+    put_back(x, copy)
+    g2_ok(g2_resolve(x, "p1", 32, "--not-executed"))
+    assert g2_said(g2_pre(x, "p2", 33)) == (0, "")
+
+
+def test_g2_s2_an_older_copy_and_the_journal_rotated_since(tmp_path):
+    """The copy of the activation put back after a payment, and log.jsonl rotated since, so
+    that the journal of stage 26g1 says nothing: the next payment and gate.py status are held
+    with the two numbers, and status prints nothing; with the last state copied to
+    state.json, as the reason says, the limit counts the payment. A gate that reads the state
+    beside and uses the older state.json all the same fails here, and so does one whose
+    number of the update does not grow."""
+    x = g2_mandate(tmp_path)
+    copy = state_bytes(x)
+    g2_pay(x, "p1", 5)
+    put_back(x, copy)
+    g2_rotate(x)
+    older = g2_older(x)
+    assert older == G2_OLDER.format(1, x.last, 3)
+    assert g2_said(g2_pre(x, "p2", 6)) == (2, held(older))
+    r = g2_run(x, ["status"], g1_at(6, 30))
+    assert (r.returncode, r.stdout, first(r)) == (2, "", held(older))
+    assert state_bytes(x) == copy and not (x.state_dir / "log.jsonl").exists()
+    g2_last_to_state(x)
+    assert g2_said(g2_pre(x, "p2", 7)) == BLOCKED_PAY
+
+
+def test_g2_s3_a_copy_in_which_the_call_is_not_executed(tmp_path):
+    """A copy made while the call was recorded as not executed, after its PermissionDenied;
+    its late PostToolUse and resolve --executed came since. The copy knows the call, so the
+    journal is not ahead of it: the number of the update holds the next payment, and with the
+    last state put back the limit counts the call."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_denied(x, "p1", 5))
+    copy = state_bytes(x)
+    g2_ok(g2_post(x, "p1", 6))
+    g2_ok(g2_resolve(x, "p1", 7, "--executed", "--at", g1_at(6, 1)))
+    put_back(x, copy)
+    assert g2_said(g2_pre(x, "p2", 8)) == (2, held(g2_older(x)))
+    g2_last_to_state(x)
+    assert g2_said(g2_pre(x, "p2", 9)) == BLOCKED_PAY
+
+
+def test_g2_s4_the_failure_of_a_call_that_the_copy_does_not_know(tmp_path):
+    """The copy from before the call, and its PostToolUseFailure: not recorded, with the
+    reason of the older copy; its mark stays, and the next payment is held on it. A gate that
+    holds only the decision on an older copy records the failure of a call without a record,
+    leaves no mark and fails here."""
+    x = g2_mandate(tmp_path)
+    copy = state_bytes(x)
+    g2_ok(g2_pre(x, "p1", 5))
+    put_back(x, copy)
+    r = g2_failure(x, "p1", 5)
+    assert g2_said(r) == (2, NOT_RECORDED + g2_older(x)) and g2_marks(x) == ["failure"]
+    assert last_line(x)["event"] == "failure not recorded" and state_bytes(x) == copy
+    assert g2_said(g2_pre(x, "p2", 6)) == (2, unrecorded("failure", "p1"))
+
+
+@pytest.mark.parametrize("rotated", [False, True], ids=["the journal there", "the journal rotated"])
+def test_g2_s5_a_mapped_server_and_the_state_gone(tmp_path, rotated):
+    """A call of a mapped server, state.json gone when its PostToolUse comes: the event keeps
+    its mark, whose action is the one decided, read in the last state beside. With the copy of
+    the activation put back, resolve --executed works on the last state and gives the call to
+    the history as the payment it was, and the limit counts it. A gate whose resolve works on
+    the older copy has no record of the call: it gives the history the action of the
+    unknown_tool or of the mark, and fails here when the mark has none."""
+    x = g2_mandate(tmp_path, mapped=True)
+    copy = state_bytes(x)
+    g2_ok(g2_pre(x, "p1", 5, G2_CLICK))
+    (x.state_dir / "state.json").unlink()
+    if rotated:
+        g2_rotate(x)
+    r = g2_post(x, "p1", 5, G2_CLICK)
+    assert r.returncode == 2 and g2_marks(x) == ["post"], r.stderr
+    put_back(x, copy)
+    r = g2_resolve(x, "p1", 6, "--executed", "--at", g1_at(5, 1))
+    assert r.returncode == 0 and g2_history(x) == [("p1", "pay")], r.stderr
+    assert g2_said(g2_pre(x, "p2", 7, G2_CLICK)) == BLOCKED_PAY
+
+
+def test_g2_s6_the_whole_of_state_dir_put_back_from_an_older_copy(tmp_path):
+    """The whole of state_dir, with its journal and its traces, put back from the copy made
+    at the activation, after a payment: nothing inside state_dir shows the payment, and the
+    state beside it does. Held; with the last state copied to state.json the limit counts
+    the payment. A gate that keeps the second state inside state_dir fails here."""
+    x = g2_mandate(tmp_path)
+    g2_folder(x, "copy")
+    g2_pay(x, "p1", 5)
+    g2_folder_back(x, "copy")
+    assert g2_said(g2_pre(x, "p2", 6)) == (2, held(G2_OLDER.format(1, x.last, 3)))
+    g2_last_to_state(x)
+    assert g2_said(g2_pre(x, "p2", 7)) == BLOCKED_PAY
+
+
+def test_g2_s6_the_whole_of_state_dir_put_back_while_a_call_runs(tmp_path):
+    """The same while a call runs: held."""
+    x = g2_mandate(tmp_path)
+    g2_folder(x, "copy")
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_folder_back(x, "copy")
+    assert g2_said(g2_pre(x, "p2", 6)) == (2, held(G2_OLDER.format(1, x.last, 2)))
+
+
+def test_g2_s6_the_whole_of_state_dir_gone(tmp_path):
+    """state_dir removed while a call runs: its PostToolUse is not recorded, with the reason
+    of a lost state that names the state beside, and keeps its mark; a second activation is
+    refused with the same reason. With the last state copied to state.json, as the reason
+    says, and the call resolved, the limit counts it. A gate that takes a state_dir without
+    files for a mandate never activated starts a new mandate and fails here."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    shutil.rmtree(x.state_dir)
+    lost = G2_LOST_LAST.format(x.last)
+    r = g2_post(x, "p1", 5)
+    assert g2_said(r) == (2, NOT_RECORDED + lost) and g2_marks(x) == ["post"]
+    assert g2_said(g2_run(x, ["activate"], g1_at(6))) == (2, held(lost))
+    assert not (x.state_dir / "state.json").exists()
+    shutil.copy(x.last, x.state_dir / "state.json")
+    g2_ok(g2_resolve(x, "p1", 7, "--executed", "--at", g1_at(5, 1)))
+    assert g2_said(g2_pre(x, "p2", 8)) == BLOCKED_PAY
+
+
+def test_g2_s7_no_state_beside(tmp_path):
+    """An older copy, the journal rotated and the folder beside state_dir removed: held,
+    since nothing shows whether state.json is the last state; the last state.json without a
+    state beside is held too, with the same reason. The way on of the reason: state.json
+    copied beside, after which the gate works and the limit counts the payment. A gate for
+    which no state beside is no reason to hold fails here."""
+    x = g2_mandate(tmp_path)
+    copy = state_bytes(x)
+    g2_pay(x, "p1", 5)
+    last = state_bytes(x)
+    put_back(x, copy)
+    g2_rotate(x)
+    shutil.rmtree(x.beside)
+    assert g2_said(g2_pre(x, "p2", 6)) == (2, held(G2_NO_LAST.format(x.last)))
+    put_back(x, last)
+    assert g2_said(g2_pre(x, "p2", 7)) == (2, held(G2_NO_LAST.format(x.last)))
+    assert not x.beside.exists()
+    x.beside.mkdir()
+    shutil.copy(x.state_dir / "state.json", x.last)
+    assert g2_said(g2_pre(x, "p2", 8)) == BLOCKED_PAY
+
+
+def test_g2_s7_a_broken_state_beside(tmp_path):
+    """The state beside is a piece of JSON: held with its path; with state.json copied over
+    it the payment is allowed."""
+    x = g2_mandate(tmp_path)
+    x.last.write_text('{"version": 1, "act', encoding="utf-8")
+    assert g2_said(g2_pre(x, "p1", 5)) == (2, held(G2_NOT_A_STATE.format(x.last)))
+    shutil.copy(x.state_dir / "state.json", x.last)
+    assert g2_said(g2_pre(x, "p1", 6)) == (0, "")
+
+
+def test_g2_s7_a_state_of_another_activation(tmp_path):
+    """A state.json of another activation, whose number of the update is that of the state
+    beside: held. A gate that compares the two states by their numbers alone fails here."""
+    x = g2_mandate(tmp_path)
+    put_back(x, json.dumps(g2_other_activation(x.state())).encode())
+    assert g2_said(g2_pre(x, "p1", 5)) == (2, held(G2_OTHER_LAST.format(x.last)))
+
+
+def test_g2_s7_resolve_takes_no_state_of_another_activation(tmp_path):
+    """A payment, the journal rotated, a state.json of another activation put in the place,
+    and a mark of an inspection that was not recorded: resolve is held and writes over
+    neither state; with the last state put back it works, and the payment is still counted.
+    A gate whose resolve takes the state beside whatever its activation fails here."""
+    x = g2_mandate(tmp_path)
+    other = json.dumps(g2_other_activation(x.state())).encode()
+    g2_pay(x, "p1", 5)
+    g2_rotate(x)
+    put_back(x, other)
+    assert g2_post(x, "c9", 6, INSPECT).returncode == 2
+    before = state_bytes(x), x.last.read_bytes()
+    r = g2_resolve(x, "c9", 7, "--executed", "--at", g1_at(6, 1))
+    assert g2_said(r) == (2, held(G2_OTHER_LAST.format(x.last)))
+    assert (state_bytes(x), x.last.read_bytes()) == before
+    g2_last_to_state(x)
+    g2_ok(g2_resolve(x, "c9", 8, "--executed", "--at", g1_at(6, 1)))
+    assert g2_said(g2_pre(x, "p2", 9)) == BLOCKED_PAY
+    assert g2_history(x) == [("p1", "pay"), ("c9", "inspect")]
+
+
+def g2_copy_with_a_call_that_waits(tmp_path):
+    """A copy of state.json in which the call p0 waits, put back after p0 was resolved as not
+    executed and a payment made, with the journal rotated: the mandate and the copy."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p0", 5))
+    copy = state_bytes(x)
+    g2_ok(g2_resolve(x, "p0", 5, "--not-executed"))
+    g2_pay(x, "p1", 6)
+    put_back(x, copy)
+    g2_rotate(x)
+    return x, copy
+
+
+def test_g2_s7_resolve_does_not_go_on_without_the_state_beside(tmp_path):
+    """An older copy with a call that waits, the journal rotated and no state beside: resolve
+    --not-executed is held too, and writes neither state. A gate whose resolve goes on with
+    state.json writes the older copy as the last state: the payment made since is lost."""
+    x, copy = g2_copy_with_a_call_that_waits(tmp_path)
+    shutil.rmtree(x.beside)
+    r = g2_resolve(x, "p0", 7, "--not-executed")
+    assert g2_said(r) == (2, held(G2_NO_LAST.format(x.last)))
+    assert state_bytes(x) == copy and not x.last.exists()
+
+
+@pytest.mark.parametrize("text", ['{"version": 1, "act', '{"version": 1}'],
+                         ids=["a piece of JSON", "no state of the gate"])
+def test_g2_s7_resolve_does_not_go_on_with_a_broken_state_beside(tmp_path, text):
+    """The same with a state beside that is a piece of JSON, or JSON that is no state of the
+    gate: resolve is held with its path and writes neither."""
+    x, copy = g2_copy_with_a_call_that_waits(tmp_path)
+    x.last.write_text(text, encoding="utf-8")
+    r = g2_resolve(x, "p0", 7, "--not-executed")
+    assert g2_said(r) == (2, held(G2_NOT_A_STATE.format(x.last)))
+    assert state_bytes(x) == copy and x.last.read_text(encoding="utf-8") == text
+
+
+def test_g2_s7_a_state_beside_of_another_activation(tmp_path):
+    """The state beside is of another activation and of a later update: held; the way on of
+    the reason, the last state of the mandate in both places, and the limit counts the
+    payment."""
+    x = g2_mandate(tmp_path)
+    other = dict(g2_other_activation(x.state()), update=9)
+    g2_pay(x, "p1", 5)
+    x.last.write_text(json.dumps(other), encoding="utf-8")
+    assert g2_said(g2_pre(x, "p2", 6)) == (2, held(G2_OTHER_LAST.format(x.last)))
+    shutil.copy(x.state_dir / "state.json", x.last)
+    assert g2_said(g2_pre(x, "p2", 7)) == BLOCKED_PAY
+
+
+def test_g2_s0_the_folder_beside_is_for_the_user_of_the_gate_alone(tmp_path):
+    """STATE_DIR.last and its folder of marks have the mode 0o700, whatever the umask lets
+    through. A gate that makes them with the mode of the umask fails here."""
+    before = os.umask(0o022)
+    try:
+        x = g2_mandate(tmp_path, fresh=True)
+        (x.state_dir / "state.json").rename(x.tmp / "kept")
+        assert g2_post(x, "p1", 5).returncode == 2
+    finally:
+        os.umask(before)
+    modes = {p.name: oct(p.stat().st_mode & 0o777) for p in (x.beside, x.beside / "unrecorded")}
+    assert modes == {"state.last": "0o700", "unrecorded": "0o700"}
+
+
+def test_g2_s8_an_older_copy_and_its_journal_as_in_stage_26g1(tmp_path):
+    """An older copy whose journal is there: held with the reason of stage 26g1, which comes
+    first; the last state to put back is the one beside state_dir, and with it the limit
+    counts the payment."""
+    x = g2_mandate(tmp_path)
+    copy = state_bytes(x)
+    g2_pay(x, "p1", 5)
+    put_back(x, copy)
+    assert g2_said(g2_pre(x, "p2", 6)) == (2, held(STALE_SAID.format("p1")))
+    g2_last_to_state(x)
+    assert g2_said(g2_pre(x, "p2", 7)) == BLOCKED_PAY
+
+
+@pytest.mark.parametrize("rotated", [False, True], ids=["the journal there", "the journal rotated"])
+def test_g2_s9_resolve_on_the_copy_from_before_the_call(tmp_path, rotated):
+    """The way of the operator of stage 26g1: state.json lost while a call runs, its
+    PostToolUse left a mark, and the copy from before the call is put back. Held on the mark;
+    resolve --executed gives the call to the history, removes the mark and its copy, and the
+    limit counts the payment. A gate whose resolve leaves the copy of the mark holds the
+    next payment on it instead of the limit, and fails here."""
+    x = g2_mandate(tmp_path)
+    copy = state_bytes(x)
+    g2_ok(g2_pre(x, "p1", 5))
+    (x.state_dir / "state.json").unlink()
+    if rotated:
+        g2_rotate(x)
+    assert g2_post(x, "p1", 5).returncode == 2
+    put_back(x, copy)
+    assert g2_said(g2_pre(x, "p2", 6)) == (2, unrecorded("post", "p1"))
+    r = g2_resolve(x, "p1", 6, "--executed", "--at", g1_at(5, 1))
+    assert r.returncode == 0 and g2_history(x) == [("p1", "pay")], r.stderr
+    assert g2_marks(x) == g2_marks(x, x.beside) == []
+    assert g2_said(g2_pre(x, "p2", 7)) == BLOCKED_PAY
+
+
+def test_g2_s10_a_state_of_the_former_gate(tmp_path):
+    """A state without the number of its update and without a state beside, as the gate of
+    stage 26g1 left it: the gate works on it, and its first update is the update 1, written
+    in both places. The former state put back after that update, with the journal rotated, is
+    an older copy, of update 0."""
+    x = g2_mandate(tmp_path)
+    st = x.state()
+    del st["update"]
+    put_back(x, json.dumps(st).encode())
+    former = state_bytes(x)
+    shutil.rmtree(x.beside)
+    assert g2_said(g2_pre(x, "p1", 5)) == (0, "")
+    assert x.state()["update"] == 1 and x.last.read_bytes() == state_bytes(x)
+    g2_ok(g2_post(x, "p1", 5))
+    put_back(x, former)
+    g2_rotate(x)
+    assert g2_said(g2_pre(x, "p2", 6)) == (2, held(G2_OLDER.format(0, x.last, 2)))
+
+
+@pytest.mark.parametrize("n, then", [(1, (0, "")), (2, (2, held(G2_WAITS.format("p1"))))],
+                         ids=["before the first rename", "between the two"])
+def test_g2_s11_pre_stopped_at_one_of_its_two_renames(tmp_path, n, then):
+    """pre ends at once before the rename of state.json: nothing is recorded, and the next
+    payment is allowed; or between the two renames: state.json is the later one, the call is
+    recorded and the next payment waits for it. A gate that holds whenever the two states
+    differ fails in the second case."""
+    x = g2_mandate(tmp_path)
+    x.stop = ("replace", n)
+    assert g2_pre(x, "p1", 5).returncode == 99
+    x.stop = None
+    assert (x.state()["update"], json.loads(x.last.read_text())["update"]) == (n, 1)
+    assert g2_said(g2_pre(x, "p2", 6)) == then
+
+
+def test_g2_s11_post_stopped_between_its_two_renames(tmp_path):
+    """A PostToolUse ends at once between the two renames: the event is recorded in
+    state.json, and its mark, which was not removed, holds the next payment; resolve
+    --executed ends it, and the payment is in the history once."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    x.stop = ("replace", 2)
+    assert g2_post(x, "p1", 5).returncode == 99
+    x.stop = None
+    assert g2_said(g2_pre(x, "p2", 6)) == (2, unrecorded("post", "p1"))
+    g2_ok(g2_resolve(x, "p1", 7, "--executed", "--at", g1_at(5, 1)))
+    assert g2_said(g2_pre(x, "p2", 8)) == BLOCKED_PAY and g2_history(x) == [("p1", "pay")]
+
+
+def test_g2_s12_a_state_beside_that_cannot_be_written(tmp_path):
+    """A file in the place of the folder beside state_dir, then a folder in the place of the
+    temporary file of the state beside: pre is held and state.json stays as it was, since
+    neither state takes its place before both are written. Once it can be written again the
+    payment is allowed. Then the rename of the state beside fails at a PostToolUse: the
+    event says so and keeps its mark. A gate that renames state.json before it writes the
+    one beside leaves a later state.json and fails here; so does one that passes over a
+    state beside that cannot take its place."""
+    x = g2_mandate(tmp_path)
+    last = x.last.read_bytes()
+    shutil.rmtree(x.beside)
+    x.beside.write_text("a file in the place of the folder", encoding="utf-8")
+    before = state_bytes(x)
+    assert g2_pre(x, "p1", 5).returncode == 2 and state_bytes(x) == before
+    x.beside.unlink()
+    x.beside.mkdir()
+    x.last.write_bytes(last)
+    (x.beside / "state.json.tmp").mkdir()
+    assert g2_pre(x, "p1", 6).returncode == 2
+    assert (state_bytes(x), x.last.read_bytes()) == (before, last)
+    (x.beside / "state.json.tmp").rmdir()
+    assert g2_said(g2_pre(x, "p1", 7)) == (0, "")
+    x.stop = ("replace!", 2)
+    r = g2_post(x, "p1", 8)
+    x.stop = None
+    assert r.returncode == 2 and g2_marks(x) == ["post"] and "made by the test" in r.stderr
+
+
+def test_g2_s13_controls_and_an_older_copy_without_an_effect(tmp_path):
+    """Controls: a repeated PreToolUse that is held, a PermissionDenied and resolve
+    --not-executed each leave the gate working, and record-effect is recorded. Then the copy
+    from before the effect put back, with the journal rotated: held, and with the last state
+    put back the limit counts the effect."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    put_back(x, state_bytes(x))
+    text = raw_hook(x, "PreToolUse", PAY, "p1", '{"to": "x", "amount": Infinity}')
+    assert g2_run(x, ["pre"], g1_at(5, 30), text).returncode == 2
+    assert g2_said(g2_pre(x, "p2", 6)) == (0, "")
+    g2_ok(g2_denied(x, "p2", 6))
+    assert g2_said(g2_pre(x, "p3", 7)) == (0, "")
+    g2_ok(g2_resolve(x, "p3", 7, "--not-executed"))
+    assert g2_said(g2_pre(x, "p4", 30)) == (0, "")
+    g2_pre(x, "p5", 50)
+    g2_ok(g2_resolve(x, "p4", 51, "--not-executed"))
+    (x.tmp / "in.json").write_text(json.dumps(CENT), encoding="utf-8")
+    copy = state_bytes(x)
+    r = g2_run(x, ["record-effect", "e1", "--tool", PAY, "--input", str(x.tmp / "in.json")],
+               g1_at(52))
+    assert r.returncode == 0 and g2_history(x) == [("e1", "pay")], r.stderr
+    put_back(x, copy)
+    g2_rotate(x)
+    assert g2_said(g2_pre(x, "p6", 53)) == (2, held(g2_older(x)))
+    g2_last_to_state(x)
+    assert g2_said(g2_pre(x, "p6", 54)) == BLOCKED_PAY
+
+
+def g2_not_read(x, path, mode):
+    """The file path gets a mode with which the user of the gate may not open it for
+    reading. The system does not refuse root, so for root the gate runs with an open that
+    refuses the file as the system would (G2_NOT_READ)."""
+    path.chmod(mode)
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        x.unread = path
+
+
+def test_g2_s14_an_older_copy_and_a_journal_that_cannot_be_read(tmp_path):
+    """An older copy, and a journal that the hook can write and not read (mode 0o200): the
+    journal says nothing, and the number of the update holds the next payment; with the last
+    state put back the limit counts the payment, and its line is written."""
+    x = g2_mandate(tmp_path)
+    copy = state_bytes(x)
+    g2_pay(x, "p1", 5)
+    put_back(x, copy)
+    g2_not_read(x, x.state_dir / "log.jsonl", 0o200)
+    try:
+        assert g2_said(g2_pre(x, "p2", 6)) == (2, held(g2_older(x)))
+        g2_last_to_state(x)
+        assert g2_said(g2_pre(x, "p2", 7)) == BLOCKED_PAY
+    finally:
+        (x.state_dir / "log.jsonl").chmod(0o600)
+    assert last_line(x)["event"] == "held"
+
+
+def test_g2_s14_an_older_copy_and_a_state_beside_that_cannot_be_opened(tmp_path):
+    """An older copy, the journal rotated, and a state beside that the hook may not open
+    (mode 0o000): held. A gate that passes over a state beside that it cannot open allows
+    the payment and fails here."""
+    x = g2_mandate(tmp_path)
+    copy = state_bytes(x)
+    g2_pay(x, "p1", 5)
+    put_back(x, copy)
+    g2_rotate(x)
+    g2_not_read(x, x.last, 0o000)
+    try:
+        r = g2_pre(x, "p2", 6)
+    finally:
+        x.last.chmod(0o600)
+    assert r.returncode == 2 and "PermissionError" in first(r), r.stderr
+    assert state_bytes(x) == copy
+
+
+def test_g2_s15_the_mark_of_a_mapped_server_holds_the_action_of_the_last_state(tmp_path):
+    """What marked_entry reads, without the lock, beside a process that writes: a state.json
+    from before an update and the state beside from after it. The mark of the PostToolUse of
+    a call of a mapped server holds the action decided, pay, which only the last state
+    knows. A gate that looks for the entry of the mark in state.json alone writes the action
+    of the unknown_tool, and fails here."""
+    x = g2_mandate(tmp_path, mapped=True)
+    copy = state_bytes(x)
+    g2_ok(g2_pre(x, "p1", 5, G2_CLICK))
+    put_back(x, copy)
+    assert g2_post(x, "p1", 5, G2_CLICK).returncode == 2
+    for d in (x.state_dir, x.beside):
+        marks = [json.loads((d / "unrecorded" / n).read_text(encoding="utf-8"))
+                 for n in os.listdir(d / "unrecorded")]
+        assert [k["action"] for k in marks] == ["pay"]
+
+
+@pytest.mark.parametrize("calls", [1, 2])
+def test_g2_s16_state_dir_put_back_from_a_copy_made_before_the_marks(tmp_path, calls):
+    """Each call is recorded as not executed; its late PostToolUse comes while state.json is
+    lost and leaves a mark and the copy of it beside state_dir; then the whole of state_dir is
+    put back from a copy made before the marks. The next payment is held on the copy of the
+    first mark, gate.py status works, resolve --executed gives each call to the history once
+    and removes the copies, and the limit counts them. A gate that makes no copy of a mark,
+    or does not read the copies, allows the next payment and fails here."""
+    x = g2_mandate(tmp_path)
+    tids = [f"p{k + 1}" for k in range(calls)]
+    for k, tid in enumerate(tids):
+        g2_ok(g2_pre(x, tid, 5 + k))
+        g2_ok(g2_denied(x, tid, 5 + k))
+    g2_folder(x, "copy")
+    (x.state_dir / "state.json").unlink()
+    assert [g2_post(x, tid, 10 + k).returncode for k, tid in enumerate(tids)] == [2] * calls
+    assert g2_marks(x) == g2_marks(x, x.beside) == ["post"] * calls
+    g2_folder_back(x, "copy")
+    assert g2_marks(x) == []
+    assert g2_said(g2_pre(x, "p8", 20)) == (2, unrecorded("post", "p1"))
+    assert g2_run(x, ["status"], g1_at(20, 30)).returncode == 0
+    for k, tid in enumerate(tids):
+        g2_ok(g2_resolve(x, tid, 21 + k, "--executed", "--at", g1_at(5 + k, 30)))
+    assert g2_history(x) == [(tid, "pay") for tid in tids] and g2_marks(x, x.beside) == []
+    assert g2_said(g2_pre(x, "p9", 30)) == BLOCKED_PAY
+
+
+@pytest.mark.parametrize("gone", [False, True], ids=["state_dir put back", "state_dir gone"])
+def test_g2_s16_the_mark_of_a_call_that_the_gate_did_not_allow(tmp_path, gone):
+    """The PostToolUse of a call without a record, while state.json is lost: its mark is lost
+    with state_dir, which is put back from a copy made before it, or is gone, a lost state
+    whose way on is the last state copied to state.json. The next payment is held on the
+    copy of the mark; resolved, the call is in the history and the limit counts it."""
+    x = g2_mandate(tmp_path)
+    g2_folder(x, "copy")
+    (x.state_dir / "state.json").unlink()
+    assert g2_post(x, "z1", 5).returncode == 2
+    if gone:
+        shutil.rmtree(x.state_dir)
+        assert g2_said(g2_pre(x, "p1", 6)) == (2, held(G2_LOST_LAST.format(x.last)))
+        g2_last_to_state(x)
+    else:
+        g2_folder_back(x, "copy")
+    assert g2_said(g2_pre(x, "p1", 7)) == (2, unrecorded("post", "z1"))
+    g2_ok(g2_resolve(x, "z1", 8, "--executed", "--at", g1_at(5, 1)))
+    assert g2_said(g2_pre(x, "p1", 9)) == BLOCKED_PAY and g2_history(x) == [("z1", "pay")]
+
+
+def test_g2_s16_the_mark_of_a_failure_has_its_copy(tmp_path):
+    """The same for a late PostToolUseFailure with another input, after which the call may
+    have run: with state_dir put back without its mark, the next payment is held on the
+    copy. A gate that copies only the mark of a PostToolUse fails here."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_denied(x, "p1", 5))
+    g2_folder(x, "copy")
+    (x.state_dir / "state.json").unlink()
+    assert g2_failure(x, "p1", 10, tool_input=G2_BOB).returncode == 2
+    g2_folder_back(x, "copy")
+    assert g2_said(g2_pre(x, "p2", 11)) == (2, unrecorded("failure", "p1"))
+
+
+def g2_denied_call(tmp_path):
+    """A mandate whose call p1 is recorded as not executed, after its PermissionDenied."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_denied(x, "p1", 5))
+    return x
+
+
+def test_g2_s17_a_late_posttooluse_that_does_not_get_the_lock(tmp_path):
+    """A late PostToolUse while another command keeps the lock: not recorded, a mark and its
+    copy; with state_dir put back from a copy made before it, the next payment is held on
+    the copy."""
+    x = g2_denied_call(tmp_path)
+    g2_folder(x, "copy")
+    g2_no_lock(x, g2_post, "p1", 10)
+    assert g2_marks(x) == g2_marks(x, x.beside) == ["post"]
+    g2_folder_back(x, "copy")
+    assert g2_said(g2_pre(x, "p2", 11)) == (2, unrecorded("post", "p1"))
+
+
+@pytest.mark.parametrize("bad", ["beside", "state_dir"])
+def test_g2_s17_one_of_the_two_marks_cannot_be_made(tmp_path, bad):
+    """A file in the place of one of the two folders of marks, and the event does not get
+    the lock: the other mark is there, no reason says that none was created, and once the
+    folder is mended the next payment is held on the mark. A gate that makes no mark without
+    its copy, or fails on a copy that cannot be made, fails here."""
+    x = g2_denied_call(tmp_path)
+    where, other = (x.beside, x.state_dir) if bad == "beside" else (x.state_dir, x.beside)
+    shutil.rmtree(where / "unrecorded", ignore_errors=True)
+    (where / "unrecorded").write_text("a file in the place of the folder", encoding="utf-8")
+    r = g2_no_lock(x, g2_post, "p1", 10)
+    assert g2_marks(x, other) == ["post"] and "was not created" not in r.stderr, r.stderr
+    (where / "unrecorded").unlink()
+    assert g2_said(g2_pre(x, "p2", 11)) == (2, unrecorded("post", "p1"))
+
+
+def test_g2_s17_two_events_of_a_call_that_are_not_recorded(tmp_path):
+    """Two PostToolUse of one call, neither recorded: each has its mark and its copy, the
+    second under a name of its own; resolve --drop-mark removes the four, and the call is as
+    it was: the next payment waits for it."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    for minute in (6, 7):
+        g2_no_lock(x, g2_post, "p1", minute)
+    assert (len(g2_marks(x)), len(g2_marks(x, x.beside))) == (2, 2)
+    g2_ok(g2_resolve(x, "p1", 8, "--drop-mark"))
+    assert g2_marks(x) == g2_marks(x, x.beside) == []
+    assert g2_said(g2_pre(x, "p2", 9)) == (2, held(G2_WAITS.format("p1")))
+
+
+def test_g2_s17_the_folder_beside_put_back_with_a_mark_resolved_since(tmp_path):
+    """STATE_DIR.last put back from a copy with the copy of a mark that was resolved since:
+    held on it; resolved again, the payment is in the history once."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_no_lock(x, g2_post, "p1", 6)
+    shutil.copytree(x.beside, x.tmp / "beside copy")
+    g2_ok(g2_resolve(x, "p1", 7, "--executed", "--at", g1_at(6, 1)))
+    shutil.rmtree(x.beside)
+    shutil.copytree(x.tmp / "beside copy", x.beside)
+    assert g2_said(g2_pre(x, "p2", 8)) == (2, unrecorded("post", "p1"))
+    g2_ok(g2_resolve(x, "p1", 9, "--executed", "--at", g1_at(6, 1)))
+    assert g2_said(g2_pre(x, "p2", 10)) == BLOCKED_PAY and g2_history(x) == [("p1", "pay")]
+
+
+def test_g2_s17_stopped_between_the_copy_of_the_mark_and_the_mark(tmp_path):
+    """A late PostToolUse ends at once between its two links: the copy beside state_dir is
+    made first, so it is there, also with state_dir put back from an earlier copy, and the
+    next payment is held on it; resolved, the payment is counted once. A gate that makes the
+    mark first and the copy after it has, here, a mark that goes with state_dir, and fails."""
+    x = g2_denied_call(tmp_path)
+    g2_folder(x, "copy")
+    x.stop = ("link", 2)
+    assert g2_post(x, "p1", 10).returncode == 99
+    x.stop = None
+    assert (g2_marks(x), g2_marks(x, x.beside)) == ([], ["post"])
+    g2_folder_back(x, "copy")
+    assert g2_said(g2_pre(x, "p2", 11)) == (2, unrecorded("post", "p1"))
+    g2_ok(g2_resolve(x, "p1", 12, "--executed", "--at", g1_at(10, 1)))
+    assert g2_said(g2_pre(x, "p2", 13)) == BLOCKED_PAY and g2_history(x) == [("p1", "pay")]
+
+
+def test_g2_s17_stopped_between_the_removal_of_the_mark_and_of_the_copy(tmp_path):
+    """A PostToolUse ends at once when it is recorded and its mark removed, before the copy
+    is (the fourth unlink: the two temporary files, the mark, the copy): the next payment is
+    held on the copy; resolved, the payment is counted once and no copy stays."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    x.stop = ("unlink", 4)
+    assert g2_post(x, "p1", 5).returncode == 99
+    x.stop = None
+    assert (g2_marks(x), g2_marks(x, x.beside), g2_history(x)) == ([], ["post"], [("p1", "pay")])
+    assert g2_said(g2_pre(x, "p2", 6)) == (2, unrecorded("post", "p1"))
+    g2_ok(g2_resolve(x, "p1", 7, "--executed", "--at", g1_at(5, 1)))
+    assert g2_said(g2_pre(x, "p2", 8)) == BLOCKED_PAY
+    assert g2_history(x) == [("p1", "pay")] and g2_marks(x, x.beside) == []
+
+
+def test_g2_s17_the_folder_beside_cannot_be_looked_at(tmp_path):
+    """STATE_DIR.last is a link that leads to a name too long, so that looking at it fails (a
+    folder behind a closed folder and a disk that went away are the same): the event that
+    does not get the lock leaves its mark all the same, and once the folder is back the next
+    payment is held on the mark. A gate whose mark depends on looking at the folder beside
+    fails here."""
+    x = g2_denied_call(tmp_path)
+    x.beside.rename(x.tmp / "kept")
+    x.beside.symlink_to("x" * 300)
+    g2_no_lock(x, g2_post, "p1", 10)
+    assert g2_marks(x) == ["post"]
+    x.beside.unlink()
+    (x.tmp / "kept").rename(x.beside)
+    assert g2_said(g2_pre(x, "p2", 11)) == (2, unrecorded("post", "p1"))
+
+
+def g2_two_events_of_one_name(tmp_path, first_input, second_input, broken=None):
+    """Two events of one call, at one moment of the clock for the second of them, each with
+    an input of its own, whose mark and copy have one name: the first left its mark while
+    STATE_DIR.last was not there, the copy of the second got the name of it, and state_dir was
+    put back from a copy made between the two. broken: the mark of the first, or the copy of
+    the second, cannot be read."""
+    x = g2_mandate(tmp_path, args=True)
+    g2_ok(g2_pre(x, "p1", 5, tool_input={"n": 1}))
+    x.beside.rename(x.tmp / "kept")
+    g2_no_lock(x, g2_post, "p1", 6, tool_input=first_input)
+    if broken == "mark":
+        for n in os.listdir(x.state_dir / "unrecorded"):
+            (x.state_dir / "unrecorded" / n).write_text("{", encoding="utf-8")
+    g2_folder(x, "copy")
+    (x.tmp / "kept").rename(x.beside)
+    g2_no_lock(x, g2_post, "p1", 6 if broken is None else 7, tool_input=second_input)
+    g2_folder_back(x, "copy")
+    assert sorted(os.listdir(x.state_dir / "unrecorded")) == sorted(os.listdir(x.beside / "unrecorded"))
+    if broken == "copy":
+        for n in os.listdir(x.beside / "unrecorded"):
+            (x.beside / "unrecorded" / n).write_text("{", encoding="utf-8")
+    return x
+
+
+def test_g2_s17_a_mark_and_a_copy_of_one_name_with_two_inputs(tmp_path):
+    """A mark and a copy of one name, one event and one moment, with two inputs, are two
+    events: resolve --executed gives the history no input, removes both, and every action
+    is held, since the specification reads an argument. A gate that takes a mark and a copy
+    of one name for one mark, or compares only the event and the moment, gives the history
+    the input of one of them and fails here."""
+    x = g2_two_events_of_one_name(tmp_path, {"n": 1}, {"n": 2})
+    r = g2_resolve(x, "p1", 8, "--executed", "--at", g1_at(6, 1))
+    assert r.returncode == 0 and g2_inputs(x) == [None], r.stderr
+    assert g2_marks(x) == g2_marks(x, x.beside) == []
+    r = g2_pre(x, "p2", 9, tool_input={"n": 2})
+    assert r.returncode == 2 and "has unknown arguments" in r.stderr
+
+
+def test_g2_s17_a_mark_that_cannot_be_read_and_its_copy_that_can(tmp_path):
+    """A mark that cannot be read, and beside it a copy of its name that can: they may be of
+    two events of the call, so the input is not known, as for a mark that cannot be read
+    before the stage. The next payment is held with the reason of the copy; resolve gives
+    the call to the history without its input and removes both."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_no_lock(x, g2_post, "p1", 6)
+    for n in os.listdir(x.state_dir / "unrecorded"):
+        (x.state_dir / "unrecorded" / n).write_text("{", encoding="utf-8")
+    assert g2_said(g2_pre(x, "p2", 7)) == (2, unrecorded("post", "p1"))
+    r = g2_resolve(x, "p1", 8, "--executed", "--at", g1_at(6, 1))
+    assert r.returncode == 0 and g2_inputs(x) == [None], r.stderr
+    assert g2_marks(x) == g2_marks(x, x.beside) == []
+
+
+@pytest.mark.parametrize("which", ["mark", "copy"])
+def test_g2_s17_a_mark_and_a_copy_of_another_event_one_of_them_unreadable(tmp_path, which):
+    """The same, and they are of two events with two inputs: the mark of the first cannot be
+    read, and the call may have been executed with its input; or the copy of the second
+    cannot. The input of the call is not known, and the payment that the event which cannot
+    be read may have made is not allowed again. A gate for which a mark that cannot be read
+    and a copy of its name are one mark loses that event and fails here."""
+    x = g2_two_events_of_one_name(tmp_path, {"n": 2}, {"n": 1}, broken=which)
+    r = g2_resolve(x, "p1", 8, "--executed", "--at", g1_at(6, 1))
+    assert r.returncode == 0 and g2_inputs(x) == [None], r.stderr
+    assert g2_marks(x) == g2_marks(x, x.beside) == []
+    r = g2_pre(x, "p2", 9, tool_input={"n": 2 if which == "mark" else 1})
+    assert r.returncode == 2 and "has unknown arguments" in r.stderr
+
+
+def test_g2_s18_an_event_that_is_recorded_leaves_no_mark_and_no_copy(tmp_path):
+    """Controls: a late PostToolUse that is recorded leaves neither its mark nor the copy of
+    it, and the call is in conflict as before the stage; and a copy that cannot be made, a
+    file in the place of the folder, does not stop the event from being recorded. A gate
+    that removes the mark and leaves its copy fails here."""
+    x = g2_denied_call(tmp_path / "a")
+    assert g2_said(g2_post(x, "p1", 10)) == (0, "")
+    assert g2_marks(x) == g2_marks(x, x.beside) == []
+    r = g2_pre(x, "p2", 11)
+    assert r.returncode == 2 and "conflict on the call p1" in first(r)
+    x = g2_mandate(tmp_path / "b")
+    g2_ok(g2_pre(x, "p1", 5))
+    (x.beside / "unrecorded").write_text("a file in the place of the folder", encoding="utf-8")
+    assert g2_said(g2_post(x, "p1", 5)) == (0, "") and g2_history(x) == [("p1", "pay")]
+
+
+def test_g2_s19_the_operator_is_told_of_the_state_beside(tmp_path):
+    """An agent that can write STATE_DIR.last could have put a state there, so the operator
+    is told of it before resolve and at it: with a mark and an older copy the next payment is
+    held on the mark, and the reason of the older copy is on the lines after it; resolve
+    says on standard output that it works on the last state, and says nothing of it once
+    both are the same. A gate that hides the older copy behind the mark, or whose resolve
+    takes the state beside in silence, fails here."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    copy = state_bytes(x)
+    g2_ok(g2_post(x, "p1", 5))
+    put_back(x, copy)
+    g2_rotate(x)
+    assert g2_post(x, "c9", 6, INSPECT).returncode == 2
+    r = g2_pre(x, "p2", 7)
+    assert g2_said(r) == (2, unrecorded("post", "c9")) and g2_older(x) in r.stderr
+    taken = G2_TAKEN.format(2, x.last, 3)
+    r = g2_resolve(x, "c9", 8, "--executed", "--at", g1_at(6, 1))
+    assert r.returncode == 0 and r.stdout.splitlines()[:1] == [taken], (r.stdout, r.stderr)
+    r = g2_resolve(x, "c9", 9, "--executed", "--at", g1_at(6, 1))
+    assert "works on the last state" not in r.stdout
+
+
+def test_g2_s20_the_other_commands_on_an_older_copy(tmp_path):
+    """On an older copy with the journal rotated: record-effect is held and writes nothing;
+    resolve --drop-mark, which reads no state, works and removes the mark and its copy, and
+    the older copy still holds; with a mark and no state beside the reason is that of the
+    state, not the mark. A gate whose record-effect takes the state beside, one that refuses
+    --drop-mark on an older copy, and one whose mark hides every reason of the state fail
+    here."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p0", 5))
+    copy = state_bytes(x)
+    g2_ok(g2_post(x, "p0", 5))
+    put_back(x, copy)
+    g2_rotate(x)
+    (x.tmp / "in.json").write_text(json.dumps(CENT), encoding="utf-8")
+    r = g2_run(x, ["record-effect", "e1", "--tool", PAY, "--input", str(x.tmp / "in.json")], g1_at(6))
+    assert g2_said(r) == (2, held(g2_older(x))) and state_bytes(x) == copy
+    assert g2_post(x, "c9", 7, INSPECT).returncode == 2
+    r = g2_resolve(x, "c9", 8, "--drop-mark")
+    assert r.returncode == 0 and g2_marks(x) == g2_marks(x, x.beside) == [], r.stderr
+    assert r.stdout == "" and state_bytes(x) == copy
+    assert g2_said(g2_pre(x, "p2", 9)) == (2, held(g2_older(x)))
+    assert g2_post(x, "c9", 10, INSPECT).returncode == 2
+    shutil.rmtree(x.beside)
+    assert g2_said(g2_pre(x, "p2", 11)) == (2, held(G2_NO_LAST.format(x.last)))
+
+
+def test_g2_s20_a_state_whose_update_is_no_number(tmp_path):
+    """The number of the update is an integer from 0 up: a string, true, a negative number
+    and 1.0 are not, and the file is no state of the gate. A gate that does not check the
+    key fails on a comparison, or takes true for 1."""
+    x = g2_mandate(tmp_path)
+    st = x.state()
+    for value in ("7", True, -1, 1.0):
+        put_back(x, json.dumps(dict(st, update=value)).encode())
+        said = held(G2_NOT_A_STATE.format(x.state_dir / "state.json"))
+        assert g2_said(g2_pre(x, "p1", 5)) == (2, said), value
+    put_back(x, json.dumps(st).encode())
+    assert g2_said(g2_pre(x, "p1", 6)) == (0, "")
+
+
+@pytest.mark.parametrize("how", ["gone", "broken", "another"])
+def test_g2_s21_no_event_is_recorded_while_the_state_beside_is_not_the_last(tmp_path, how):
+    """An older copy with the journal rotated, while the state beside is not there, is
+    broken or is of another activation: record-effect is held, and a PostToolUse, a
+    PostToolUseFailure and a PermissionDenied are not recorded, as a decision is held, and
+    write over neither state; written, the older copy would become the last state, and the
+    payment made since would be lost. The marks stay, each with its copy where the folder is
+    there. With the last state put back beside and the marks resolved the payment is still
+    counted. A gate that records an event after a call, or an effect, in any of the three
+    cases fails here, and so does one whose mark of a PermissionDenied has no copy."""
+    x = g2_mandate(tmp_path)
+    copy = state_bytes(x)
+    g2_pay(x, "p1", 5)
+    g2_ok(g2_pre(x, "c1", 6, INSPECT))
+    last = x.last.read_bytes()
+    put_back(x, copy)
+    g2_rotate(x)
+    reason = {"gone": G2_NO_LAST, "broken": G2_NOT_A_STATE, "another": G2_OTHER_LAST}[how].format(x.last)
+    if how == "gone":
+        shutil.rmtree(x.beside)
+    elif how == "broken":
+        x.last.write_text('{"version": 1, "act', encoding="utf-8")
+    else:
+        x.last.write_text(json.dumps(g2_other_activation(json.loads(last))), encoding="utf-8")
+    beside = x.last.read_bytes() if x.last.exists() else None
+
+    def as_they_were():
+        return state_bytes(x) == copy and (x.last.read_bytes() if x.last.exists() else None) == beside
+    (x.tmp / "in.json").write_text(json.dumps(CENT), encoding="utf-8")
+    r = g2_run(x, ["record-effect", "e1", "--tool", INSPECT, "--input", str(x.tmp / "in.json")], g1_at(7))
+    assert g2_said(r) == (2, held(reason)) and as_they_were()
+    for r in (g2_post(x, "c1", 8, INSPECT), g2_failure(x, "c2", 8, INSPECT), g2_denied(x, "c3", 8)):
+        assert g2_said(r) == (2, NOT_RECORDED + reason) and as_they_were()
+    assert g2_marks(x) == ["denied", "failure", "post"]
+    assert how == "gone" or g2_marks(x, x.beside) == ["denied", "failure", "post"]
+    x.beside.mkdir(exist_ok=True)
+    x.last.write_bytes(last)
+    g2_ok(g2_resolve(x, "c1", 9, "--executed", "--at", g1_at(8, 1)))
+    for tid in ("c2", "c3"):
+        g2_ok(g2_resolve(x, tid, 9, "--drop-mark"))
+    assert g2_said(g2_pre(x, "p2", 10)) == BLOCKED_PAY
+    assert g2_history(x) == [("p1", "pay"), ("c1", "inspect")]
+
+
+def test_g2_s22_a_state_later_than_the_state_beside(tmp_path):
+    """record-effect ends at once between its two renames: state.json is the later one.
+    resolve works on state.json, keeps the effect and says nothing of the state beside, and
+    the limit counts the effect. A gate whose resolve takes the state beside whenever the
+    two differ loses the effect and fails here."""
+    x = g2_mandate(tmp_path)
+    (x.tmp / "in.json").write_text(json.dumps(CENT), encoding="utf-8")
+    x.stop = ("replace", 2)
+    r = g2_run(x, ["record-effect", "e1", "--tool", PAY, "--input", str(x.tmp / "in.json")], g1_at(5))
+    x.stop = None
+    assert r.returncode == 99
+    g2_no_lock(x, g2_post, "c9", 6, INSPECT)
+    r = g2_resolve(x, "c9", 7, "--executed", "--at", g1_at(6, 1))
+    assert r.returncode == 0 and g2_history(x) == [("e1", "pay"), ("c9", "inspect")], r.stderr
+    assert "the last state" not in r.stdout
+    assert g2_said(g2_pre(x, "p2", 8)) == BLOCKED_PAY
+
+
+G2_FORMS = [
+    pytest.param(False, G2_ERROR, True, id="not atomic, isError true"),
+    pytest.param(False, G2_NO_ERROR, False, id="not atomic, isError false"),
+    pytest.param(True, G2_ERROR, True, id="atomic, isError true"),
+    pytest.param(True, G2_NO_ERROR, False, id="atomic, isError false"),
+    pytest.param(True, {"isError": "true"}, True, id='isError "true"'),
+    pytest.param(True, {"isError": 1}, True, id="isError 1"),
+    pytest.param(True, {"isError": None}, True, id="isError null"),
+    pytest.param(True, {"isError": 0}, True, id="isError 0"),
+    pytest.param(True, G2_ERROR["content"], False, id="a list of parts"),
+    pytest.param(True, "timeout", False, id="a string"),
+    pytest.param(True, "none", False, id="no tool_response")]
+
+
+@pytest.mark.parametrize("atomic, response, error", G2_FORMS)
+def test_g2_e1_a_posttooluse_whose_tool_response_has_iserror(tmp_path, atomic, response, error):
+    """A PostToolUse whose tool_response is an object with the key isError and any value but
+    false: the outcome of the call is unknown, whatever the configuration declares for the
+    tool, the record says that an answer came, and the next payment is held with the reason.
+    isError false, a tool_response that is no object and no tool_response are an execution,
+    and the limit counts it. A gate for which such an answer is an execution allows nothing
+    more and fails here in the first form; so do one that takes it, for an atomic tool, for a
+    call not executed, one for which only true is an error, and one for which 0 is none."""
+    x = g2_mandate(tmp_path, atomic=atomic)
+    g2_ok(g2_pre(x, "p1", 5))
+    assert g2_said(g2_post(x, "p1", 5, response=response)) == (0, "")
+    st = x.state()
+    if error:
+        rec = st["unknown"]["p1"]
+        assert (rec["why"], rec["answered"], rec["post_input"], st["history"]) == (
+            G2_WHY_ERROR, True, CENT, [])
+        assert g2_said(g2_pre(x, "p2", 6)) == (2, held(G2_UNKNOWN.format("p1", G2_WHY_ERROR)))
+    else:
+        assert g2_history(x) == [("p1", "pay")] and st["unknown"] == {}
+        assert g2_said(g2_pre(x, "p2", 6)) == BLOCKED_PAY
+
+
+@pytest.mark.parametrize("response", [G2_ERROR, G2_NO_ERROR], ids=["isError true", "isError false"])
+def test_g2_e1_an_answer_with_another_input(tmp_path, response):
+    """An answer with another input than that of PreToolUse, with an error or without: which
+    input was executed is not known, the reason is that of the two inputs and the other
+    input is kept. A gate that takes an answer with an error and another input for one with
+    the input decided fails here."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_post(x, "p1", 5, response=response, tool_input=G2_BOB))
+    why = "the input of PostToolUse differs from the input of PreToolUse"
+    assert g2_said(g2_pre(x, "p2", 6)) == (2, held(G2_UNKNOWN.format("p1", why)))
+    assert x.state()["unknown"]["p1"]["post_input"] == G2_BOB
+
+
+@pytest.mark.parametrize("atomic", [False, True], ids=["not atomic", "atomic"])
+@pytest.mark.parametrize("error", [True, False], ids=["an error", "no error"])
+def test_g2_e2_the_check_before_a_payment_answered_with_an_error(tmp_path, atomic, error):
+    """A payment needs an inspection within the hour before it. The inspection answered with
+    an error: it is not known whether it was made, and the payment is held; answered without
+    one, the payment is allowed. A gate for which an answer with an error is an execution
+    allows the payment after a check that failed, and fails here."""
+    x = g2_mandate(tmp_path, atomic=atomic, needs_check=True)
+    assert g2_said(g2_pre(x, "p0", 4)) == G2_NOT_CHECKED
+    g2_ok(g2_pre(x, "c1", 5, INSPECT))
+    answer = G2_ERROR if error else {"content": [{"type": "text", "text": "ok"}]}
+    g2_ok(g2_post(x, "c1", 5, INSPECT, response=answer))
+    said = (2, held(G2_UNKNOWN.format("c1", G2_WHY_ERROR))) if error else (0, "")
+    assert g2_said(g2_pre(x, "p1", 6)) == said
+
+
+@pytest.mark.parametrize("kind, then", [("not", (0, "")), ("yes", BLOCKED_PAY)],
+                         ids=["not executed", "executed"])
+def test_g2_e3_the_host_module_says_the_outcome_after_an_answer_with_an_error(tmp_path, kind, then):
+    """After an answer with an error the function outcome of the host module is asked, as
+    for a call unknown by an interrupt: what it says is taken, not executed (the next payment
+    is allowed) or executed (the limit counts it). A gate that does not ask the module for
+    such a call holds the next payment on the unknown call, and fails here."""
+    x = g2_mandate(tmp_path, atomic=True, outcome=kind)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_post(x, "p1", 5, response=G2_ERROR))
+    assert g2_said(g2_pre(x, "p2", 6)) == then
+
+
+@pytest.mark.parametrize("how, then", [(("--executed", "--at", "2026-11-13T09:05:01Z"), BLOCKED_PAY),
+                                       (("--not-executed",), (0, ""))],
+                         ids=["--executed", "--not-executed"])
+def test_g2_e4_resolve_after_an_answer_with_an_error(tmp_path, how, then):
+    """The operator settles a call whose answer had an error: executed, and the limit counts
+    it; not executed, and the next payment is allowed."""
+    x = g2_mandate(tmp_path, atomic=True)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_post(x, "p1", 5, response=G2_ERROR))
+    g2_ok(g2_resolve(x, "p1", 6, *how))
+    assert g2_said(g2_pre(x, "p2", 7)) == then
+
+
+def test_g2_e5_an_answer_with_an_error_for_a_call_that_does_not_wait(tmp_path):
+    """An answer with an error for a call unknown by the time stays unknown, with the reason
+    of the answer; for a call recorded as not executed, after the failure of an atomic tool,
+    it makes the call unknown again. A gate that knows an answer with an error only for a
+    pending call records an execution in both cases and fails here."""
+    x = g2_mandate(tmp_path / "a")
+    g2_ok(g2_pre(x, "p1", 5))
+    assert g2_said(g2_pre(x, "p2", 30)) == (2, held(G2_UNKNOWN.format("p1", G2_BY_TIME)))
+    g2_ok(g2_post(x, "p1", 31, response=G2_ERROR))
+    assert g2_said(g2_pre(x, "p2", 32)) == (2, held(G2_UNKNOWN.format("p1", G2_WHY_ERROR)))
+    assert g2_history(x) == []
+    x = g2_mandate(tmp_path / "b", atomic=True)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_failure(x, "p1", 5))
+    assert list(x.state()["not_executed"]) == ["p1"]
+    g2_ok(g2_post(x, "p1", 6, response=G2_ERROR))
+    assert g2_said(g2_pre(x, "p2", 7)) == (2, held(G2_UNKNOWN.format("p1", G2_WHY_ERROR)))
+
+
+def test_g2_e6_an_answer_with_an_error_for_a_call_without_a_record_or_in_the_history(tmp_path):
+    """An answer with an error for a call that the gate did not allow goes into the history
+    with a conflict, and for a call in the history it is a conflict, both as a PostToolUse
+    without an error is before the stage: the tool was called. A gate that writes only a line
+    of the journal for such an answer fails here."""
+    x = g2_mandate(tmp_path / "a")
+    assert g2_said(g2_post(x, "z1", 5, response=G2_ERROR)) == (0, "")
+    r = g2_pre(x, "p1", 6)
+    assert g2_history(x) == [("z1", "pay")]
+    assert r.returncode == 2 and "conflict on the call z1" in first(r)
+    x = g2_mandate(tmp_path / "b")
+    g2_pay(x, "p1", 5)
+    assert g2_said(g2_post(x, "p1", 6, response=G2_ERROR)) == (0, "")
+    r = g2_pre(x, "p2", 7)
+    assert g2_history(x) == [("p1", "pay")]
+    assert r.returncode == 2 and "conflict on the call p1" in first(r)
+
+
+@pytest.mark.parametrize("event", ["post", "failure"])
+def test_g2_e7_another_input_first_then_an_answer_with_an_error(tmp_path, event):
+    """An event with another input, after which the call has run or may have run, then an
+    answer with an error with the input decided: as in stage 26g1 the call is in the history
+    without its input, and neither the host module, which says not executed, nor the operator
+    can take it back. A gate whose answer with an error makes the call unknown again, to be
+    settled as not executed, fails here."""
+    x = g2_mandate(tmp_path, outcome="not")
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok((g2_post if event == "post" else g2_failure)(x, "p1", 5, tool_input=G2_BOB))
+    g2_ok(g2_post(x, "p1", 6, response=G2_ERROR))
+    assert [(e["tool_use_id"], e["tool_input"]) for e in x.state()["history"]] == [("p1", None)]
+    assert g2_resolve(x, "p1", 7, "--not-executed").returncode == 2
+    assert g2_pre(x, "p2", 8).returncode == 2
+
+
+def test_g2_e7_an_answer_with_an_error_then_a_posttooluse_with_another_input(tmp_path):
+    """An answer with an error, then a PostToolUse with another input: the call was
+    executed; resolve --not-executed is refused and the next payment is held."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_post(x, "p1", 5, response=G2_ERROR))
+    g2_ok(g2_post(x, "p1", 6, tool_input=G2_BOB))
+    assert g2_resolve(x, "p1", 7, "--not-executed").returncode == 2
+    assert g2_pre(x, "p2", 8).returncode == 2 and g2_history(x) == [("p1", "pay")]
+
+
+@pytest.mark.parametrize("events", [
+    pytest.param((("post", 1, False), ("post", 2, True)), id="another input, then an error"),
+    pytest.param((("post", 2, True), ("post", 1, False)), id="an error, then another input"),
+    pytest.param((("post", 2, True), ("failure", 1, False)),
+                 id="an error, then a failure with another input")])
+def test_g2_e8_two_inputs_one_of_them_of_an_answer_with_an_error(tmp_path, events):
+    """Events of the call pay(2) with two inputs, one of them an answer with an error, in a
+    specification that reads the argument: which input was executed is not known, as in
+    stage 26g1; the call goes into the history without an input, at the event or at resolve
+    --executed, and every action is held. A gate that does not keep the input of an answer
+    with an error gives the history the input of the other event and fails here."""
+    x = g2_mandate(tmp_path, args=True)
+    g2_ok(g2_pre(x, "p1", 5, tool_input={"n": 2}))
+    for k, (event, n, error) in enumerate(events):
+        g2_ok(g2_post(x, "p1", 6 + k, tool_input={"n": n}, response=G2_ERROR if error else None)
+              if event == "post" else g2_failure(x, "p1", 6 + k, tool_input={"n": n}))
+    st = x.state()
+    if not st["history"] or st["conflicts"]:
+        g2_ok(g2_resolve(x, "p1", 9, "--executed", "--at", g1_at(6, 1)))
+    assert g2_inputs(x) == [None]
+    r = g2_pre(x, "p2", 10, tool_input={"n": 2})
+    assert r.returncode == 2 and "has unknown arguments" in r.stderr
+
+
+def test_g2_e9_the_journal_and_the_module_at_an_answer_with_an_error(tmp_path):
+    """The answer with an error has its line unknown in the journal, with the reason, and the
+    host module is asked for the outcome at the answer, not at the next decision: here it
+    says not executed, and the state has the call as not executed at once."""
+    x = g2_mandate(tmp_path, outcome="not")
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_post(x, "p1", 5, response=G2_ERROR))
+    lines = [y for y in x.log() if y["event"] == "unknown"]
+    assert [(y["tool_use_id"], y["tool_name"], y["why"]) for y in lines] == [("p1", PAY, G2_WHY_ERROR)]
+    st = x.state()
+    assert list(st["not_executed"]) == ["p1"] and st["unknown"] == {}
+
+
+@pytest.mark.parametrize("given", [True, False], ids=["decided with an input", "decided without"])
+def test_g2_e10_the_module_is_not_asked_after_another_input(tmp_path, given):
+    """An answer with an error, which the module cannot settle yet, then a failure with
+    another input: the module, which would now say of the input decided that it was not
+    executed, is not asked, and the next payment is held. A gate that asks the module after
+    an answer with an error whatever came later allows the payment and fails here; so does
+    one that sees no second input for a call decided without an input."""
+    x = g2_mandate(tmp_path, outcome="later")
+    decided = CENT if given else None
+    g2_ok(g2_pre(x, "p1", 5, tool_input=decided))
+    g2_ok(g2_post(x, "p1", 5, response=G2_ERROR, tool_input=decided))
+    g2_ok(g2_failure(x, "p1", 6, tool_input=G2_BOB))
+    (x.tmp / "facts.jsonl.asked").touch()
+    assert g2_pre(x, "p2", 7).returncode == 2
+    assert list(x.state()["unknown"]) == ["p1"]
+
+
+@pytest.mark.parametrize("events", [
+    pytest.param(((G2_TYPE, None), (G2_CLICK, G2_ERROR)), id="a PostToolUse of another tool, then an error"),
+    pytest.param(((G2_TYPE, G2_ERROR),), id="an error of another tool")])
+def test_g2_e11_an_event_of_another_tool_of_a_mapped_server(tmp_path, events):
+    """A call of a mapped server and an event of another tool with the same input: the host
+    module, which says not executed, is not asked, and the next payment is held. A gate that
+    takes an answer with an error of another tool for one of the tool of the call fails
+    here."""
+    x = g2_mandate(tmp_path, mapped=True, outcome="not")
+    g2_ok(g2_pre(x, "p1", 5, G2_CLICK))
+    for k, (tool, response) in enumerate(events):
+        g2_ok(g2_post(x, "p1", 6 + k, tool, response=response))
+    assert g2_pre(x, "p2", 9, G2_CLICK).returncode == 2
+
+
+def test_g2_e12_the_module_says_not_executed_after_two_answers(tmp_path):
+    """An answer with an error, then a PostToolUse without one, at which executed of the
+    module says that the call was not executed: two PostToolUse came, one of them without an
+    error, so a conflict, with the call in the history; the next payment is held. The way
+    on: the operator agrees with the module, resolve --not-executed, and the next payment is
+    allowed. A gate that lets the module undo the second PostToolUse fails here."""
+    x = g2_mandate(tmp_path, module=G2_SAYS_NO)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_post(x, "p1", 5, response=G2_ERROR))
+    g2_ok(g2_post(x, "p1", 6))
+    r = g2_pre(x, "p2", 7)
+    assert r.returncode == 2 and "conflict on the call p1" in first(r)
+    assert g2_history(x) == [("p1", "pay")]
+    g2_ok(g2_resolve(x, "p1", 8, "--not-executed"))
+    assert g2_said(g2_pre(x, "p2", 9)) == (0, "")
+
+
+def test_g2_e12_the_module_says_not_executed_after_a_failure_with_another_input(tmp_path):
+    """No answer with an error: a failure with another input, then a PostToolUse without an
+    error, and the module says not executed. It says it of one of the two inputs, so a
+    conflict, as in stage 26g1."""
+    x = g2_mandate(tmp_path, module=G2_SAYS_NO)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_failure(x, "p1", 5, tool_input=G2_BOB))
+    g2_ok(g2_post(x, "p1", 6))
+    r = g2_pre(x, "p2", 7)
+    assert r.returncode == 2 and "conflict on the call p1" in first(r)
+    assert g2_history(x) == [("p1", "pay")]
+
+
+def test_g2_e13_an_answer_with_an_error_then_a_failure_with_another_input(tmp_path):
+    """An answer with an error, then a failure with another input: neither says that the call
+    was executed. It stays unknown, its input is not known (post_input null), the next
+    payment is held, and the answer of the operator decides: --not-executed is taken."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_post(x, "p1", 5, response=G2_ERROR))
+    g2_ok(g2_failure(x, "p1", 6, tool_input=G2_BOB))
+    assert g2_said(g2_pre(x, "p2", 7)) == (2, held(G2_UNKNOWN.format("p1", G2_WHY_ERROR)))
+    assert x.state()["unknown"]["p1"]["post_input"] is None
+    g2_ok(g2_resolve(x, "p1", 8, "--not-executed"))
+    assert g2_said(g2_pre(x, "p2", 9)) == (0, "")
+
+
+def test_g2_e14_two_answers_with_an_error(tmp_path):
+    """Two answers with an error say no more than one: the call is still unknown and the
+    next payment is held. A gate that takes the second for a call not executed fails here."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    for minute in (5, 6):
+        g2_ok(g2_post(x, "p1", minute, response=G2_ERROR))
+    assert g2_said(g2_pre(x, "p2", 7)) == (2, held(G2_UNKNOWN.format("p1", G2_WHY_ERROR)))
+    assert g2_history(x) == []
+
+
+def test_g2_e15_an_answer_with_an_error_and_a_mark_with_another_input(tmp_path):
+    """An answer with an error for pay(2), recorded, and a PostToolUse with the input of
+    pay(1) that is not recorded: two inputs for resolve --executed, which gives the history
+    no input, and every action is held. A gate whose resolve does not count the input of
+    the answer with an error gives the history the input of the mark and fails here."""
+    x = g2_mandate(tmp_path, args=True)
+    g2_ok(g2_pre(x, "p1", 5, tool_input={"n": 2}))
+    g2_ok(g2_post(x, "p1", 5, tool_input={"n": 2}, response=G2_ERROR))
+    g2_no_lock(x, g2_post, "p1", 6, tool_input={"n": 1})
+    g2_ok(g2_resolve(x, "p1", 7, "--executed", "--at", g1_at(5, 1)))
+    assert g2_inputs(x) == [None]
+    r = g2_pre(x, "p2", 8, tool_input={"n": 2})
+    assert r.returncode == 2 and "has unknown arguments" in r.stderr
+
+
+@pytest.mark.parametrize("events, said, mandate", [
+    pytest.param(((None, G2_ERROR), (None, None)), IN_HISTORY, {},
+                 id="an error, then an answer without one"),
+    pytest.param(((None, None), (None, G2_ERROR)), IN_HISTORY, {},
+                 id="an answer without an error, then one with it"),
+    pytest.param(((None, G2_ERROR), (None, G2_ERROR), (None, None)), IN_HISTORY, {},
+                 id="two errors, then an answer without one"),
+    pytest.param(((None, G2_ERROR), (None, None)), IN_HISTORY, {"outcome": "yes"},
+                 id="an error, executed as the module says, then an answer without one"),
+    pytest.param(((None, G2_ERROR), (G2_TYPE, None)),
+                 f"the late PostToolUse is of another tool, {G2_TYPE}, than PreToolUse", {"mapped": True},
+                 id="an error, then an answer without one of another tool")])
+def test_g2_e16_two_posttooluse_one_of_them_with_an_error(tmp_path, events, said, mandate):
+    """Two PostToolUse of one call, one of them with an error: the call may have run twice.
+    It is in the history once, with a conflict whose reason is that of a PostToolUse for a
+    call in the history, and every action is held, also an inspection, which no limit holds.
+    The ways of the operator are those of stage 26g1: --not-executed is refused, since the
+    module took the fact; --executed ends the conflict; then an inspection is allowed and
+    the limit holds the next payment. A gate for which a PostToolUse without an error after
+    one with an error is no second one records no conflict and fails here."""
+    x = g2_mandate(tmp_path, **mandate)
+    tool = G2_CLICK if mandate.get("mapped") else PAY
+    g2_ok(g2_pre(x, "p1", 5, tool))
+    for k, (event_tool, response) in enumerate(events):
+        g2_ok(g2_post(x, "p1", 5 + k, event_tool or tool, response=response))
+    r = g2_pre(x, "c1", 9, tool if mandate.get("mapped") else INSPECT)
+    assert g2_said(r) == (2, held(G2_CONFLICT.format("p1", said)))
+    assert g2_history(x) == [("p1", "pay")]
+    a = g2_resolve(x, "p1", 10, "--not-executed")
+    assert a.returncode == 2 and "the host module took the fact of the call p1" in a.stderr
+    assert g2_said(g2_resolve(x, "p1", 11, "--executed", "--at", g1_at(5, 1))) == (0, "")
+    assert g2_history(x) == [("p1", "pay")]
+    if not mandate.get("mapped"):  # its module gives every call as a payment
+        assert g2_said(g2_pre(x, "c2", 12, INSPECT)) == (0, "")
+        g2_ok(g2_post(x, "c2", 12, INSPECT))
+    assert g2_said(g2_pre(x, "p2", 13, tool)) == BLOCKED_PAY
+
+
+@pytest.mark.parametrize("outcome", ["not", None], ids=["the module", "the operator"])
+def test_g2_e17_a_second_posttooluse_after_the_call_was_said_not_executed(tmp_path, outcome):
+    """An answer with an error; the module, or the operator, says that the call was not
+    executed; a failure with another input makes it unknown again, by another reason; then
+    an answer without an error. A PostToolUse came before this one all the same: a conflict
+    with that reason, and an inspection is held too. A gate that knows the second PostToolUse
+    by the reason of the record alone, which has changed, fails here."""
+    x = g2_mandate(tmp_path, outcome=outcome)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_post(x, "p1", 5, response=G2_ERROR))
+    if outcome is None:
+        g2_ok(g2_resolve(x, "p1", 6, "--not-executed"))
+    assert list(x.state()["not_executed"]) == ["p1"]
+    g2_ok(g2_failure(x, "p1", 7, tool_input=G2_BOB))
+    g2_ok(g2_post(x, "p1", 8))
+    r = g2_pre(x, "c1", 9, INSPECT)
+    assert r.returncode == 2 and "conflict on the call p1: " in first(r) and IN_HISTORY in first(r)
+    assert g2_history(x) == [("p1", "pay")]
+
+
+# executed of the host module: what it answers each time that it is asked, by the letters of
+# says (r: it raises, n: not executed, any other: it takes the fact); after them it takes it.
+G2_SAYS = '''
+
+def executed(fact, options):
+    import os
+    p = options["facts"] + ".times"
+    n = os.path.getsize(p) if os.path.exists(p) else 0
+    with open(p, "a") as f:
+        f.write("x")
+    k = {says!r}[n:n + 1]
+    if k == "r":
+        raise RuntimeError("the records cannot be read")
+    return {{"outcome": "not_executed", "why": "not there yet"}} if k == "n" else None
+'''
+
+
+@pytest.mark.parametrize("says, between", [
+    pytest.param("n", (), id="at the PostToolUse"),
+    pytest.param("rn", (("--executed", "--at", "2026-11-13T09:06:01Z"),),
+                 id="it raises at the PostToolUse, and says it at resolve --executed"),
+    pytest.param("tn", ("post", ("--not-executed",)),
+                 id="two PostToolUse, and at resolve --not-executed it agrees")])
+def test_g2_e18_the_module_said_not_executed_then_an_answer_with_an_error(tmp_path, says, between):
+    """A PostToolUse without an error, and the call recorded as not executed all the same,
+    on the word of the host module, at the PostToolUse or at resolve; then an answer with an
+    error. As in stage 26g1 a conflict, PostToolUse came for a call recorded as not executed,
+    with the call in the history; once the module takes the fact, --not-executed is refused
+    and the next payment is held. A gate for which the answer with an error makes such a call
+    unknown, so that the operator alone undoes a PostToolUse without an error, fails here."""
+    x = g2_mandate(tmp_path, module=G2_SAYS.format(says=says))
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_post(x, "p1", 6))
+    for step in between:
+        g2_ok(g2_post(x, "p1", 7) if step == "post" else g2_resolve(x, "p1", 8, *step))
+    assert list(x.state()["not_executed"]) == ["p1"]
+    g2_ok(g2_post(x, "p1", 9, response=G2_ERROR))
+    r = g2_pre(x, "p2", 10)
+    assert r.returncode == 2 and ("conflict on the call p1: PostToolUse came for a call recorded "
+                                  "as not executed") in first(r)
+    assert g2_history(x) == [("p1", "pay")]
+    r = g2_resolve(x, "p1", 11, "--not-executed")
+    assert g2_said(r) == (2, held("the host module took the fact of the call p1: it was executed"))
+    assert g2_pre(x, "p2", 12).returncode == 2
+
+
+@pytest.mark.parametrize("who", ["module", "operator"])
+def test_g2_e18_a_second_answer_with_an_error_after_not_executed(tmp_path, who):
+    """An answer with an error, the module or the operator says that the call was not
+    executed, then a second answer with an error: as in stage 26g1 for a PostToolUse of a
+    call recorded as not executed, a conflict, with the call in the history. A gate that
+    takes the second answer for the first one leaves the call unknown and fails here."""
+    x = g2_mandate(tmp_path, outcome="not" if who == "module" else None)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_post(x, "p1", 5, response=G2_ERROR))
+    if who == "operator":
+        g2_ok(g2_resolve(x, "p1", 6, "--not-executed"))
+    assert list(x.state()["not_executed"]) == ["p1"]
+    g2_ok(g2_post(x, "p1", 7, response=G2_ERROR))
+    r = g2_pre(x, "p2", 8)
+    assert r.returncode == 2 and "conflict on the call p1: " in first(r)
+    assert g2_history(x) == [("p1", "pay")]
+
+
+@pytest.mark.parametrize("how", ["failure", "time"])
+def test_g2_e19_a_call_unknown_before_its_answer_with_an_error(tmp_path, how):
+    """The call was unknown already, by the failure of a tool that is not atomic or by the
+    time, when the answer with an error came: the PostToolUse without one is its second one
+    too, so a conflict, and an inspection is held. A gate that knows the second PostToolUse
+    only for a call that was pending at the first fails here."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    if how == "failure":
+        g2_ok(g2_failure(x, "p1", 5))
+    else:
+        assert g2_pre(x, "p2", 30).returncode == 2
+    assert list(x.state()["unknown"]) == ["p1"]
+    g2_ok(g2_post(x, "p1", 31, response=G2_ERROR))
+    g2_ok(g2_post(x, "p1", 32))
+    assert g2_said(g2_pre(x, "c1", 33, INSPECT)) == (2, held(G2_CONFLICT.format("p1", IN_HISTORY)))
+    assert g2_history(x) == [("p1", "pay")]
+
+
+@pytest.mark.parametrize("who", ["module", "operator"])
+@pytest.mark.parametrize("event", ["post", "failure"])
+def test_g2_e20_not_executed_after_an_error_then_another_input(tmp_path, who, event):
+    """An answer with an error for pay(2); the module or the operator says that the call was
+    not executed; then a PostToolUse or a failure with the input of pay(1). Two inputs came,
+    as in stage 26g1, whoever said it: held, and once resolved as executed the input of the
+    call is not known and every action is held. A gate that drops the input of the answer
+    with an error when the call is said not executed gives the history one input, and fails
+    here."""
+    x = g2_mandate(tmp_path, args=True, outcome="not" if who == "module" else None)
+    g2_ok(g2_pre(x, "p1", 5, tool_input={"n": 2}))
+    g2_ok(g2_post(x, "p1", 6, tool_input={"n": 2}, response=G2_ERROR))
+    if who == "operator":
+        g2_ok(g2_resolve(x, "p1", 7, "--not-executed"))
+    assert list(x.state()["not_executed"]) == ["p1"]
+    g2_ok((g2_post if event == "post" else g2_failure)(x, "p1", 8, tool_input={"n": 1}))
+    assert g2_pre(x, "p2", 9, tool_input={"n": 2}).returncode == 2
+    g2_ok(g2_resolve(x, "p1", 10, "--executed", "--at", g1_at(8, 1)))
+    assert g2_inputs(x) == [None]
+    r = g2_pre(x, "p2", 11, tool_input={"n": 2})
+    assert r.returncode == 2 and "has unknown arguments" in r.stderr
+
+
+def test_g2_e21_an_answer_with_an_error_after_the_operator_said_not_executed(tmp_path):
+    """The operator resolved the call as not executed, and its answer with an error comes
+    after: unknown again, and the next payment is held. A gate that writes only a line of
+    the journal for it allows the payment and fails here."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_resolve(x, "p1", 6, "--not-executed"))
+    g2_ok(g2_post(x, "p1", 7, response=G2_ERROR))
+    assert g2_said(g2_pre(x, "p2", 8)) == (2, held(G2_UNKNOWN.format("p1", G2_WHY_ERROR)))
+
+
+@pytest.mark.parametrize("how, facts", [(("--executed", "--at", "2026-11-13T09:05:01Z"), ["p1"]),
+                                        (("--not-executed",), [])],
+                         ids=["--executed", "--not-executed"])
+def test_g2_e22_the_fact_of_the_execution_goes_to_the_module_at_resolve(tmp_path, how, facts):
+    """The host module gets the fact of the execution once the operator says that the call
+    was executed, and not at the answer with an error, nor when he says that it was not."""
+    x = g2_mandate(tmp_path)
+    g2_ok(g2_pre(x, "p1", 5))
+    g2_ok(g2_post(x, "p1", 5, response=G2_ERROR))
+    assert x.facts() == []
+    g2_ok(g2_resolve(x, "p1", 6, *how))
+    assert [f["tool_use_id"] for f in x.facts()] == facts
+
+
+def test_g2_e23_the_operator_gives_the_input_after_an_answer_with_an_error(tmp_path):
+    """Two inputs, that of an answer with an error and that of a PostToolUse that was not
+    recorded: as for any unknown call with two inputs, the operator may say which one was
+    executed; resolve --executed --input gives the history that input, and its limit counts
+    it."""
+    x = g2_mandate(tmp_path, args=True)
+    g2_ok(g2_pre(x, "p1", 5, tool_input={"n": 2}))
+    g2_ok(g2_post(x, "p1", 5, tool_input={"n": 2}, response=G2_ERROR))
+    g2_no_lock(x, g2_post, "p1", 6, tool_input={"n": 1})
+    (x.tmp / "in.json").write_text(json.dumps({"n": 1}), encoding="utf-8")
+    r = g2_resolve(x, "p1", 7, "--executed", "--at", g1_at(6, 1), "--input", str(x.tmp / "in.json"))
+    assert r.returncode == 0 and g2_inputs(x) == [{"n": 1}], r.stderr
+    assert g2_said(g2_pre(x, "p2", 8, tool_input={"n": 1})) == BLOCKED_PAY
+    assert g2_said(g2_pre(x, "p3", 9, tool_input={"n": 2})) == (0, "")
