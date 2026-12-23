@@ -881,7 +881,24 @@ hex_digit          ::= "0".."9" | "a".."f" | "A".."F"
 
 (* Comments:
    Single-line : -- comment to end of line
-   Multi-line  : {- comment -}                                               *)
+   Multi-line  : {- comment -}
+
+   Two hyphens side by side begin a comment, never two minus signs:
+   1000--rent is 1000 and a comment. Directly after "{" they belong to
+   "{-": "{--" begins a multi-line comment, never a bracket and a
+   single-line comment. A multi-line comment ends at the first "-}" after
+   its "{-" and does not contain "{-": comments do not nest, and a
+   multi-line comment that is not ended is an error. "{--}" is a whole
+   comment, "{-}" is not ended. In a string_literal there are no comments.
+
+   "{-" directly before a digit 0 to 9 is a bracket and a minus sign and
+   begins no comment: SET {-5, 3} is a set, and {-5 days-} is an error.
+   Elsewhere "{-" begins a comment, never a bracket and a minus sign:
+   {- 5 days -} and {- 5,000 EUR -} are comments, and SET {- 5, 3} is an
+   error. A multi-line comment that has a "}" or a line break before the
+   "-}" that ends it must not stand before a bracket "{", also not with
+   white space or comments between them: its "{-" may have been meant as a
+   bracket, and what stands after it would be lost without a word.           *)
 
 (* =========================================================================
    SEMANTIC RULES

@@ -6,6 +6,7 @@ are skipped when it is not built.
 With TRIEL_REQUIRE_EVALUATOR=1 in the environment they fail instead.
 """
 import functools
+import itertools
 import os
 import re
 import subprocess
@@ -17,6 +18,7 @@ import pytest
 from lark import UnexpectedInput
 
 sys.path.insert(0, str(Path(__file__).parent))
+import triel_to_core  # noqa: E402
 from triel_to_core import (HIDDEN_NAMES, INVISIBLE_CHARACTERS, RULES, classify, hidden_characters,  # noqa: E402
                            hidden_fault, iso_seconds, read_specification, sexp, translate)
 from triel_eval import ScenarioError, default_evaluator, find_spec, read_sexp, scenario_input  # noqa: E402
@@ -201,6 +203,362 @@ def test_keyword_glued_to_the_next_word_is_no_keyword(glued, apart):
     with pytest.raises(UnexpectedInput):
         translate(keyword_spec(glued))
     assert core(keyword_spec(apart))
+
+
+# --- two hyphens begin a comment, and {- one of several lines --------------
+#
+# The end of section 12 of the EBNF, and MINUS, COMMENT and ML_COMMENT of triel.lark.
+# The words of a comment may have the shape of an expression, and what stands after
+# the comment may be able to follow them: PENALTY 1000 -- rent, a new line, and a
+# second handler was read as 1000 - (-rent). A comment is no part of the text: with
+# the comment the translation is that of the text with a space in its place.
+COMMENT_FACTORS = "stop : Boolean METADATA, rent : Integer METADATA, n : Integer METADATA"
+THOUSAND = '(val (const (int 1000)))'
+RENT = '(val (name (path "rent")))'
+STOP = '(eq (name (path "stop")) (const (bool true)))'
+
+
+def comment_spec(handler="NOTIFY b2", term="b2 MUST_NOT ship WHEN stop", factors="",
+                 invariant="ALWAYS(PRESENT(stop))", terms=None):
+    """A specification with a handler of a breach, a prohibition, the factors stop,
+    rent and n, and an invariant; or with terms alone as its terms."""
+    return spec(terms=terms or f"a MUST pay WITHIN 5 DAYS; a ON_BREACH {handler}; {term}",
+                factors=COMMENT_FACTORS + factors, invariants=f"i : {invariant}", decl='CURRENCY: "EUR"')
+
+
+@functools.lru_cache(maxsize=None)
+def reading(src):
+    """All that the translator gives for src, in one text: the reasons of a
+    rejection, or the lines of the metadata and the core."""
+    tr = translate(src)
+    return "\n".join(["REJECTED", *sorted(tr.rejected)] if tr.rejected else [*tr.metadata, sexp(tr.core)])
+
+
+def without_comments(src):
+    """src with a space in place of each comment to the end of a line."""
+    return re.sub(r"--[^\n]*\n", " ", src)
+
+
+def penalty(amount):
+    """The handler of comment_spec with this amount, no cap, and its second handler."""
+    return f'(on_breach "a" (penalty {amount} (none)) (notify "b2"))'
+
+
+@pytest.mark.parametrize("part, text, expected", [
+    # after the amount of a penalty: a name, a number, a product, a bracket
+    ("handler", "PENALTY 1000 -- rent\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY 1000 --rent\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY 1000 -- 5\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY 1000 --5\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY 1000 -- rent * 2\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY 1000 -- (rent)\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY 1000 --(rent)\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY 1000 --\trent\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY 1000 -- rent -- n\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY 1000 -- rent\r\n, NOTIFY b2", penalty(THOUSAND)),
+    # a cap or handlers that stand in the comment
+    ("handler", "PENALTY 1000 -- rent CAP 5\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY 1000 -- rent, NOTIFY a, TERMINATE\n, NOTIFY b2", penalty(THOUSAND)),
+    # directly after a number, a name or a bracket
+    ("handler", "PENALTY 1000--rent\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY 1000--5\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY rent-- n\n, NOTIFY b2", penalty(RENT)),
+    ("handler", "PENALTY (rent)--n\n, NOTIFY b2", penalty(RENT)),
+    # on a line of its own, after a comment of several lines, after a bracket
+    ("handler", "PENALTY 1000\n-- rent\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY 1000 {- c -} -- rent\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY (-- n\n -rent), NOTIFY b2", penalty(f"(neg {RENT})")),
+    # before an amount that begins with a minus sign, before a factor of the amount
+    ("handler", "PENALTY -- n\n -rent, NOTIFY b2", penalty(f"(neg {RENT})")),
+    ("handler", "PENALTY rent -- 5\n * 2, NOTIFY b2", penalty(f"(mul {RENT} (val (const (int 2))))")),
+    # three hyphens or more begin a comment too, also where the first could be a
+    # minus sign, and so do two hyphens alone
+    ("handler", "PENALTY 1000 --- rent\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY 1000 ---- rent\n, NOTIFY b2", penalty(THOUSAND)),
+    ("handler", "PENALTY --- n\n rent, NOTIFY b2", penalty(RENT)),
+    ("handler", "PENALTY ---- n\n rent, NOTIFY b2", penalty(RENT)),
+    ("handler", "PENALTY --\n rent, NOTIFY b2", penalty(RENT)),
+    # in a condition, among the arguments of an action, in an invariant
+    ("term", "b2 MUST_NOT ship WHEN n -- rent\n > 5", '(must_not "b2" "ship" (lt (const (int 5)) (name (path "n"))))'),
+    ("term", "b2 MUST_NOT ship WHEN n > 5 -- rent\n OR stop",
+     f'(must_not "b2" "ship" (or (lt (const (int 5)) (name (path "n"))) {STOP}))'),
+    ("term", "b2 MUST_NOT ship(100 -- 5\n, 7) WHEN stop", f'(must_not "b2" (action "ship" (int 100) (int 7)) {STOP})'),
+    ("invariant", "ALWAYS(n -- rent\n <= 5)", '(always (le (name (path "n")) (const (int 5))))'),
+    # before a number of the metadata
+    ("factors", ", d : Decimal POLARITY --- n\n 1.0 THRESHOLD --- n\n 0.5 SENSITIVITY_BOUND --- n\n 2",
+     "METADATA POLARITY d 1.0\nMETADATA THRESHOLD d 0.5\nMETADATA SENSITIVITY_BOUND d 2\n"),
+])
+def test_two_hyphens_begin_a_comment(part, text, expected):
+    src = comment_spec(**{part: text})
+    assert expected in reading(src)
+    assert reading(src) == reading(without_comments(src))
+
+
+@pytest.mark.parametrize("amount, expected", [
+    ("1000 - -rent", f"(sub {THOUSAND} (neg {RENT}))"),
+    ("1000 -(-rent)", f"(sub {THOUSAND} (neg {RENT}))"),
+    ("1000 -\n-rent", f"(sub {THOUSAND} (neg {RENT}))"),
+    ("1000-\t-rent", f"(sub {THOUSAND} (neg {RENT}))"),
+    ("1000 -{- c -}-rent", f"(sub {THOUSAND} (neg {RENT}))"),
+    ("1000 - - -rent", f"(sub {THOUSAND} (neg (neg {RENT})))"),
+    ("- -rent", f"(neg (neg {RENT}))"),
+    ("1000 - -- n\n -rent", f"(sub {THOUSAND} (neg {RENT}))"),
+    # one minus sign: with and without spaces, before a comment, at a bracket
+    ("1000 - rent", f"(sub {THOUSAND} {RENT})"),
+    ("1000-rent", f"(sub {THOUSAND} {RENT})"),
+    ("1000 -{- n -}rent", f"(sub {THOUSAND} {RENT})"),
+    ("1000 - -- n\n rent", f"(sub {THOUSAND} {RENT})"),
+    ("(rent)-(rent)", f"(sub {RENT} {RENT})"),
+    ("-rent", f"(neg {RENT})"),
+    ("(-rent)", f"(neg {RENT})"),
+])
+def test_minus_signs_that_are_apart_are_minus_signs(amount, expected):
+    """Two minus signs with a space, a new line, a bracket or a comment of several
+    lines between them are two minus signs, and a hyphen alone is one."""
+    assert penalty(expected) in core(comment_spec(handler=f"PENALTY {amount}, NOTIFY b2"))
+
+
+def test_a_negative_number_is_read_as_before():
+    """In a condition, in the metadata, and directly after the bracket of a set."""
+    tr = translate(spec(
+        terms="a MUST_NOT ship WHEN n == -1 OR n<-5", invariants="i : ALWAYS(PRESENT(n))",
+        decl='PROOF_SYSTEM: PLONK CURVE: "bn254"',
+        factors="n : Integer METADATA, d : Decimal POLARITY -1.0 THRESHOLD -0.5 SENSITIVITY_BOUND -2, "
+                "z : ZK<Integer> PROVES(self IN SET {-5, 3}, self IN RANGE [-5, -1], self >= -18) METADATA"))
+    assert not tr.rejected
+    assert ('(must_not "a" "ship" (or (eq (name (path "n")) (const (int -1))) '
+            '(lt (name (path "n")) (const (int -5)))))') in sexp(tr.core)
+    assert tr.metadata[-6:] == ["METADATA POLARITY d -1.0", "METADATA THRESHOLD d -0.5",
+                                "METADATA SENSITIVITY_BOUND d -2", "METADATA PROVES z self IN SET {-5, 3}",
+                                "METADATA PROVES z self IN RANGE [-5, -1]", "METADATA PROVES z self >= -18"]
+
+
+@pytest.mark.parametrize("amounts", ["1000 --\n rent", "1000 --- n\n rent", "1000 --rent\n rent"])
+def test_two_hyphens_join_no_amounts(amounts):
+    """Two amounts with only a comment between them are a syntax error, not a sum;
+    with a plus sign on the second line they are one."""
+    with pytest.raises(UnexpectedInput):
+        translate(comment_spec(handler=f"PENALTY {amounts}, NOTIFY b2"))
+    joined = amounts.replace("\n", "\n +")
+    assert penalty(f"(add {THOUSAND} {RENT})") in core(comment_spec(handler=f"PENALTY {joined}, NOTIFY b2"))
+
+
+# The places where a hyphen may stand: up to two characters before it and after it.
+AROUND = ["".join(c) for k in range(3) for c in itertools.product('- n5.(){}">,;*\t\n', repeat=k)]
+
+
+def terminals():
+    """The terminals of the grammar: their names and their patterns."""
+    return [(x.name, re.compile(x.pattern.to_regexp())) for x in triel_to_core.parser().terminals]
+
+
+def test_only_a_comment_begins_at_two_hyphens():
+    """No terminal of the grammar but COMMENT matches at the first of two hyphens,
+    whatever stands before them and after them, so a comment has one reading. A
+    rule with a new "-" in it would bring the second reading back: every minus sign
+    of the grammar is MINUS. Directly after a bracket nothing matches there, not
+    even COMMENT: the two hyphens belong to {-."""
+    near = [x for x in AROUND if len(x) < 2]
+    places = [*itertools.product(AROUND, near), *itertools.product(near, AROUND)]
+    at_a_hyphen = [(name, pattern) for name, pattern in terminals()
+                   if any(pattern.match(a + "-" + b, len(a)) for a, b in places)]
+    assert {"MINUS", "ADD_OP", "COMMENT"} <= {name for name, _ in at_a_hyphen}
+    for name, pattern in at_a_hyphen:
+        for a, b in itertools.product(AROUND, AROUND):
+            if name != "COMMENT" or a.endswith("{"):
+                assert not pattern.match(a + "--" + b, len(a)), (name, a + "--" + b)
+
+
+def test_a_hyphen_alone_is_a_minus_sign_but_not_directly_after_a_bracket():
+    """MINUS, and ADD_OP with it, match a hyphen with no hyphen beside it, whatever
+    else stands around it (an arrow -> is left aside); directly after a bracket
+    only directly before a digit, since {- begins a comment everywhere else."""
+    patterns = dict(terminals())
+    for name in ("MINUS", "ADD_OP"):
+        for a, b in itertools.product(AROUND, AROUND):
+            if a.endswith("-") or b.startswith(("-", ">")):
+                continue
+            minus = not a.endswith("{") or b.startswith("5")
+            assert bool(patterns[name].match(a + "-" + b, len(a))) == minus, (name, a + "-" + b)
+
+
+# A comment that begins with {-- stands before the bracket of TERMS, and the first
+# term on the line of the bracket: read as a bracket and a comment to the end of the
+# line, the first term was lost with nothing said. Which reading the Earley parser
+# took depended on the terms, so the same four terms stand in every order.
+BLOCK_TERMS = ["a MUST_NOT pay WHEN rent > 100", "b2 MUST ship WITHIN 5 DAYS", "a MUST_NOT pay WHEN stop",
+               "b2 MUST_NOT sign WHEN n <= 5 OR stop"]
+BLOCK_NOTES = ["{-- the limits of a --}", "{--- the limits ---}", "{--}"]
+
+
+def block_spec(note, order):
+    """The terms in this order, the first on the line of the bracket, and note before the bracket."""
+    return comment_spec(terms=f"{order[0]};\n " + "; ".join(order[1:])).replace("TERMS {", f"TERMS {note} {{")
+
+
+@pytest.mark.parametrize("k, order", list(enumerate(itertools.permutations(BLOCK_TERMS)))[::2])
+def test_a_comment_that_begins_with_a_bracket_and_two_hyphens_takes_no_term(k, order):
+    with_note = reading(block_spec(BLOCK_NOTES[k // 2 % len(BLOCK_NOTES)], order))
+    assert with_note.count("(must") == len(BLOCK_TERMS)
+    assert with_note == reading(block_spec("", order))
+
+
+# A set that begins with a negative number, {-5, 3}, and after it a comment that
+# ends with -} before the bracket of a later set: read as the beginning of a
+# comment, {-5 took the factors up to that -} with it.
+SETS = spec(terms="a MUST_NOT pay WHEN paid > 100", invariants="i : ALWAYS(paid >= 0)",
+            decl='PROOF_SYSTEM: PLONK CURVE: "bn254"',
+            factors="paid : Integer METADATA,\n level : ZK<Integer> PROVES(self IN SET {-5, 3}) METADATA,\n"
+                    " total : Integer METADATA MAX_AGE 1 DAY ON_STALE BLOCK,\n"
+                    " zone : ZK<Integer> PROVES(self IN SET {- one zone -} {1}) METADATA")
+SETS_LINE = SETS.replace("{- one zone -}", "-- the old zone -}\n ")
+
+
+@pytest.mark.parametrize("sets", [SETS, SETS_LINE])
+def test_a_bracket_and_a_minus_sign_before_a_digit_begin_no_comment(sets):
+    assert "{-5, 3}" in sets and "-}" in sets
+    got = reading(sets)
+    assert "METADATA PROVES level self IN SET {-5, 3}\n" in got and "METADATA PROVES zone self IN SET {1}\n" in got
+    assert re.findall(r'factor "(\w+)"', got) == ["paid", "level", "total", "zone"]
+    assert got == reading(sets.replace("{-5, 3}", "{ -5, 3}"))
+
+
+# What is a syntax error, each with a text that says the same rightly. A comment of
+# several lines that is not ended, or holds the beginning of another, went on to the
+# end of the next one, and what stood between them was lost with nothing said. The
+# {- of one that begins directly before a digit, or that has a } or a line break in
+# it and stands before a bracket, may have been meant as a bracket.
+@pytest.mark.parametrize("part, wrong, right, expected", [
+    # not ended: {- a note, {-} and {-- a note, each before a later comment
+    ("terms", "a MUST b; {- a note\n b2 MUST c; {- a note -} a MUST d",
+     "a MUST b; {- a note -}\n b2 MUST c; {- a note -} a MUST d", '(must "b2" "c" (none) (none))'),
+    ("terms", "a MUST b; {-} b2 MUST c; {- a note -} a MUST d",
+     "a MUST b; {--} b2 MUST c; {- a note -} a MUST d", '(must "b2" "c" (none) (none))'),
+    ("factors", "r : Record {-- a note\n x : Integer } METADATA, s : Record {- a note -} { y : Integer } METADATA",
+     "r : Record { -- a note\n x : Integer } METADATA, s : Record {- a note -} { y : Integer } METADATA",
+     '(factor "s" (record ("y" (prim int))) (none))'),
+    # {-- a note with no -} after it at all
+    ("factors", "r : Record {-- a note\n x : Integer } METADATA", "r : Record { -- a note\n x : Integer } METADATA",
+     '(factor "r" (record ("x" (prim int))) (none))'),
+    # a comment that holds the beginning of another
+    ("terms", "a MUST b; {- see {- the note -} b2 MUST c", "a MUST b; {- see the note -} b2 MUST c",
+     '(must "b2" "c" (none) (none))'),
+    ("terms", "a MUST b; {- see{-the note -} b2 MUST c", "a MUST b; {- see the note -} b2 MUST c",
+     '(must "b2" "c" (none) (none))'),
+    ("terms", "a MUST b; {- see {- the note -} above -} b2 MUST c", "a MUST b; {- see the note above -} b2 MUST c",
+     '(must "b2" "c" (none) (none))'),
+    # also where the second {- has the hyphen of the -} at the end
+    ("terms", "a MUST b; {-{-} b2 MUST c", "a MUST b; {--} b2 MUST c", '(must "b2" "c" (none) (none))'),
+    # a comment that begins directly before a digit
+    ("note", "{-5 terms-}", "{- 5 terms -}", '(must "a" "b" (none) (none))'),
+    # a comment with a } in it, or with a line break in it, before the bracket of TERMS
+    ("note", "{- was { a MUST c } -}", "{- was a MUST c -}", '(must "a" "b" (none) (none))'),
+    ("note", "{- the limits\n of a -}", "{- the limits of a -}", '(must "a" "b" (none) (none))'),
+    ("note", "{-- the limits\n of a --}", "{-- the limits of a --}", '(must "a" "b" (none) (none))'),
+    ("note", "{-- was { a MUST c } --}", "{-- was a MUST c --}", '(must "a" "b" (none) (none))'),
+    ("note", "{- the limits\n of a -} -- now\n {- these -}", "{- the limits of a -} -- now\n {- these -}",
+     '(must "a" "b" (none) (none))'),
+    # the bracket of TERMS on a later line, in a comment that ends with -}
+    ("terms block",
+     "TERMS {-- the limits\n a MUST_NOT pay WHEN n > 100;\n b2 MUST report; -- was old -} {\n a MUST b }",
+     "TERMS { -- the limits\n a MUST_NOT pay WHEN n > 100;\n b2 MUST report; -- was old -} {\n a MUST b }",
+     '(must "b2" "report" (none) (none))'),
+])
+def test_a_comment_of_several_lines_that_is_an_error(part, wrong, right, expected):
+    def text(x):
+        if part == "note":
+            return spec().replace("TERMS {", f"TERMS {x} {{")
+        if part == "terms block":
+            return re.sub(r"TERMS \{.*?\}\n", lambda _: x + "\n", comment_spec(), flags=re.S)
+        return spec(**{part: x}) if part == "terms" else spec(factors="f : Boolean METADATA, " + x)
+    with pytest.raises(UnexpectedInput):
+        translate(text(wrong))
+    assert expected in core(text(right))
+
+
+@pytest.mark.parametrize("sets", [SETS, SETS_LINE])
+@pytest.mark.parametrize("apart, right, numbers", [
+    ("{- 5, 3}", "{ - 5, 3}", "{-5, 3}"),
+    ("{-\n 5, 3}", "{\n -5, 3}", "{-5, 3}"),
+    ("{- -- low\n 5, 3}", "{ - -- low\n 5, 3}", "{-5, 3}"),
+    ("{-- low\n 5, 3}", "{ -- low\n 5, 3}", "{5, 3}"),
+    ("{--\n -5, 3}", "{ --\n -5, 3}", "{-5, 3}"),
+])
+def test_a_set_with_its_minus_sign_apart_from_the_number_is_an_error(apart, right, numbers, sets):
+    """After the bracket of a set a hyphen with a space, a new line or a comment
+    after it, or a comment directly at the bracket: neither a set nor a comment.
+    With a space after the bracket it is the set of these numbers."""
+    with pytest.raises(UnexpectedInput):
+        translate(sets.replace("{-5, 3}", apart))
+    got = reading(sets.replace("{-5, 3}", right))
+    assert f"METADATA PROVES level self IN SET {numbers}\n" in got
+    assert re.findall(r'factor "(\w+)"', got) == ["paid", "level", "total", "zone"]
+
+
+@pytest.mark.parametrize("place, note", [
+    # a bracket, a space, and a comment to the end of the line
+    ("after the bracket", " -- a note {- and\n"),
+    ("after the bracket", " --- a note -}\n"),
+    # before a bracket: a comment that begins with a space and a digit, or with hyphens
+    ("before the bracket", "{- 5 days -}"),
+    ("before the bracket", "{- 5,000 EUR -}"),
+    ("before the bracket", "{- 5 -- the old limit -}"),
+    ("before the bracket", "{--- 5, 6 ---}"),
+    ("before the bracket", "{- one -} {- 1. two -} -- three\n {--}"),
+    # where no bracket follows: a comment with a } or a line break in it
+    ("after the bracket", "{- was { 5 } -}"),
+    ("after the bracket", "{--\n SET {1};\n--}"),
+    ("after the type", "{- was { 5 } -}"),
+    ("after the type", "{---\n 5, 6\n ---}"),
+    ("after the type", "{- a note -} -- } {\n {- of two\n lines -}"),
+])
+def test_a_comment_that_is_read_as_before(place, note):
+    before, after, later = [note if place == x else ""
+                            for x in ("before the bracket", "after the bracket", "after the type")]
+    got = reading(spec(factors=f"f : Boolean METADATA, r : Record {before} {{{after} x : Integer }} {later} METADATA"))
+    assert '(factor "r" (record ("x" (prim int))) (none))' in got
+    assert got == reading(spec(factors="f : Boolean METADATA, r : Record { x : Integer } METADATA"))
+
+
+# Six cases of the terminals of section 12 of triel.lark that the tests of the names
+# above do not hold: a keyword and a digit are a name; NOT glued to PRESENT is a name,
+# so NOTPRESENT(n) is the call of a function; a truth value is written in small
+# letters only; and a digit of another script is no digit.
+@pytest.mark.parametrize("name, type_, cond, expected", [
+    ("IF0", "Boolean", "IF0", "<IF0>"),
+    ("IF0", "Integer", "IF0 == 1", '(eq (name (path "IF0")) (const (int 1)))'),
+    ("TRUE", "Boolean", "TRUE", "<TRUE>"),
+    ("True", "Boolean", "True", "<True>"),
+    ("TRUE", "Integer", "TRUE == 1", '(eq (name (path "TRUE")) (const (int 1)))'),
+])
+def test_a_keyword_with_a_digit_and_a_truth_value_in_capitals_are_names(name, type_, cond, expected):
+    c = core(keyword_spec(f"a MUST_NOT pay WHEN {cond}", names={name: type_}))
+    assert f'(factor "{name}" (prim {"int" if type_ == "Integer" else "bool"}) (none))' in c
+    assert with_conditions(f'(must_not "a" "pay" {expected})') in c
+
+
+def test_if_glued_to_a_digit_begins_no_conditional_term():
+    """IF0 == 1 THEN ... is no term, since IF0 is a name; IF 0 == 1 THEN ... is one."""
+    with pytest.raises(UnexpectedInput):
+        translate(keyword_spec("IF0 == 1 THEN b2 MUST ship", names={"IF0": "Integer"}))
+    assert '(if (eq (const (int 0)) (const (int 1))) (must "b2" "ship" (none) (none)) (skip))' in core(
+        keyword_spec("IF 0 == 1 THEN b2 MUST ship", names={"IF0": "Integer"}))
+
+
+def test_not_glued_to_present_is_the_name_of_a_function():
+    assert rejected(keyword_spec(invariants="i : ALWAYS(NOTPRESENT(n))")) == ["function call"]
+    assert '(always (not (present (path "n"))))' in core(keyword_spec(invariants="i : ALWAYS(NOT PRESENT(n))"))
+
+
+@pytest.mark.parametrize("number", ["@", "1@", "@1", "1.@", "@.5", "1.5@"])
+def test_a_digit_of_another_script_is_no_digit(number):
+    """ARABIC-INDIC DIGIT THREE, DEVANAGARI DIGIT ONE and FULLWIDTH DIGIT FIVE, in an
+    integer and in a decimal: a syntax error, never the number that int() reads."""
+    for digit in (0x0663, 0x0967, 0xFF15):
+        assert unicodedata.digit(chr(digit)) in (1, 3, 5) and chr(digit).isprintable()
+        with pytest.raises(UnexpectedInput):
+            translate(keyword_spec(f"a MUST_NOT pay WHEN n > {number.replace('@', chr(digit))}"))
+    assert core(keyword_spec(f"a MUST_NOT pay WHEN n > {number.replace('@', '3')}"))
 
 
 def test_decimal_literal_is_exact():

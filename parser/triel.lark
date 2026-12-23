@@ -134,7 +134,7 @@ stale_action: "BLOCK"
             | "USE_LAST"
             | "ESCALATE_TO" identifier
 
-polarity_val: ["-"] DECIMAL_LITERAL
+polarity_val: [MINUS] DECIMAL_LITERAL
 factor_source: identifier
 
 // --- 5a. Derived Block (version 2.6, in development) -----------------------
@@ -313,10 +313,10 @@ negation_expr: NOT_KEYWORD negation_expr | comparison_expr
 NOT_KEYWORD: /\bNOT\b/
 comparison_expr: arithmetic_expr (comparison_op arithmetic_expr)?
 arithmetic_expr: mul_expr (ADD_OP mul_expr)*
-ADD_OP: "+" | "-"
+ADD_OP: "+" | MINUS
 mul_expr: unary_expr (MUL_OP unary_expr)*
 MUL_OP: "*" | "/" | "%"
-unary_expr: "-" unary_expr | primary
+unary_expr: MINUS unary_expr | primary
 
 primary: literal
        | factor_ref
@@ -353,7 +353,7 @@ literal: numeric_literal
        | duration_literal
 
 numeric_literal: DECIMAL_LITERAL | INTEGER_LITERAL
-signed_numeric_literal: ["-"] (DECIMAL_LITERAL | INTEGER_LITERAL)
+signed_numeric_literal: [MINUS] (DECIMAL_LITERAL | INTEGER_LITERAL)
 boolean_literal: BOOLEAN_LITERAL
 datetime_literal: "DATETIME" "(" STRING_LITERAL ")"
 duration_literal: INTEGER_LITERAL time_unit
@@ -397,8 +397,46 @@ STRING_LITERAL: /"(?:[^"\\\n]|\\(?:["\\nt]|u[0-9a-fA-F]{4}))*"/
 // that begins where a word begins (above).
 IDENTIFIER_V26: /\b(?!(?:AFTER|ARRIVAL|COUNT|DERIVED|OFFSET|OVER|PAST|PER|RECENT|RESET|RUNNING|SUM|TOTAL)\b)/ IDENTIFIER
 
-COMMENT: /--[^\n]*/
-ML_COMMENT: /\{-.*?-\}/s
+// A hyphen is a minus sign, and two hyphens side by side begin a comment (the end
+// of section 12 of the EBNF). The dynamic lexer tries every terminal that a rule
+// expects, so with a plain "-" as the minus sign 1000 -- rent was also read as
+// 1000 - (-rent) when the words of the comment had the shape of an expression
+// and what stood after the comment could follow them, and the amount changed with
+// nothing said. Therefore every minus sign of the grammar (ADD_OP, unary_expr,
+// signed_numeric_literal, polarity_val) is the one terminal MINUS: a hyphen with
+// no hyphen directly after it. The first of two or more hyphens is never a minus
+// sign, and the others are never reached, since COMMENT takes the line from the
+// first one; 100 - -n and 100 -(-n) are still two minus signs. Directly after a
+// bracket { a hyphen belongs to {-, which begins a comment (below), unless a digit
+// follows it directly: only there is it a minus sign, as in SET {-5, 3}. A new
+// rule that needs a minus sign takes MINUS, never "-".
+MINUS: /(?<!\{)-(?!-)|(?<=\{)-(?=[0-9])/
+
+// {- and {-- have one reading each, everywhere. COMMENT does not begin directly
+// after a bracket {: there the two hyphens belong to {-, so {-- begins a comment
+// of several lines and is never a bracket and a comment to the end of the line,
+// in which the rest of the line was lost with nothing said. { -- with a space is
+// a bracket and a comment.
+//
+// ML_COMMENT begins with {- and ends at the first -} after it, and
+//   - has no second {- inside: a comment that is not ended does not go on to the
+//     end of the next one, with what stands between them lost, but is an error;
+//   - does not begin directly before a digit: {-5 is a bracket and a minus sign;
+//   - when it has a } or a line break before its -}, does not stand before a
+//     bracket {, also not with white space or other comments between them. In
+//     SET {- 5, 3} and in SET {-- low, a new line, 5, 3} the {- is meant as a
+//     bracket, and a later line that ends with -}, as SET -- the old zone -}
+//     before {1}, would make all up to there a comment, with the factors between
+//     lost and nothing said. Where a bracket may stand nothing else may, so a {
+//     follows what would be lost; and brackets come in pairs, so what would be
+//     lost has a }, or else the { that follows stands in the comment or the
+//     string that holds the -}, on a later line, and it has a line break.
+// A {- that begins no such comment and stands before no digit is a syntax error:
+// directly after the bracket neither MINUS nor COMMENT begins. None of the three
+// terminals has a priority: a priority would choose between two readings of a
+// text and hide that there are two.
+COMMENT: /(?<!\{)--[^\n]*/
+ML_COMMENT: /\{-(?![0-9]|(?:(?!-\})[^}\n])*[}\n](?:(?!-\}).)*-\}(?:\s|--[^\n]*\n|\{-(?![0-9])(?:(?!\{-|-\}).)*-\})*\{(?!-(?![0-9])))(?:(?!\{-|-\}).)*-\}/s
 
 %ignore COMMENT
 %ignore ML_COMMENT
