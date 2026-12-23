@@ -15,7 +15,9 @@ of task71.md (A1-A9, B1-B5, E1-E3) name them.
       version, and W3, W5 and the licence texts of W7 are not judged.
       W1 the name is triel-V-py3-none-manylinux_2_17_x86_64.whl, V without a local part;
       W2 every file of SHIPPED is byte for byte the file of SHA; triel_lang/ holds no other
-         file but PROVENANCE.json, evaluator/triel-eval and the licence texts of COMPONENTS;
+         file but PROVENANCE.json, evaluator/triel-eval and the licence texts of COMPONENTS, and
+         the wheel holds no other file outside it but METADATA, WHEEL, entry_points.txt and RECORD
+         in triel-V.dist-info/;
       W3 PROVENANCE.json: commit SHA; exported_code_sha256 and main_hs_sha256 of TRIEL.hs and
          Main.hs at SHA; evaluator and evaluator_sha256 the shipped binary; files every file
          but itself with its sha256; bindist, bindist_sha256 = BINDIST = the pins of
@@ -25,7 +27,8 @@ of task71.md (A1-A9, B1-B5, E1-E3) name them.
       W5 static (no interpreter, no DT_NEEDED), no GMP mark, no glibc mark;
       W6 RECORD lists every file but itself once, with its sha256 and size, nothing else;
       W7 METADATA: Requires-Python >=3.10; Requires-Dist exactly REQUIRES[part]; for 71b parts
-         Provides-Extra: mcp; console scripts SCRIPTS[part]; THIRD_PARTY_NOTICES lists exactly
+         Provides-Extra: mcp; entry_points.txt the console scripts SCRIPTS[part] and nothing else;
+         THIRD_PARTY_NOTICES lists exactly
          COMPONENTS; every licence text has the sha256 of LICENSE_TEXTS.
   check-set DIR --repo DIR --sha SHA --run-log LOG --run-id N [--part PART]        (A3 B5)
       S1 DIR holds exactly one wheel and nothing else; then check-wheel;
@@ -825,8 +828,9 @@ def check_wheel(path, repo, rev, part="71a", local=False):
     ship = SHIPPED[part]
     bad = [w for r, w in ship.items() if data.get(w) != git_show(repo, rev, r)]
     known = set(ship.values()) | {f"triel_lang/{f}" for f in LICENSE_TEXTS} | \
-        {"triel_lang/PROVENANCE.json", "triel_lang/evaluator/triel-eval"}
-    extra = sorted(n for n in data if n.startswith("triel_lang/") and n not in known)
+        {"triel_lang/PROVENANCE.json", "triel_lang/evaluator/triel-eval"} | \
+        {f"triel-{version}.dist-info/{f}" for f in ("METADATA", "WHEEL", "entry_points.txt", "RECORD")}
+    extra = sorted(n for n in data if n not in known)
     (fail("W2", f"not the files of {commit[:12]}: {sorted(bad)}; not shipped by the stage: {extra}") if bad or extra
      else ok("W2", f"the {len(ship)} committed files are those of the commit"))
     exe = data.get("triel_lang/evaluator/triel-eval")
@@ -903,7 +907,7 @@ def check_wheel(path, repo, rev, part="71a", local=False):
     (fail("W6", f"RECORD does not match the files: {sorted(set(w6))[:5]}") if (not rows or w6)
      else ok("W6", "RECORD matches every file"))
     meta = data.get(f"triel-{version}.dist-info/METADATA", b"").decode()
-    eps = data.get(f"triel-{version}.dist-info/entry_points.txt", b"").decode()
+    eps = data.get(f"triel-{version}.dist-info/entry_points.txt", b"").decode("utf-8", "replace")
 
     def field(k):
         return [x.split(":", 1)[1].strip() for x in meta.splitlines() if x.startswith(k + ":")]
@@ -914,11 +918,8 @@ def check_wheel(path, repo, rev, part="71a", local=False):
         w7.append(f"Requires-Python {field('Requires-Python')}")
     if field("Provides-Extra") != ([] if part == "71a" else ["mcp"]):
         w7.append(f"Provides-Extra {field('Provides-Extra')}")
-    sec = re.search(r"^\[console_scripts\]\n((?:[^\[\n].*\n?)*)", eps, re.M)
-    scripts = dict((k.strip(), v.strip()) for k, v in (x.split("=", 1) for x in (sec.group(1) if sec else "").splitlines()
-                                                       if "=" in x))
-    if scripts != SCRIPTS[part]:
-        w7.append(f"console scripts {scripts}")
+    if eps != "[console_scripts]\n" + "".join(f"{k} = {v}\n" for k, v in SCRIPTS[part].items()):
+        w7.append(f"entry_points.txt {eps!r}, not the console scripts {SCRIPTS[part]} alone")
     comps = notice_components(data.get("triel_lang/THIRD_PARTY_NOTICES", b"").decode())
     if comps != COMPONENTS:
         w7.append(f"THIRD_PARTY_NOTICES lists {sorted(comps)}, not COMPONENTS")
@@ -2437,6 +2438,22 @@ def make_wheel(folder: Path, repo: Path, commit: str, binary: bytes, tweak=None,
     return path
 
 
+def put_in_wheel(path: Path, name: str, data: bytes) -> Path:
+    """The wheel with one more file, or with other bytes in a file that it has, and its RECORD as for every
+    file; triel-V in the name is the name and the version of the wheel."""
+    name = name.replace("triel-V", "-".join(path.name.split("-")[:2]))
+    with zipfile.ZipFile(path) as z:
+        files = [(i, z.read(i)) for i in z.infolist() if i.filename != name]
+    with zipfile.ZipFile(path, "w") as z:
+        for i, b in files:
+            if i.filename.endswith("/RECORD"):
+                b = b"".join(x for x in b.splitlines(True) if not x.startswith(f"{name},".encode()))
+                b += f"{name},{record_hash(data)},{len(data)}\n".encode()
+            z.writestr(i, b)
+        z.writestr(name, data)
+    return path
+
+
 # The raw link trace of run 46674779295, as the step prints the file (GHC's progress lines first).
 REAL_TRACE = """[1 of 3] Compiling TRIEL            ( evaluator/generated/TRIEL.hs, evaluator/build/TRIEL.o )
 [2 of 3] Compiling Main             ( evaluator/Main.hs, evaluator/build/Main.o )
@@ -2656,6 +2673,20 @@ def selftest_cases(R):
                 ("W7 entry point", "entry", {"W7"}), ("W7 a licence text of another content", "license_other", {"W7"}),
                 ("W7 licence text missing", "license_missing", {"W7"})]:
             wheel_case(label, tweak, codes)
+        for n in ("evil.pth", "other/__init__.py", "README.txt", "triel_lang.libs/libx.so", "triel-V.data/scripts/x",
+                  "triel-V.dist-info/extra.txt", "triel-V.dist-info/METADATA ", "triel-V.dist-info/metadata",
+                  "other-1.dist-info/METADATA"):
+            d = t / f"w{len(R)}"
+            d.mkdir()
+            w = put_in_wheel(make_wheel(d, repo, commit, good_bin), n, b"x")
+            R.append(expect(f"check-wheel W2 a file outside triel_lang/, listed in RECORD: {n!r}", lambda w=w: check_wheel(w, repo, commit), {"W2"}))
+        for label, more in (("a section gui_scripts", "[gui_scripts]\ntriel-w = triel_lang:main\n"), ("a second command", "triel2 = triel_lang:main\n"),
+                            ("an empty section", "[other.group]\n")):
+            d = t / f"w{len(R)}"
+            d.mkdir()
+            w = put_in_wheel(make_wheel(d, repo, commit, good_bin), "triel-V.dist-info/entry_points.txt",
+                             f"[console_scripts]\ntriel = triel_lang:main\n{more}".encode())
+            R.append(expect(f"check-wheel W7 entry_points.txt with {label} more", lambda w=w: check_wheel(w, repo, commit), {"W7"}))
         wheel_case("W3 GHC version string", None, {"W3"}, binary=make_elf(version="9.4.7"))
         wheel_case("W4 other architecture", None, {"W4"}, binary=make_elf(machine=0xB7))
         wheel_case("W4 not ELF", None, {"W4"}, binary=b"MZ" + bytes(100) + GHC_VERSION.encode())
