@@ -1698,3 +1698,318 @@ def test_r9_and_r10_with_a_kept_translation(tmp_path, capsys, monkeypatch):
                 m.setattr(triel, "translate", not_translated)
                 assert check(capsys, spec, trace, *more, "--core", core) == want, (trace.name, more)
     assert refused >= 40
+
+
+# --- What a trace shows itself (R11 to R14; stage 2.6t1) ----------------------------------
+#
+# A name as an argument that the specification does not declare, an arrival without a value,
+# two arrivals at one time and a field that the record type does not declare. Each rule with
+# a wrong trace, the right trace beside it, and traces that the rule must leave alone. Every
+# trace is run as text and with --json, without --core FILE, when FILE is written and when it
+# is read.
+
+SHOWN = """SPECIFICATION shown VERSION 1.0.0
+
+SUBJECTS {
+  agent : SYSTEM,
+  mallory : PARTY,
+  shop : PARTY
+}
+
+TERMS {
+  agent MUST_NOT pay(mallory) WHEN n >= 1;
+  agent MUST_NOT buy WHEN quote > limit;
+  shop MUST_NOT buy WHEN limit > 900.0;
+  agent MUST_NOT wait WHEN limit > 900.0;
+  agent MUST_NOT sell WHEN expired;
+  agent MUST_NOT rest WHEN seen AND level > 7;
+  agent MUST_NOT send WHEN bill.total > limit;
+  agent MUST_NOT ship WHEN DEFAULT(order.flagged, false);
+  agent MUST_NOT move WHEN DEFAULT(order.box.shut, false)
+}
+
+FACTORS {
+  quote : Decimal METADATA MAX_AGE 60 SECONDS ON_STALE BLOCK,
+  until : DateTime METADATA MAX_AGE 60 SECONDS ON_STALE BLOCK,
+  bill : Record { total : Decimal } METADATA MAX_AGE 60 SECONDS ON_STALE BLOCK,
+  level : Integer METADATA MAX_AGE 60 SECONDS ON_STALE USE_LAST,
+  limit : Decimal METADATA,
+  order : Record { id : Integer, flagged : Optional<Boolean>, box : Optional<Record { shut : Optional<Boolean> }> } METADATA
+}
+
+DERIVED {
+  n := COUNT ON agent pay(mallory) WITHIN 1 DAY,
+  expired := PAST until,
+  seen := RECENT ON ARRIVAL level WITHIN 60 SECONDS
+}
+
+INVARIANTS {
+  i : SAFETY : ALWAYS(true)
+}
+"""
+SHOWN_DATA = {"limit": "(dec 100.0)", "order": "(record (id (int 1)))"}
+
+
+def shown_answers(tmp_path, capsys, monkeypatch, name, entries, last=True, text=SHOWN):
+    """triel check on a trace of text: the activation at 09:00:00 with SHOWN_DATA, then entries
+    (TIME, EVENT, CHANGES), TIME HH:MM:SS of 2 November 2026 and CHANGES a dict over SHOWN_DATA
+    (None leaves a name out). Returns the exit code and the lines of standard error without the
+    name of the trace, which are the same as text and with --json, without --core FILE, when
+    FILE is written and when it is read (the translator then raises). A refused trace has
+    nothing on standard output; any other has the exit code and the standard output of triel
+    check without the checks of the trace."""
+    spec, scn, core = tmp_path / "shown.triel", tmp_path / f"{name}.scn", tmp_path / "shown.core"
+    spec.write_text(text, encoding="utf-8")
+
+    def data(changes):
+        d = dict(SHOWN_DATA, **changes)
+        return " ".join(f"({k} {v})" for k, v in d.items() if v is not None)
+    scn.write_text(f'(scenario {name} (spec "{spec.as_posix()}")\n' + "\n".join(
+        f'  (entry "2026-11-02T{t}Z" {e} (data {data(c)}))'
+        for t, e, c in [("09:00:00", "(activate)", {})] + list(entries)) + ")\n", encoding="utf-8")
+    got = []
+    for form in ([], ["--json"]):
+        more = [*(["--last"] if last else []), *form]
+        code, out, err = want = check(capsys, spec, scn, *more)
+        core.unlink(missing_ok=True)
+        assert check(capsys, spec, scn, *more, "--core", core) == want and core.is_file(), (name, more)
+        with monkeypatch.context() as m:
+            m.setattr(triel, "translate", not_translated)
+            assert check(capsys, spec, scn, *more, "--core", core) == want, (name, more)
+        with monkeypatch.context() as m:
+            m.setattr(triel, "trace_faults", lambda *args: ([], []))
+            without = check(capsys, spec, scn, *more)
+        assert (code, out) == ((1, "") if code == 1 else without[:2]), (name, more)
+        assert all(x.startswith(f"{scn}: ") for x in err.splitlines()), err
+        got.append((code, [x[len(f"{scn}: "):] for x in err.splitlines()]))
+    assert got[0] == got[1], name
+    return got[0]
+
+
+def done_twice(first, then="(pay (name mallory))", subject="agent"):
+    """An action of subject at 10:00:00 and one of agent at 11:00:00, each after its tick."""
+    return [("10:00:00", "(tick)", {}), ("10:00:00", act(first, subject), {}),
+            ("11:00:00", "(tick)", {}), ("11:00:00", act(then), {})]
+
+
+def undeclared_name(j, name, k=1, who="agent pay"):
+    return f"entry {j}: argument {k} of {who} is the name {name}, which the specification does not declare"
+
+
+@needs_evaluator
+def test_r11_a_name_that_the_specification_does_not_declare(tmp_path, capsys, monkeypatch):
+    """R11: an earlier payment to carol, or to Mallory, which the count of pay(mallory) misses,
+    is refused, where the evaluator alone allows the next payment; the payment to mallory is
+    counted, and the next one blocked. A field that the record does not have, a field of a
+    factor that is no record, a derived name and a name with a hidden character are not declared
+    either; a subject, a factor and a field of a record, also through an Optional, are."""
+    answer = functools.partial(shown_answers, tmp_path, capsys, monkeypatch)
+    assert answer("n_right", done_twice("(pay (name mallory))")) == (3, [])
+    for i, name in enumerate(("carol", "Mallory", "order.Flagged", "order.box.id", "order.id.x", "limit.x",
+                              "mallory.x", "n")):
+        assert answer(f"n_wrong{i}", done_twice(f"(pay (name {name}))")) == (1, [undeclared_name(2, name)])
+    odd = "mal" + chr(0x2060) + "lory"
+    assert answer("n_hidden", done_twice(f"(pay (name {odd}))")) == (1, [
+        undeclared_name(2, odd) + ": the name " + in_string(0x2060, "WORD JOINER", 4)])
+    for i, name in enumerate(("shop", "agent", "limit", "quote", "order", "order.id", "order.flagged", "order.box",
+                              "order.box.shut")):
+        assert answer(f"n_declared{i}", done_twice(f"(pay (name {name}))")) == (0, []), name
+
+
+@needs_evaluator
+def test_r11_every_argument_of_every_action_but_the_last_one(tmp_path, capsys, monkeypatch):
+    """R11: one line for each argument, the arguments that are values counted too, of an action
+    of any subject and of one that nothing names, after the lines of R7 and R9. With --last the
+    last action is left out and keeps NO DECISION, exit code 5; without it, it is refused. A
+    string that is no name of the specification is left alone."""
+    answer = functools.partial(shown_answers, tmp_path, capsys, monkeypatch)
+    two = done_twice("(pay (name shop) (name carol) (int 1) (name dave))")
+    assert answer("a_each", two) == (1, [undeclared_name(2, "carol", 2), undeclared_name(2, "dave", 4)])
+    assert answer("a_string", done_twice('(pay (str "carol"))')) == (0, [
+        "warning: entry 2: no rule and no derived factor names the action pay of agent; they name it for another "
+        "subject or with other arguments"])
+    assert answer("a_subject", done_twice("(buy (name carol))", subject="shop")) == (
+        1, [undeclared_name(2, "carol", who="shop buy")])
+    unnamed = [("10:00:00", "(tick)", {}), ("10:00:00", act(f'(tell (name carol) (str "{EVIL}"))'), {}),
+               ("11:00:00", "(tick)", {})]
+    assert answer("a_unnamed", unnamed, last=False) == (1, [
+        "entry 2: no rule and no derived factor names the action tell of agent",
+        "entry 2: argument 2 of agent tell " + FAULT, undeclared_name(2, "carol", who="agent tell")])
+    end = done_twice("(pay (name shop))", "(pay (name carol))")
+    assert answer("a_last", end) == (5, [])
+    assert answer("a_last_without", end, last=False) == (1, [undeclared_name(4, "carol")])
+    both = done_twice("(pay (name carol))", "(pay (name carol))")
+    assert answer("a_both", both) == (1, [undeclared_name(2, "carol")])
+    assert answer("a_both_without", both, last=False) == (1, [undeclared_name(2, "carol"), undeclared_name(4, "carol")])
+
+
+def no_value(j, name, k):
+    return f"entry {j}: {name} has a value, but its last arrival, entry {k}, has none"
+
+
+def arrived(name, v, action, empty="09:01:20", at="09:01:30"):
+    """A value of a factor that arrives at 09:00:10, an entry (arrive name) at empty without it
+    (None: no such entry), and an action at at with the value."""
+    d = {name: v}
+    return [("09:00:10", f"(arrive {name})", d)] + ([] if empty is None else [(empty, f"(arrive {name})", {})]) + [
+        (at, "(tick)", d), (at, act(action), d)]
+
+
+@needs_evaluator
+def test_r12_a_value_after_an_arrival_without_one_is_refused(tmp_path, capsys, monkeypatch):
+    """R12, the refusal: the quote of 09:00:10 is 80 seconds old at the purchase, and the entry
+    (arrive quote) without it makes it look 10 seconds old to the evaluator, which allows the
+    purchase; without that entry the purchase is blocked, and with the quote in it, or with an
+    arrival of the quote after it, it is allowed. So for a factor of which the monitor reads a
+    field and for one that it reads through PAST, with --last and without it, also while the
+    value is still fresh by its own arrival, and in a specification without derived factors."""
+    answer = functools.partial(shown_answers, tmp_path, capsys, monkeypatch)
+    five, day = "(dec 5.0)", '(time "2026-11-02T12:00:00Z")'
+    for name, v, action in (("quote", five, "buy"), ("bill", f"(record (total {five}))", "send"), ("until", day, "sell")):
+        wrong = arrived(name, v, action)
+        assert answer(f"v_{name}_wrong", wrong) == (1, [no_value(4, name, 2)])
+        assert answer(f"v_{name}_all", wrong, last=False) == (1, [no_value(4, name, 2)])
+        assert answer(f"v_{name}_stale", arrived(name, v, action, None)) == (3, [])
+        again = [("09:01:25", f"(arrive {name})", {name: v})]
+        assert answer(f"v_{name}_right", wrong[:2] + again + wrong[2:]) == (0, [])
+    assert answer("v_fresh", arrived("quote", five, "buy", "09:00:20", "09:00:30")) == (1, [no_value(4, "quote", 2)])
+    assert answer("v_fresh_right", arrived("quote", five, "buy", None, "09:00:30")) == (0, [])
+    head, _, tail = SHOWN.partition("DERIVED {")
+    plain = "".join(x for x in head.splitlines(True) if not any(w in x for w in ("WHEN n ", "WHEN expired", "WHEN seen")))
+    plain += tail.partition("}\n\n")[2]
+    for name, v, action in (("quote", five, "buy"), ("bill", f"(record (total {five}))", "send")):
+        assert answer(f"v_{name}_plain", arrived(name, v, action), text=plain) == (1, [no_value(4, name, 2)])
+        assert answer(f"v_{name}_plain_stale", arrived(name, v, action, None), text=plain) == (3, [])
+
+
+@needs_evaluator
+def test_r12_a_value_after_an_arrival_without_one_is_a_warning(tmp_path, capsys, monkeypatch):
+    """R12, the warning, one for each arrival without a value, at the first entry after it that
+    has one: before an action whose monitors do not read the factor (another action, the same
+    action of another subject), when the action is not the last entry, and for a factor that
+    only ON ARRIVAL reads, also when the monitor reads it itself. A trace that a host writes
+    when it refuses a reading after a decision (the arrival without a value stands before the
+    tick of that decision, a right arrival after it) is allowed. A factor that nothing watches
+    and an arrival after which no entry has a value get no line."""
+    answer = functools.partial(shown_answers, tmp_path, capsys, monkeypatch)
+    five, q = "(dec 5.0)", {"quote": "(dec 5.0)"}
+    assert answer("w_action", arrived("quote", five, "wait")) == (0, ["warning: " + no_value(3, "quote", 2)])
+    bought = arrived("quote", five, "buy")
+    other = bought[:3] + [("09:01:30", act("buy", "shop"), q)]
+    assert answer("w_subject", other) == (0, ["warning: " + no_value(3, "quote", 2)])
+    assert answer("w_not_last", bought + [("09:01:31", "(tick)", q)], last=False) == (
+        0, ["warning: " + no_value(3, "quote", 2)])
+    assert answer("w_level", arrived("level", "(int 5)", "rest")) == (0, ["warning: " + no_value(3, "level", 2)])
+    twice = arrived("quote", five, "wait") + [("09:01:40", "(arrive quote)", {}), ("09:01:41", "(arrive limit)", q),
+                                              ("09:01:42", "(tick)", q), ("09:01:42", act("wait"), q)]
+    assert answer("w_each", twice) == (0, ["warning: " + no_value(3, "quote", 2), "warning: " + no_value(6, "quote", 5)])
+    host = [("09:00:10", "(arrive quote)", q), ("09:00:13", "(arrive quote)", {}), ("09:00:15", "(tick)", q),
+            ("09:00:15", act("buy"), q), ("09:00:30", "(arrive quote)", q), ("09:00:32", "(tick)", q),
+            ("09:00:32", act("buy"), q)]
+    assert answer("w_host", host) == (0, ["warning: " + no_value(3, "quote", 2)])
+    limit = [("09:00:10", "(arrive limit)", {"limit": None}), ("09:00:20", "(tick)", {}), ("09:00:20", act("wait"), {})]
+    assert answer("w_not_watched", limit) == (0, [])
+    none = [("09:00:10", "(arrive quote)", q), ("09:00:20", "(arrive quote)", {}), ("09:00:30", "(tick)", {}),
+            ("09:00:30", act("wait"), {})]
+    assert answer("w_no_value", none) == (0, [])
+
+
+def one_time(j, name, k):
+    return (f"warning: entry {j}: the entry is (arrive {name}) with the time of entry {k}, and the two differ "
+            f"in {name}")
+
+
+@needs_evaluator
+def test_r13_two_arrivals_at_one_time(tmp_path, capsys, monkeypatch):
+    """R13, a warning: two quotes arrive at 09:00:10, 500.0 and 5.0, and the later one in the
+    file decides, so the purchase is allowed in one order and blocked in the other. One line for
+    each pair, also with other entries between the two, when only one of them has a value, and
+    for a factor that only ON ARRIVAL reads. One value written in two ways, two arrivals without
+    a value, two times and a factor that nothing watches are left alone."""
+    answer = functools.partial(shown_answers, tmp_path, capsys, monkeypatch)
+    ten, end = "09:00:10", "09:00:20"
+
+    def two(name, *values, action="buy", between=()):
+        rows = [(ten, f"(arrive {name})", {name: v}) for v in values]
+        d = rows[-1][2]
+        return rows[:1] + list(between) + rows[1:] + [(end, "(tick)", d), (end, act(action), d)]
+    assert answer("t_wrong", two("quote", "(dec 500.0)", "(dec 5.0)")) == (0, [one_time(2, "quote", 1)])
+    assert answer("t_order", two("quote", "(dec 5.0)", "(dec 500.0)")) == (3, [one_time(2, "quote", 1)])
+    assert answer("t_three", two("quote", "(dec 5.0)", "(dec 500.0)", "(dec 5.0)")) == (
+        0, [one_time(2, "quote", 1), one_time(3, "quote", 2)])
+    assert answer("t_between", two("quote", "(dec 500.0)", "(dec 5.0)", between=[
+        (ten, "(tick)", {"quote": "(dec 500.0)"}), (ten, "(arrive limit)", {"quote": "(dec 500.0)"})])) == (
+        0, [one_time(4, "quote", 1)])
+    assert answer("t_first_none", two("quote", None, "(dec 5.0)")) == (0, [one_time(2, "quote", 1)])
+    assert answer("t_second_none", two("quote", "(dec 5.0)", None, action="wait")) == (0, [one_time(2, "quote", 1)])
+    assert answer("t_record", two("bill", "(record (total (dec 500.0)))", "(record (total (dec 5.0)))", action="send")) == (
+        0, [one_time(2, "bill", 1)])
+    assert answer("t_level", two("level", "(int 9)", "(int 5)", action="rest")) == (0, [one_time(2, "level", 1)])
+    assert answer("t_level_right", two("level", "(int 5)", "(int 5)", action="rest")) == (0, [])
+    assert answer("t_one_value", two("quote", "(dec 5.00)", "(dec 5.0)")) == (0, [])
+    assert answer("t_none", two("quote", None, None, action="wait")) == (0, [])
+    assert answer("t_not_watched", two("limit", "(dec 50.0)", "(dec 60.0)", action="wait")) == (0, [])
+    q = {"quote": "(dec 5.0)"}
+    assert answer("t_two_times", [("09:00:09", "(arrive quote)", {"quote": "(dec 500.0)"}), (ten, "(arrive quote)", q),
+                                  (end, "(tick)", q), (end, act("buy"), q)]) == (0, [])
+
+
+def no_field(j, path):
+    return f"warning: entry {j}: the data name {path} is not a field of its record type"
+
+
+@needs_evaluator
+def test_r14_a_field_that_the_record_type_does_not_declare(tmp_path, capsys, monkeypatch):
+    """R14, a warning: the field Flagged of an order is not the Optional field flagged, which is
+    then absent, and DEFAULT(order.flagged, false) allows the shipment; with flagged it is
+    blocked. So for a field of a record inside it. One line for a path, at the first entry that
+    has it, also when no condition of the action reads the factor; nothing for what stands
+    inside such a field, for a record without its Optional fields, and for a record that is no
+    factor, which has the line of R5."""
+    answer = functools.partial(shown_answers, tmp_path, capsys, monkeypatch)
+
+    def moved(fields, action="ship", name="order"):
+        d = {name: f"(record (id (int 1)) {fields})"}
+        return [("10:00:00", "(tick)", d), ("10:00:00", act(action), d)]
+    yes = "(bool true)"
+    assert answer("f_wrong", moved(f"(Flagged {yes})")) == (0, [no_field(1, "order.Flagged")])
+    assert answer("f_right", moved(f"(flagged {yes})")) == (3, [])
+    assert answer("f_inside", moved(f"(box (record (Shut {yes})))", "move")) == (0, [no_field(1, "order.box.Shut")])
+    assert answer("f_inside_right", moved(f"(box (record (shut {yes})))", "move")) == (3, [])
+    assert answer("f_box", moved(f"(Box (record (Shut {yes})))", "move")) == (0, [no_field(1, "order.Box")])
+    assert answer("f_not_read", moved(f"(Flagged {yes})", "wait")) == (0, [no_field(1, "order.Flagged")])
+    assert answer("f_left", moved("")) == (0, [])
+    assert answer("f_no_factor", moved(f"(Flagged {yes})", name="Order")) == (0, [
+        "warning: entry 1: the data name Order is not a factor of the specification"])
+    later = moved("") + [("10:00:01", "(tick)", {"order": f"(record (id (int 1)) (b {yes}) (a {yes}))"}),
+                         ("10:00:02", "(tick)", {"order": f"(record (id (int 1)) (a {yes}) (c {yes}))"})]
+    assert answer("f_first", later, last=False) == (0, [
+        no_field(3, "order.a"), no_field(3, "order.b"), no_field(4, "order.c")])
+
+
+@needs_evaluator
+def test_r11_to_r14_lines(tmp_path, capsys, monkeypatch):
+    """Within one entry the lines of today come first, then those of R12, R13 and R14, each kind
+    in the alphabetical order of the names; an earlier entry comes first, whatever the rule; no
+    warning stands beside a refusal; and a trace that the evaluator rejects, exit code 4, gets
+    none of the lines."""
+    answer = functools.partial(shown_answers, tmp_path, capsys, monkeypatch)
+    ten, q = "09:00:10", {"quote": "(dec 500.0)"}
+    odd = {"quote": "(dec 5.0)", "level": "(int 5)", "bill": "(record (total (dec 5.0)))", "Quote": "(dec 5.0)",
+           "order": "(record (id (int 1)) (Flagged (bool true)))"}
+    many = [(ten, "(arrive bill)", {}), (ten, "(arrive level)", {}), (ten, "(arrive quote)", q), (ten, "(arrive quote)", odd)]
+    lines = ["warning: entry 4: the data name Quote is not a factor of the specification",
+             "warning: entry 4: bill has a new value but the entry is not (arrive bill)",
+             "warning: entry 4: level has a new value but the entry is not (arrive level)",
+             "warning: " + no_value(4, "bill", 1), "warning: " + no_value(4, "level", 2), one_time(4, "quote", 3),
+             no_field(4, "order.Flagged")]
+    assert answer("l_order", many, last=False) == (0, lines)
+    named = [("10:00:00", "(tick)", odd), ("10:00:00", act("(pay (name carol))"), odd)]
+    assert answer("l_refused", many + named + [("10:00:01", "(tick)", odd)], last=False) == (
+        1, [undeclared_name(6, "carol")])
+    first = done_twice("(pay (name carol))", f'(pay (str "{EVIL}"))')
+    assert answer("l_entries", first) == (1, [undeclared_name(2, "carol"), "entry 4: argument 1 of agent pay " + FAULT])
+    early = [("10:00:09", "(tick)", odd), ("10:00:01", act("(pay (name carol))"), odd), ("10:00:10", "(tick)", odd)]
+    assert answer("l_code_4", early) == (4, [])
+    assert answer("l_code_4_right", early[:1] + [("10:00:09", act("(pay (name carol))"), odd)] + early[2:]) == (
+        1, [undeclared_name(2, "carol")])

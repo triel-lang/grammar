@@ -1472,8 +1472,10 @@ def test_derived_spec_factors_gives_the_table_with_every_factor():
     # and, since stage 2.6e, second part, the conditions of the monitors, which every
     # specification has (decide reads the factors that the monitors of the action read from
     # them); since the third part with the name of their form; since stage 2.6y the actions
-    # that the specification names (the key named).
-    assert all(set(f) == {"type", "stale", "max_age", "monitors", "named", "read"} for f in seq_factors().values())
+    # that the specification names (the key named); since stage 2.6t1 the names of the block
+    # SUBJECTS (the key subjects).
+    assert all(set(f) == {"type", "stale", "max_age", "monitors", "named", "read", "subjects"}
+               for f in seq_factors().values())
     assert th.derived(seq_factors()) is None and th.derived_names(seq_factors()) == []
     assert factors["amount"]["monitors"] == factors["daily_limit"]["monitors"] == {"actions": [
         ["agent", "pay", [["lt", ["default", ["path", "daily_limit"], ["const", ["dec", 10000, 2]]],
@@ -3744,11 +3746,13 @@ def test_without_a_declaration_spec_factors_and_unwritten_are_those_of_the_base(
 
     stage 2.6k: since stage 2.6e every factor also keeps the monitors (the key
     "monitors"), which the base of the study did not have; since stage 2.6y the
-    actions that the specification names (the key "named")."""
+    actions that the specification names (the key "named"); since stage 2.6t1 the
+    names of the block SUBJECTS (the key "subjects")."""
     spec = write_derived(tmp_path, f"agent MUST_NOT transfer(1) WHEN f == true;\n  {GUARD}",
                          "f : Boolean METADATA", "n := COUNT ON agent transfer(1) WITHIN 1 HOUR")
     fs = th.spec_factors(spec.read_text(encoding="utf-8"))
-    assert {k: sorted(f) for k, f in fs.items()} == {"f": ["derived", "max_age", "monitors", "named", "read", "stale", "type"]}
+    assert {k: sorted(f) for k, f in fs.items()} == {"f": ["derived", "max_age", "monitors", "named", "read", "stale",
+                                                            "subjects", "type"]}
     assert th.unwritten(fs) == [UNWRITTEN_ARGS.format("transfer(1)")]
     record = {"time": th.exact(H0), "data": F_DATA}
     trace, _, reasons, _ = th.decide(fs, str(spec), record, [], {}, {"f": False}, "agent", "transfer",
@@ -3942,10 +3946,13 @@ def test_decide_args_writes_the_acts_with_their_arguments(tmp_path):
         "a bool", "an ISO time", "a datetime", "a name", "a path", "three arguments"])
 def test_decide_args_types_the_values_of_the_host_by_the_declaration(tmp_path, types, args, values):
     declare = [{"subject": "agent", "action": "transfer", "args": types}]
-    spec, fs = declared_factors(tmp_path, "agent MUST_NOT pay WHEN f == true", declare=declare)
+    # The record r, for the case "a path": a record of the history names only declared names
+    # (stage 2.6t1).
+    spec, fs = declared_factors(tmp_path, "agent MUST_NOT pay WHEN f == true",
+                                "f : Boolean METADATA,\n  r : Record { q : Integer } METADATA", declare=declare)
     record = {"time": th.exact(H0), "data": F_DATA}
-    trace, _, reasons, _ = th.decide(fs, str(spec), record, [], {}, {"f": False}, "agent", "transfer",
-                                     H0 + 30, args=args)
+    trace, _, reasons, _ = th.decide(fs, str(spec), record, [], {}, {"f": False, "r": {"q": 1}}, "agent",
+                                     "transfer", H0 + 30, args=args)
     assert reasons == [] and trace["entries"][-1]["event"]["action"] == A("transfer", *values)
     assert th.arguments(fs, "agent", "transfer", args) == (values, [])
     assert th.history_arguments(fs, [done(10, 11, action="transfer", args=values)]) == []
@@ -4647,7 +4654,8 @@ def backward_store(tmp_path, first, second, of="decide"):
 def test_r10_a_store_whose_readings_are_not_in_the_order_of_their_times(tmp_path):
     """R10: a reading at 08:00:10 and after it one at 08:00:05 holds the decision and the activation,
     with one reason that gives both times as the store has them; in the order of their times they
-    give no reason. Two readings with one time are left alone.
+    give no reason. Two readings with one time are not out of the order of their times: when their
+    values differ they have a reason of their own (the tests after this one).
 
     Wrong implementation on which it fails (run on it): store_order that finds nothing."""
     reasons, (a, b) = backward_store(tmp_path, "10", "05")
@@ -4657,6 +4665,259 @@ def test_r10_a_store_whose_readings_are_not_in_the_order_of_their_times(tmp_path
     assert backward_store(tmp_path, "05", "10", "activation") == []
     assert not any("not in the order of their times" in r for r in backward_store(tmp_path, "05", "05")[0])
     assert not any("not in the order of their times" in r for r in backward_store(tmp_path, "05", "05", "activation"))
+
+
+# --- What a store and a history show themselves (stage 2.6t1) -------------------------------
+#
+# Two readings of a factor with one time and different values, where the order of the list
+# would decide; and a name among the arguments of a record of the history that the
+# specification does not declare, which no count can name.
+
+TILL = spec_text("agent MUST_NOT pay(supplier) WHEN n >= 1;\n  agent MUST_NOT rest WHEN ok == false;\n"
+                 "  agent MUST_NOT buy WHEN price > 40.0;\n  agent MUST_NOT sell WHEN rate > 2.0",
+                 "ok : Boolean METADATA,\n  price : Decimal METADATA MAX_AGE 300 SECONDS ON_STALE BLOCK,\n"
+                 "  rate : Decimal METADATA MAX_AGE 300 SECONDS ON_STALE USE_LAST,\n"
+                 "  order : Optional<Record { id : Integer, box : Optional<Record { open : Boolean }> }> METADATA",
+                 name="till").replace("INVARIANTS {", "DERIVED {\n  n := COUNT ON agent pay(supplier) WITHIN 1 DAY\n}\n\n"
+                                      "INVARIANTS {")
+TILL_ANSWERS = {"ok": True, "price": NO_NEW_READING, "rate": NO_NEW_READING, "order": {"id": 1}}
+TILL_DATA = {"ok": {"bool": True}, "order": {"record": {"id": {"int": 1}}}}
+
+
+@functools.lru_cache(maxsize=None)
+def _till_json(args):
+    return json.dumps(th.spec_factors(TILL, declare=[{"subject": "agent", "action": "pay", "args": list(args)}]))
+
+
+def till(*args):
+    """The factors of TILL with the declaration of agent pay(ARGS), pay(Name) without args."""
+    return json.loads(_till_json(args or ("Name",)))
+
+
+def till_store(*readings, name="price"):
+    """A store with these accepted readings of a factor: (seconds after ACT, a decimal or None)."""
+    return {name: {"accepted": [[x if isinstance(x, str) else th.exact(H0 + Decimal(str(x))),
+                                 None if v is None else {"dec": v}] for x, v in readings], "conflict": None}}
+
+
+def till_reasons(store, of="decide", action="buy"):
+    """The reasons of decide on the action, or of activation, 100 seconds after ACT, on the store."""
+    if of == "activation":
+        return th.activation(till(), TILL_ANSWERS, H0 + 100, store)[2]
+    return th.decide(till(), "till.triel", {"time": th.exact(H0), "data": TILL_DATA}, [], store, TILL_ANSWERS,
+                     "agent", action, H0 + 100)[2]
+
+
+def one_time_two_values(x, name="price"):
+    return f"factor {name}: the store has two readings with one time {x} and different values"
+
+
+@pytest.mark.parametrize("of", ["decide", "activation"])
+def test_two_readings_of_a_store_with_one_time_and_different_values(of):
+    """Two prices of one time, 90.0 and 30.0, hold the decision and the activation in both orders of
+    the list, where the last one would decide; so does a reading kept without its value beside
+    another one, and one time written in two ways, the reason then giving the time of the second
+    as it stands in the store. An action that does not read the factor is held too, as by a store
+    out of the order of its times. Two readings with one time and one value, or two kept without
+    their value, and two times are left alone."""
+    x = th.exact(H0 + 25)
+    for a, b in (("90.0", "30.0"), ("30.0", "90.0"), (None, "30.0"), ("30.0", None), ("30.0", "30.00")):
+        assert till_reasons(till_store((25, a), (25, b)), of) == [one_time_two_values(x)], (a, b)
+        assert till_reasons(till_store((25, a), (25, b)), of, "rest") == [one_time_two_values(x)], (a, b)
+    assert till_reasons(till_store((x, "90.0"), (x + ".0", "30.0")), of) == [one_time_two_values(x + ".0")]
+    assert till_reasons(till_store((x + ".00", "90.0"), (x, "30.0")), of) == [one_time_two_values(x)]
+    assert till_reasons(till_store((25, "30.0"), (25, "30.0")), of) == []
+    assert till_reasons(till_store((25, "30.0"), (x + ".0", "30.0")), of) == []
+    assert till_reasons(till_store((25, None), (25, None), (26, "30.0")), of) == []
+    assert till_reasons(till_store((25, "90.0"), ("%s.1" % x, "30.0")), of) == []
+
+
+@pytest.mark.parametrize("of", ["decide", "activation"])
+def test_one_reason_of_a_store_for_a_factor(of):
+    """One reason for a factor, for the first fault in the list, whichever it is, and one for each
+    factor; a factor under ON_STALE USE_LAST is read too."""
+    x, y = th.exact(H0 + 25), th.exact(H0 + 20)
+    assert till_reasons(till_store((25, "90.0"), (25, "30.0"), (25, "20.0"), (20, "30.0")), of) == [one_time_two_values(x)]
+    assert till_reasons(till_store((25, "90.0"), (20, "30.0"), (20, "40.0")), of) == [BACKWARD.format(y, x)]
+    both = {**till_store((25, "90.0"), (25, "30.0")), **till_store((20, "1.0"), (20, "3.0"), name="rate")}
+    assert till_reasons(both, of) == [one_time_two_values(x), one_time_two_values(y, "rate")]
+
+
+def test_accept_writes_no_store_with_two_readings_of_one_time():
+    """Two readings of a host with one time and two values are a conflict of accept, which keeps the
+    first; with one time the same second, .2 and .8, they are two readings that the store keeps in
+    their order, and neither is a reason of the store."""
+    f, store = till(), {}
+    for v, x in (("90.0", "25"), ("30.0", "25"), ("30.0", "26.2"), ("35.0", "26.8")):
+        store, reasons = th.accept(f, store, dict(TILL_ANSWERS, price=Reading(v, H0 + Decimal(x))), H0 + 30)
+        assert reasons == (["factor price: two readings with one time"] if (v, x) == ("30.0", "25") else [])
+        assert th.store_order(f, store) == []
+    assert [v for _, v in store["price"]["accepted"]] == [{"dec": "90.0"}, {"dec": "30.0"}, {"dec": "35.0"}]
+
+
+TILL_NAMES = {"agent": True, "supplier": True, "ok": True, "price": True, "order": True, "order.id": True,
+              "order.box": True, "order.box.open": True, "n": False, "carol": False, "Supplier": False, "order.Id": False,
+              "order.open": False, "order.box.id": False, "order.id.x": False, "ok.id": False, "supplier.x": False}
+
+
+def test_declares_is_the_rule_of_the_translator_and_of_triel_check():
+    """The names that declares takes are those that the translator takes as an argument of an action
+    in the specification, and those that _Core.declares of triel.py takes: a subject, a factor, a
+    field of its record, also through an Optional; not a derived name."""
+    f, core = till(), triel._Core(triel.sexp(_translate(TILL).core), ["agent", "supplier"])
+    for name, want in TILL_NAMES.items():
+        assert th.declares(f, name) is want, name
+        assert core.declares(tuple(name.split("."))) is want, name
+        rejected = _translate(TILL.replace("agent MUST_NOT rest WHEN", f"agent MUST_NOT hire({name}) WHEN")).rejected
+        assert (not rejected) is want, (name, rejected)
+
+
+def paid_to(*names, action="pay", **more):
+    """Records of the history: payments of agent to names, a minute after each other."""
+    return [dict(done(60 * k, 60 * k, action=action, args=[{"name": n}], **more), data=TILL_DATA)
+            for k, n in enumerate(names, 1)]
+
+
+def not_declared_name(k, name, n=1, who="agent pay"):
+    return (f"record {k} of the history ({who}): argument {n} is the name {name}, which the specification does "
+            "not declare")
+
+
+def till_decide(history, action="rest", args=None, hidden=None, factors=None, store=None, h=3600, spec="till.triel",
+                **answers):
+    """decide on TILL, an hour after ACT."""
+    return th.decide(factors or till(), spec, {"time": th.exact(H0), "data": TILL_DATA}, history, store or {},
+                     dict(TILL_ANSWERS, **answers), "agent", action, H0 + h, args, hidden)
+
+
+def test_a_name_of_the_history_that_is_not_declared_holds_every_action():
+    """A record of a payment to carol, or to Supplier, holds the next payment, which the count of
+    pay(supplier) would allow, and every other action; one reason, for the first such record. A
+    payment to supplier is counted, and one to any declared name holds nothing. The name of the
+    action that is decided holds nothing either."""
+    for action, args in (("pay", ["supplier"]), ("rest", None)):
+        for name, declared in TILL_NAMES.items():
+            trace, _, reasons, _ = till_decide(paid_to("agent", name), action, args)
+            assert reasons == ([] if declared else [not_declared_name(1, name)]), name
+            assert (trace is not None) is declared, name
+        assert till_decide(paid_to("carol", "dave"), action, args)[2] == [not_declared_name(0, "carol")]
+    trace, _, reasons, _ = till_decide(paid_to("agent"), "pay", ["carol"])
+    assert reasons == [] and trace["entries"][-1]["event"]["action"] == A("pay", {"name": "carol"})
+
+
+def test_the_count_and_the_last_action_with_triel_check(tmp_path):
+    """The traces of the test above in triel check --last: after a payment to supplier the next one
+    is blocked, after one to agent it is allowed, and a last payment to carol has no decision, exit
+    code 5. With the dict of an older library, without the key subjects, the payment to carol is
+    written, and triel check refuses the trace, exit code 1."""
+    spec = tmp_path / "till.triel"
+    spec.write_text(TILL, encoding="utf-8")
+
+    def code(name, *history, **more):
+        trace, _, reasons, _ = till_decide(paid_to(*history), "pay", [name], spec=str(spec), **more)
+        assert reasons == []
+        return checked(spec, trace, tmp_path)[0]
+    assert [code("supplier", "supplier"), code("supplier", "agent"), code("carol", "agent")] == [3, 0, 5]
+    older = {n: {k: v for k, v in x.items() if k != "subjects"} for n, x in till().items()}
+    assert code("supplier", "carol", factors=older) == 1
+
+
+def test_which_argument_of_a_record_gives_the_reason():
+    """One reason for a record, for its first name that is not declared, its number counting every
+    argument; a string is no name; the reasons of today for a record come before it, and the
+    first record with a fault gives the reason, whatever the fault."""
+    f = till("String", "Name", "Name")
+
+    def held(*records):
+        return th.history_arguments(f, [dict(done(k, k), **({} if x is None else {"args": x})) for k, x in enumerate(records)])
+    s, a, c, d = {"str": "carol"}, {"name": "agent"}, {"name": "carol"}, {"name": "dave"}
+    assert held([s, a, a]) == []
+    assert held([s, a, c]) == [not_declared_name(0, "carol", 3)]
+    assert held([s, c, d]) == [not_declared_name(0, "carol", 2)]
+    odd = {"str": "a" + chr(0x2060)}
+    assert held([odd, c, a]) == ["record 0 of the history (agent pay): argument 1 has the hidden character U+2060 "
+                                 "(WORD JOINER) at character 2 of the string"]
+    unknown = ("record {} of the history (agent pay) has no arguments, and the host declares agent pay(String, Name, "
+               "Name): its arguments are unknown, which is not an action without arguments")
+    assert held([s, c, a], None) == [not_declared_name(0, "carol", 2)]
+    assert held(None, [s, c, a]) == [unknown.format(0)]
+    assert held([s, c]) == ["record 0 of the history (agent pay): its arguments are not values of the trace for agent "
+                            "pay(String, Name, Name): [{'str': 'carol'}, {'name': 'carol'}]"]
+
+
+def test_a_record_written_as_a_tick_is_not_read_for_its_names():
+    f = th.spec_factors(TILL, declare=[{"subject": "agent", "action": x, "args": ["Name"]} for x in ("pay", "note")])
+    assert th.history_arguments(f, paid_to("carol", action="note", tick_only=True)) == []
+    assert th.history_arguments(f, paid_to("carol", action="note")) == [not_declared_name(0, "carol", who="agent note")]
+    # The key changes nothing for an action that the specification names.
+    assert th.history_arguments(f, paid_to("carol", tick_only=True)) == [not_declared_name(0, "carol")]
+
+
+FORM_AGAIN = "the factors are not in the form that spec_factors writes ({}): read the specification again with spec_factors"
+
+
+def test_the_form_of_the_key_subjects():
+    """Every factor keeps the names of the block SUBJECTS, sorted. A dict where only some factors have
+    the key, where its values differ or are not a list of names holds every decision and the
+    activation, with one reason and without an exception, also with a name in the history that the
+    key would decide. A dict without the key, of an older library, holds nothing and is not
+    checked."""
+    f = till()
+    assert [x["subjects"] for x in f.values()] == [["agent", "supplier"]] * 4 and th.form_reasons(f) == []
+    some = {n: {k: v for k, v in x.items() if n == "ok" or k != "subjects"} for n, x in f.items()}
+    wrong = [(some, "the key subjects is not with every factor"),
+             ({n: dict(x, subjects=[n]) for n, x in f.items()}, "the values of the key subjects differ")]
+    wrong += [({n: dict(x, subjects=v) for n, x in f.items()}, "the key subjects is not a list of names")
+              for v in ("agent", 5, None, {"agent": 1}, ["agent", 1], [["agent"]])]
+    for g, why in wrong:
+        assert th.form_reasons(g) == [FORM_AGAIN.format(why)]
+        assert till_decide(paid_to("carol"), factors=g)[2] == [FORM_AGAIN.format(why)]
+        assert th.activation(g, TILL_ANSWERS, H0)[2] == [FORM_AGAIN.format(why)]
+    older = {n: {k: v for k, v in x.items() if k != "subjects"} for n, x in f.items()}
+    assert th.form_reasons(older) == []
+    assert [th.declares(g, "carol") for g in (f, older, *(g for g, _ in wrong[:4]))] == [False] + [True] * 5
+    trace, _, reasons, _ = till_decide(paid_to("carol"), factors=older)
+    assert reasons == [] and trace is not None
+
+
+def test_an_effect_after_a_name_that_is_not_declared_is_still_recorded():
+    """With hidden, a list, the reason of a name in the history goes into it and not among the
+    reasons: no trace and no reason, with the store and the data of any effect, so that the host
+    records the effect; with None it holds the action. Without such a name the effect has its
+    trace, also when its own argument is a name that is not declared."""
+    new = {"price": Reading("30.0", H0 + 3590)}
+    for action, args in (("pay", ["supplier"]), ("pay", ["carol"]), ("rest", None)):
+        right, wrong = [], []
+        trace, store, reasons, data = till_decide(paid_to("agent"), action, args, right, **new)
+        assert (trace is not None, reasons, right) == (True, [], [])
+        assert till_decide(paid_to("agent", "carol", "dave"), action, args, wrong, **new) == (None, store, [], data)
+        assert wrong == [not_declared_name(1, "carol")]
+        assert store["price"]["accepted"] == [[th.exact(H0 + 3590), {"dec": "30.0"}]] and data["price"] == {"dec": "30.0"}
+        assert till_decide(paid_to("agent", "carol"), action, args, **new)[::2] == (None, [not_declared_name(1, "carol")])
+
+
+def test_an_effect_after_such_a_name_and_another_fault_is_refused():
+    """Every other reason stays a reason, also when it is of a later record than the name: unknown
+    arguments, an action that the specification does not name, a store that two readings of one
+    time spoil, a missing answer. Before the record with the name, a record with another fault is
+    the first one, and its reason alone is given, as today."""
+    unknown = ("record {} of the history (agent pay) has no arguments, and the host declares agent pay(Name): its "
+               "arguments are unknown, which is not an action without arguments")
+    name, bare = paid_to("carol")[0], {k: v for k, v in paid_to("agent", "agent")[1].items() if k != "args"}
+
+    def effect(history, **more):
+        told = []
+        trace, _, reasons, _ = till_decide(history, "pay", ["supplier"], told, **more)
+        assert trace is None
+        return reasons, told
+    assert effect([name, bare]) == ([unknown.format(1)], [not_declared_name(0, "carol")])
+    assert effect([bare, name]) == ([unknown.format(0)], [])
+    assert effect([name, dict(bare, action="Pay")]) == (
+        ["record 1 of the history (agent Pay): the specification has no such action"], [not_declared_name(0, "carol")])
+    assert effect([name], store=till_store((25, "90.0"), (25, "30.0"))) == (
+        [one_time_two_values(th.exact(H0 + 25))], [not_declared_name(0, "carol")])
+    assert effect([name], price=("30.0", 1)) == (["factor price: a value without a source time"],
+                                                 [not_declared_name(0, "carol")])
 
 
 # --- A hidden character in the data (stage 2.6z, points 7 to 12) ---------------------------

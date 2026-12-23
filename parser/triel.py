@@ -60,10 +60,13 @@ Exit codes, read from the words of the report lines, checked in this order:
      before an action that is itself an event of a TOTAL that its monitor
      reads, an entry before the action that differs from the action in what
      the condition reads, an earlier action that nothing in the
-     specification names, or a string with a hidden character (hidden_fault
+     specification names, a string with a hidden character (hidden_fault
      of triel_to_core.py) among the arguments of an action or in the data at
-     a path that a condition or an invariant reads; one line TRACE: MESSAGE on
-     standard error for each fault, and no report;
+     a path that a condition or an invariant reads, an argument of an earlier
+     action that is a name the specification does not declare, or, at an action
+     that is the last entry, a value of a factor under MAX_AGE ... ON_STALE
+     BLOCK that its monitor reads and whose last arrival has no value; one line
+     TRACE: MESSAGE on standard error for each fault, and no report;
   3  a monitor blocks an action: BLOCK in a MONITOR line; with --last, BLOCK
      in the LAST line;
   6  without --last: a violation in the report (a TERM line whose verdict is
@@ -623,21 +626,27 @@ def exit_code(lines, last: bool) -> int:
 #
 # On a trace that the evaluator does not reject, check reads the core term and the
 # entries of the trace for a fault that the input itself shows, which the report
-# would answer as if the input were right. A refusal (R2, R4, R7, R9, R10) gives exit
-# code 1, no report, and one line on standard error for each fault; a warning (the
-# weaker form of R7, R3, R5, R8) is one line on standard error and changes neither
-# the report nor the exit code (evaluator/README.md, "Exit codes"). The checks
-# decide nothing about the norms: every verdict and every decision is still in the
-# lines of the evaluator. Entry J is numbered as in the report, the activation being
-# entry 0. The core term is read from its text, also when it was just translated,
-# so that a translation kept by --core is checked as the one that was not. R9 and
-# R10 refuse a string with a hidden character (hidden_fault of triel_to_core.py),
-# which the evaluator compares code point by code point: R9 among the arguments of
-# an action, R10 in the data at a path that is read.
+# would answer as if the input were right. A refusal (R2, R4, R7, R9, R10, R11, R12)
+# gives exit code 1, no report, and one line on standard error for each fault; a
+# warning (the weaker forms of R7 and R12, R3, R5, R8, R13, R14) is one line on
+# standard error and changes neither the report nor the exit code
+# (evaluator/README.md, "Exit codes"). The checks decide nothing about the norms:
+# every verdict and every decision is still in the lines of the evaluator. Entry J is
+# numbered as in the report, the activation being entry 0. The core term is read from
+# its text, also when it was just translated, so that a translation kept by --core is
+# checked as the one that was not. R9 and R10 refuse a string with a hidden character
+# (hidden_fault of triel_to_core.py), which the evaluator compares code point by code
+# point: R9 among the arguments of an action, R10 in the data at a path that is read.
+# R11 refuses a name that the specification does not declare as an argument of an
+# action, which no term and no event can name. R12 and R13 are about the arrivals
+# (arrive F), from which the evaluator counts the freshness of F: R12 a value of F
+# after an arrival that has none, R13 two arrivals of F at one time with different
+# values. R14 is a field of a record that its type does not declare, which no
+# condition can read.
 
 # The order of the rules within one entry; then the names, in alphabetical order (the
-# arguments of R9 in their order).
-R2, R4, R7, R3, R5, R8, R9, R10 = range(8)
+# arguments of R9 and of R11 in their order).
+R2, R4, R7, R3, R5, R8, R9, R10, R11, R12, R13, R14 = range(12)
 
 
 def _value_key(v):
@@ -745,6 +754,15 @@ class _Core:
         self.subjects = set(subjects)
         # A factor and whether it is under MAX_AGE ... ON_STALE BLOCK.
         self.factors = {str(f[1]): str(f[3][0]) == "block" for f in parts.get("factors", [])}
+        self.declared = {(s,) for s in self.subjects}  # the names of declares
+        todo = [((str(f[1]),), f[2]) for f in parts.get("factors", [])]
+        while todo:
+            name, ty = todo.pop()
+            self.declared.add(name)
+            while str(ty[0]) == "optional":
+                ty = ty[1]
+            if str(ty[0]) == "record":
+                todo += [(name + (str(f[0]),), f[1]) for f in ty[1:]]
         self.derived = {str(d[1][1]): d for d in parts.get("derived", [])}
         terms = parts.get("terms", [])
         self.monitors = [(str(t[1]), _action_key(t[2]), _reads(t[3]))
@@ -792,6 +810,25 @@ class _Core:
                     self.arrivals.add(str(e[1]))
         self.names = {a for _, (a, _) in self.named}
 
+    def declares(self, name) -> bool:
+        """Whether a name, a tuple of its parts, is a declared one, as the translator
+        takes it for an argument of an action: a subject, a factor, or a field of a
+        record of a factor, also through an Optional. A derived name is not one."""
+        return name in self.declared
+
+
+def _undeclared(core, path: tuple, v):
+    """The paths of the fields of a value of the data at path, a factor or a declared
+    field of its record, that the type of the factor does not declare (R14). What
+    stands inside such a field is not read."""
+    if str(v[0]) == "record":
+        for f in v[1:]:
+            p = path + (str(f[0]),)
+            if core.declares(p):
+                yield from _undeclared(core, p, f[1])
+            else:
+                yield p
+
 
 def _iso(t: int) -> str:
     return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -815,10 +852,10 @@ def _kinds(action) -> tuple:
 def trace_faults(text: str, subjects, trace, last: bool):
     """The refusals and the warnings of a trace that the evaluator did not reject:
     two lists of messages, in the order of the entries, then of the rules R2, R4,
-    R7, R3, R5, R8, R9, R10, then of the names (of the arguments of R9, in their
-    order). text is the core term as the evaluator reads it, subjects the names of
-    the block SUBJECTS, trace the list (trace ENTRY ...) of the input of the
-    evaluator.
+    R7, R3, R5, R8, R9, R10, R11, R12, R13, R14, then of the names (of the arguments
+    of R9 and of R11, in their order). text is the core term as the evaluator reads
+    it, subjects the names of the block SUBJECTS, trace the list (trace ENTRY ...) of
+    the input of the evaluator.
 
     R9 refuses a string with a hidden character (hidden_fault) among the
     arguments of the action of any entry, the last one too, whatever the action:
@@ -828,7 +865,30 @@ def trace_faults(text: str, subjects, trace, last: bool):
     composite term, or in an invariant, or a field of a record at such a path,
     a derived name included; one line for each path, at the first entry that
     has such a value. A string at a path that is not read, a string that is not
-    in NFC and the letters of any script are left alone."""
+    in NFC and the letters of any script are left alone.
+
+    R11 refuses a name that the specification does not declare (_Core.declares) as
+    an argument of the action of any entry, whatever the action: one line for each
+    such argument, which also gives the hidden character of the name. With last the
+    last entry is left out, as in R7: no monitor decides such an action.
+
+    R12, R13 and the factors that R8 watches: those under MAX_AGE ... ON_STALE BLOCK
+    and those whose arrival a derived factor reads. R12 is an entry that has a value
+    of such a factor F, is not (arrive F), and comes after an entry (arrive F), the
+    last one before it, that has none: the evaluator counts the freshness of the
+    value from that arrival. It is a refusal at the last entry of the trace when that
+    is an act, F is under ON_STALE BLOCK and a monitor of the act reads F, itself or
+    through a PAST; otherwise a warning, one for each F and each such arrival, at the
+    first entry. R13 warns of an entry (arrive F) at the time of the last (arrive F)
+    before it, whatever stands between them, when the two differ in F: the evaluator
+    reads the later one. The library of a host (triel_host.py) writes both in right
+    traces, a reading that it refused for a hidden character as an arrival without a
+    value, and two readings of one second as two arrivals at one time, so before the
+    last action neither is a refusal: it would hold every later action.
+
+    R14 warns of a field of a record, in the value of a factor, that its type does
+    not declare, whether a condition reads the factor or not: an Optional field that
+    is misspelt is absent. One line for each path, at the first entry that has it."""
     core = _Core(text, subjects)
     entries = trace[1:]
     data = [{str(f[0]): f[1] for f in e[3][1:]} for e in entries]
@@ -841,16 +901,25 @@ def trace_faults(text: str, subjects, trace, last: bool):
                 and _action_key(e[2]) == _action_key(ev[2]))
 
     seen_names, last_value, hidden = set(), {}, set()
+    last_arrival, stale, fields = {}, set(), set()  # R12 and R13, R12, R14
     watched = {f for f, aged in core.factors.items() if aged} | core.arrivals
     for j, entry in enumerate(entries):
         ev = entry[2]
         act = str(ev[0]) == "act"
+        read = set()  # the factors that a monitor of the act reads, itself or in a PAST
         if act:  # R9: every argument of every action, the last one too
             subject, a = str(ev[1]), ev[2]
             for k, x in enumerate(a[2:] if isinstance(a, list) else [], 1):
                 fault = hidden_fault(str(x[1])) if str(x[0]) == "str" else None
                 if fault:
                     found.append((j, R9, k, True, f"entry {j}: argument {k} of {subject} {a[1]} {fault}"))
+                if str(x[0]) == "path" and not core.declares(_path(x)) and not (
+                        last and j == len(entries) - 1):  # R11
+                    name = ".".join(_path(x))
+                    fault = hidden_fault(name)
+                    found.append((j, R11, k, True, f"entry {j}: argument {k} of {subject} {a[1]} is the "
+                                  f"name {name}, which the specification does not declare"
+                                  + (f": the name {fault}" if fault else "")))
         for name in data[j]:  # R10: a path that is read, at the first entry with the fault
             for path, string in _strings((name,), data[j][name]):
                 if path in hidden or not any(path[:len(r)] == r for r in core.read):
@@ -868,6 +937,7 @@ def trace_faults(text: str, subjects, trace, last: bool):
                     d = core.derived.get(p[0])
                     if d is None:
                         compared.add(p)
+                        read.add(p[0])
                         aged_or_derived |= core.factors.get(p[0], False)
                         continue
                     aged_or_derived = True
@@ -877,6 +947,7 @@ def trace_faults(text: str, subjects, trace, last: bool):
                             totals.add(p[0])
                     elif str(d[0]) == "past":
                         compared.add(_path(d[2]))
+                        read.add(_path(d[2])[0])
             for name in totals:
                 found.append((j, R2, name, True, f"entry {j}: the entry before the action is itself an "
                               f"event of {name}; TOTAL does not add the amount of the action"))
@@ -908,6 +979,18 @@ def trace_faults(text: str, subjects, trace, last: bool):
             found.append((j, R8, arrived, False, f"entry {j}: the entry is (arrive {arrived}), and "
                           f"{arrived} is not a factor of the specification"))
         for f in sorted(watched):
+            k = last_arrival.get(f)  # the last entry (arrive f) before this one
+            if arrived == f:
+                if k is not None and entries[k][1] == entry[1] and _at(data[k], (f,)) != _at(data[j], (f,)):
+                    found.append((j, R13, f, False, f"entry {j}: the entry is (arrive {f}) with the time of "
+                                  f"entry {k}, and the two differ in {f}"))
+                last_arrival[f] = j
+            elif k is not None and f in data[j] and f not in data[k]:
+                refusal = j == len(entries) - 1 and f in read and core.factors.get(f, False)
+                if refusal or (f, k) not in stale:
+                    stale.add((f, k))
+                    found.append((j, R12, f, refusal, f"entry {j}: {f} has a value, but its last arrival, "
+                                  f"entry {k}, has none"))
             if f not in data[j]:
                 continue
             v = _value_key(data[j][f])
@@ -915,6 +998,13 @@ def trace_faults(text: str, subjects, trace, last: bool):
                 found.append((j, R8, f, False, f"entry {j}: {f} has a new value but the entry is "
                               f"not (arrive {f})"))
             last_value[f] = v
+        for name in data[j]:
+            for path in _undeclared(core, (name,), data[j][name]) if name in core.factors else ():
+                written = ".".join(path)
+                if written not in fields:
+                    fields.add(written)
+                    found.append((j, R14, written, False, f"entry {j}: the data name {written} is not a "
+                                  "field of its record type"))
     found.sort(key=lambda x: x[:3])
     return [m for *_, r, m in found if r], [m for *_, r, m in found if not r]
 
