@@ -5,20 +5,44 @@ name: Package
 # built as one static binary in the pinned Alpine Linux image with the pinned
 # GHC bindist (no GMP, no glibc), with its link trace, the owners of its
 # libraries and the licence texts of its components in the log; the wheel
-# built from the commit and checked when installed with Python 3.12 and 3.10;
-# a summary posted on the commit; and the checks of the wheel and of the log by
-# packaging/accept71.py, in the job accept. Nothing is uploaded to PyPI.
+# built from the commit, built a second time and compared with the first, and
+# checked when installed with Python 3.12, 3.10, 3.11 and 3.13; a summary
+# posted on the commit; and the checks of the wheel and of the log by
+# packaging/accept71.py, in the job accept.
+#
+# The wheel leaves the run in three jobs, each in the repository
+# triel-lang/grammar only and each for a wheel of the version RELEASE_VERSION
+# only. The job publish uploads it to PyPI on the push of the tag v2.6, after
+# the jobs accept and verify-attestation succeeded. The job testpypi uploads
+# it to TestPyPI when the workflow is started by hand on main with the input
+# testpypi on, after the job accept succeeded. The job attest signs an
+# artifact attestation of it on the push of the tag v2.6, for a tag that
+# stands on a commit of main, and the job verify-attestation checks that
+# attestation with the command that a reader runs. A run that is started
+# again repeats what failed: the index takes no other file under a name that
+# it has, and attest makes no second attestation of the same wheel. In every
+# other run nothing is uploaded and nothing is signed.
 
 on:
   push:
     branches: [main, 'stage71*', 'release71-probe-*']
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      testpypi:
+        description: "Upload the wheel to TestPyPI (on main only). Everybody can see the upload, and it cannot be replaced."
+        type: boolean
+        default: false
 
 env:
   GHC_BINDIST: ghc-9.6.7-x86_64-alpine3_12-linux-static-int_native.tar.xz
   GHC_BINDIST_SHA256: "7c411cf5285f32c977bf1ed66e2cf7b54f59af2056ed1d125b93c62a724844be"
   ALPINE_IMAGE: alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+  # The version of the release, in this one place. The conditions of the jobs
+  # publish and attest name the tag of this version, v2.6; the three jobs that
+  # upload or sign compare this number with the name of the wheel and with the
+  # version in its METADATA.
+  RELEASE_VERSION: "2.6.0"
 
 permissions:
   contents: read
@@ -39,7 +63,7 @@ jobs:
 
       - name: Cache the Isabelle distribution
         id: cache-isabelle
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/isabelle/${{ env.ISABELLE_VERSION }}
           key: ${{ env.ISABELLE_VERSION }}-linux-x86_64-${{ env.ISABELLE_SHA256 }}
@@ -237,6 +261,7 @@ jobs:
       block_posix_locale: ${{ steps.posix.outputs.block_posix_locale }}
       verdicts: ${{ steps.conformance.outputs.verdicts }}
       monitor: ${{ steps.conformance.outputs.monitor }}
+      same_wheel: ${{ steps.same_wheel.outputs.same_wheel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
@@ -316,6 +341,16 @@ jobs:
           done
           exit $rc
 
+      # The wheel once more, from the same commit and the same artifact of
+      # evaluator-alpine, into another folder: the two files have one sha256.
+      - name: A second build gives the same wheel
+        id: same_wheel
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          python3 packaging/build_wheel.py --from "$RUNNER_TEMP/evaluator-alpine" --out "$RUNNER_TEMP/wheels-second"
+          python3 packaging/test_package.py same-wheel wheels "$RUNNER_TEMP/wheels-second" | tee -a "$GITHUB_OUTPUT"
+
   wheel-linux-py310:
     needs: wheel-linux
     if: ${{ !cancelled() && needs.wheel-linux.outputs.wheel_built == 'true' }}
@@ -364,8 +399,112 @@ jobs:
           set -o pipefail
           python3 packaging/test_package.py block-allow --venv /tmp/v | tee -a "$GITHUB_OUTPUT"
 
+  # The checks of wheel-linux-py310 with Python 3.11 and with Python 3.13, each
+  # set up on the runner; the version is a string, since 3.10 as a number is 3.1.
+  wheel-linux-py311:
+    needs: wheel-linux
+    if: ${{ !cancelled() && needs.wheel-linux.outputs.wheel_built == 'true' }}
+    runs-on: ubuntu-24.04
+    outputs:
+      install: ${{ steps.install.outputs.code }}
+      provenance_verify: ${{ steps.provenance_verify.outputs.code }}
+      block: ${{ steps.block_allow.outputs.block }}
+      allow: ${{ steps.block_allow.outputs.allow }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Download the wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wheels
+          path: wheels
+
+      - name: Install the wheel in a new virtual environment
+        id: install
+        shell: bash
+        run: |
+          python3 --version
+          python3 -m venv /tmp/v
+          rc=0
+          /tmp/v/bin/pip install wheels/*.whl || rc=$?
+          echo "code=$rc" >> "$GITHUB_OUTPUT"
+          exit $rc
+
+      - name: triel provenance --verify
+        id: provenance_verify
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          rc=0
+          /tmp/v/bin/triel provenance --verify || rc=$?
+          echo "code=$rc" >> "$GITHUB_OUTPUT"
+          exit $rc
+
+      - name: "triel check --last: BLOCK and ALLOW"
+        id: block_allow
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 packaging/test_package.py block-allow --venv /tmp/v | tee -a "$GITHUB_OUTPUT"
+
+  wheel-linux-py313:
+    needs: wheel-linux
+    if: ${{ !cancelled() && needs.wheel-linux.outputs.wheel_built == 'true' }}
+    runs-on: ubuntu-24.04
+    outputs:
+      install: ${{ steps.install.outputs.code }}
+      provenance_verify: ${{ steps.provenance_verify.outputs.code }}
+      block: ${{ steps.block_allow.outputs.block }}
+      allow: ${{ steps.block_allow.outputs.allow }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Download the wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wheels
+          path: wheels
+
+      - name: Install the wheel in a new virtual environment
+        id: install
+        shell: bash
+        run: |
+          python3 --version
+          python3 -m venv /tmp/v
+          rc=0
+          /tmp/v/bin/pip install wheels/*.whl || rc=$?
+          echo "code=$rc" >> "$GITHUB_OUTPUT"
+          exit $rc
+
+      - name: triel provenance --verify
+        id: provenance_verify
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          rc=0
+          /tmp/v/bin/triel provenance --verify || rc=$?
+          echo "code=$rc" >> "$GITHUB_OUTPUT"
+          exit $rc
+
+      - name: "triel check --last: BLOCK and ALLOW"
+        id: block_allow
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 packaging/test_package.py block-allow --venv /tmp/v | tee -a "$GITHUB_OUTPUT"
+
   summary:
-    needs: [export, evaluator-alpine, wheel-linux, wheel-linux-py310]
+    needs: [export, evaluator-alpine, wheel-linux, wheel-linux-py310, wheel-linux-py311, wheel-linux-py313]
     if: always()
     runs-on: ubuntu-24.04
     permissions:
@@ -381,7 +520,7 @@ jobs:
   # The checks that need the wheel and the log of the job evaluator-alpine, run
   # in CI from the committed copy of accept71.py.
   accept:
-    needs: [export, evaluator-alpine, wheel-linux, wheel-linux-py310, summary]
+    needs: [export, evaluator-alpine, wheel-linux, wheel-linux-py310, wheel-linux-py311, wheel-linux-py313, summary]
     if: always()
     runs-on: ubuntu-24.04
     permissions:
@@ -408,3 +547,247 @@ jobs:
           python3 -I packaging/accept71.py check-set wheels --repo . --sha "$GITHUB_SHA" --run-log evaluator.log --run-id "$GITHUB_RUN_ID" --part "$TRIEL_PART" || rc=1
           python3 -I packaging/accept71.py check-summary comments.json --sha "$GITHUB_SHA" --repo . --run-id "$GITHUB_RUN_ID" --wheels wheels --part "$TRIEL_PART" || rc=1
           exit $rc
+
+  # The attestation of the wheel: an entry of a public log that stays there.
+  # The job runs in triel-lang/grammar on the push of the tag v2.6, once the
+  # wheel was built, and it signs only a wheel of the version RELEASE_VERSION.
+  # An `if` compares strings without regard to the case of their letters, so
+  # the comparison asks for the ref once more, in the shell. A tag can stand
+  # on any commit, and github.ref says nothing of that: the job asks GitHub
+  # whether the commit of the tag is on main, and fails unless the answer is
+  # identical or behind. The job publish does not repeat that question, since
+  # it waits for verify-attestation, which waits for this job. Then the job
+  # asks whether the repository has an attestation of exactly this wheel
+  # already, by this workflow and for this ref. When it has one, the job signs
+  # nothing and succeeds: the same run started again makes no second one. It
+  # signs when GitHub says that there is none, which is one of two answers
+  # (404, or 200 with an empty list) after GitHub has answered for the
+  # repository itself with the same token, as it did for the question on main:
+  # GitHub also gives 404 for what a token may not see. With any other answer,
+  # or with none, the job fails and signs nothing, and is started again later.
+  # Not closed: when the signature was made and GitHub did not store it, nobody
+  # can ask for it, and the next attempt makes another.
+  attest:
+    needs: wheel-linux
+    if: ${{ !cancelled() && needs.wheel-linux.outputs.wheel_built == 'true' && github.repository == 'triel-lang/grammar' && github.event_name == 'push' && github.ref == 'refs/tags/v2.6' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      attestations: write
+      contents: read
+    steps:
+      - name: Download the wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wheels
+          path: wheels
+
+      - name: The wheel of the release, as wheel-linux built it
+        id: wheel
+        env:
+          WHEEL_NAME: ${{ needs.wheel-linux.outputs.wheel_name }}
+          WHEEL_SHA256: ${{ needs.wheel-linux.outputs.wheel_sha256 }}
+        run: |
+          test "$GITHUB_REF" = refs/tags/v2.6
+          test -n "$WHEEL_SHA256"
+          test "$(ls -A wheels)" = "$WHEEL_NAME"
+          echo "$WHEEL_SHA256  wheels/$WHEEL_NAME" | sha256sum -c -
+          test "$WHEEL_NAME" = "triel-$RELEASE_VERSION-py3-none-manylinux_2_17_x86_64.whl"
+          version=$(unzip -p "wheels/$WHEEL_NAME" "triel-$RELEASE_VERSION.dist-info/METADATA" | sed '/^$/q' | grep '^Version:')
+          test "$version" = "Version: $RELEASE_VERSION"
+
+      - name: The commit of the tag is on main
+        id: on_main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(gh api "repos/triel-lang/grammar/compare/main...$GITHUB_SHA?per_page=1" --jq .status)
+          echo "main compared with the commit of the tag: $status"
+          case "$status" in
+            identical|behind) ;;
+            *) echo "the commit of the tag is not on main"; exit 1 ;;
+          esac
+
+      - name: Whether the wheel has an attestation already
+        id: asked
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WHEEL_NAME: ${{ needs.wheel-linux.outputs.wheel_name }}
+          WHEEL_SHA256: ${{ needs.wheel-linux.outputs.wheel_sha256 }}
+        run: |
+          if gh attestation verify "wheels/$WHEEL_NAME" --repo triel-lang/grammar --signer-workflow triel-lang/grammar/.github/workflows/release.yml --source-ref refs/tags/v2.6; then
+            echo "the wheel has its attestation: nothing is signed"
+            echo "attested=yes" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api --include "repos/triel-lang/grammar/attestations/sha256:$WHEEL_SHA256" > answer.txt || true
+          head -n 1 answer.txt
+          code=$(sed -n '1s/^HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' answer.txt)
+          none=no
+          case "$code" in
+            404) none=yes ;;
+            200) if sed '1,/^\r*$/d' answer.txt | jq -e '.attestations == []' > /dev/null; then none=yes; fi ;;
+          esac
+          if test "$none" != yes; then
+            echo "no clear answer whether the wheel has an attestation: nothing is signed"
+            exit 1
+          fi
+          echo "the wheel has no attestation"
+          echo "attested=no" >> "$GITHUB_OUTPUT"
+
+      - name: Attest the wheel
+        id: attest
+        if: ${{ steps.asked.outputs.attested == 'no' }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: wheels/${{ needs.wheel-linux.outputs.wheel_name }}
+
+  # The check of the attestation, with the command that a reader runs: it must
+  # accept the wheel as it stands here, and refuse a copy of the same length
+  # with one byte changed, once with the attestation looked up at GitHub and
+  # once with the true attestation given as a file, so that the refusal is not
+  # only that nothing was found. An attestation can take some seconds to
+  # appear, so the download is repeated a few times.
+  verify-attestation:
+    needs: [wheel-linux, attest]
+    if: ${{ !cancelled() && needs.attest.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - name: Download the wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wheels
+          path: wheels
+
+      - name: The wheel, as wheel-linux built it
+        id: wheel
+        env:
+          WHEEL_NAME: ${{ needs.wheel-linux.outputs.wheel_name }}
+          WHEEL_SHA256: ${{ needs.wheel-linux.outputs.wheel_sha256 }}
+        run: |
+          test -n "$WHEEL_SHA256"
+          test "$(ls -A wheels)" = "$WHEEL_NAME"
+          echo "$WHEEL_SHA256  wheels/$WHEEL_NAME" | sha256sum -c -
+
+      - name: The attestation accepts the wheel and refuses a changed byte
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WHEEL_NAME: ${{ needs.wheel-linux.outputs.wheel_name }}
+        run: |
+          for try in 1 2 3 4 5 6; do
+            if gh attestation download "wheels/$WHEEL_NAME" --repo triel-lang/grammar; then
+              break
+            fi
+            sleep 10
+          done
+          bundle="sha256:$(sha256sum "wheels/$WHEEL_NAME" | cut -d ' ' -f 1).jsonl"
+          test -s "$bundle"
+          mkdir changed
+          python3 - "wheels/$WHEEL_NAME" "changed/$WHEEL_NAME" <<'PY'
+          import sys
+          data = bytearray(open(sys.argv[1], "rb").read())
+          data[len(data) // 2] ^= 1
+          open(sys.argv[2], "wb").write(data)
+          PY
+          test "$(cmp -l "wheels/$WHEEL_NAME" "changed/$WHEEL_NAME" | wc -l)" = 1
+          gh attestation verify "wheels/$WHEEL_NAME" --repo triel-lang/grammar --signer-workflow triel-lang/grammar/.github/workflows/release.yml --source-ref refs/tags/v2.6
+          if gh attestation verify "changed/$WHEEL_NAME" --repo triel-lang/grammar --signer-workflow triel-lang/grammar/.github/workflows/release.yml --source-ref refs/tags/v2.6; then
+            echo "the attestation looked up at GitHub accepts a wheel with one byte changed"
+            exit 1
+          fi
+          gh attestation verify "wheels/$WHEEL_NAME" --repo triel-lang/grammar --signer-workflow triel-lang/grammar/.github/workflows/release.yml --source-ref refs/tags/v2.6 --bundle "$bundle"
+          if gh attestation verify "changed/$WHEEL_NAME" --repo triel-lang/grammar --signer-workflow triel-lang/grammar/.github/workflows/release.yml --source-ref refs/tags/v2.6 --bundle "$bundle"; then
+            echo "the attestation given as a file accepts a wheel with one byte changed"
+            exit 1
+          fi
+
+  # The upload to PyPI, in the environment pypi: in triel-lang/grammar, on the
+  # push of the tag v2.6, after the jobs accept and verify-attestation
+  # succeeded, so that nothing goes to PyPI without a signature that was
+  # verified; a run that somebody has cancelled uploads nothing. The job
+  # downloads the wheel of this run, compares it with the name and the sha256
+  # that wheel-linux gave, refuses a wheel whose name or METADATA is not of
+  # the version RELEASE_VERSION, and uploads it; the action makes no
+  # attestations of its own. The ref is compared once more in the shell, as in
+  # the job attest.
+  publish:
+    needs: [wheel-linux, accept, verify-attestation]
+    if: ${{ needs.accept.result == 'success' && needs.verify-attestation.result == 'success' && github.repository == 'triel-lang/grammar' && github.event_name == 'push' && github.ref == 'refs/tags/v2.6' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wheels
+          path: wheels
+
+      - name: The wheel of the release, as wheel-linux built it
+        id: wheel
+        env:
+          WHEEL_NAME: ${{ needs.wheel-linux.outputs.wheel_name }}
+          WHEEL_SHA256: ${{ needs.wheel-linux.outputs.wheel_sha256 }}
+        run: |
+          test "$GITHUB_REF" = refs/tags/v2.6
+          test -n "$WHEEL_SHA256"
+          test "$(ls -A wheels)" = "$WHEEL_NAME"
+          echo "$WHEEL_SHA256  wheels/$WHEEL_NAME" | sha256sum -c -
+          test "$WHEEL_NAME" = "triel-$RELEASE_VERSION-py3-none-manylinux_2_17_x86_64.whl"
+          version=$(unzip -p "wheels/$WHEEL_NAME" "triel-$RELEASE_VERSION.dist-info/METADATA" | sed '/^$/q' | grep '^Version:')
+          test "$version" = "Version: $RELEASE_VERSION"
+
+      - name: Upload the wheel to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          packages-dir: wheels
+          attestations: false
+
+  # The upload to TestPyPI, in the environment testpypi: in triel-lang/grammar,
+  # when the workflow is started by hand on main with the input testpypi on,
+  # after the job accept succeeded; a run that somebody has cancelled uploads
+  # nothing. The steps are those of the job publish, with the ref of main and
+  # the index of TestPyPI.
+  testpypi:
+    needs: [wheel-linux, accept]
+    if: ${{ needs.accept.result == 'success' && github.repository == 'triel-lang/grammar' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.testpypi == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - name: Download the wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: wheels
+          path: wheels
+
+      - name: The wheel of the release, as wheel-linux built it
+        id: wheel
+        env:
+          WHEEL_NAME: ${{ needs.wheel-linux.outputs.wheel_name }}
+          WHEEL_SHA256: ${{ needs.wheel-linux.outputs.wheel_sha256 }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test -n "$WHEEL_SHA256"
+          test "$(ls -A wheels)" = "$WHEEL_NAME"
+          echo "$WHEEL_SHA256  wheels/$WHEEL_NAME" | sha256sum -c -
+          test "$WHEEL_NAME" = "triel-$RELEASE_VERSION-py3-none-manylinux_2_17_x86_64.whl"
+          version=$(unzip -p "wheels/$WHEEL_NAME" "triel-$RELEASE_VERSION.dist-info/METADATA" | sed '/^$/q' | grep '^Version:')
+          test "$version" = "Version: $RELEASE_VERSION"
+
+      - name: Upload the wheel to TestPyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          packages-dir: wheels
+          attestations: false
+          repository-url: https://test.pypi.org/legacy/

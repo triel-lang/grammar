@@ -53,13 +53,16 @@ of task71.md (A1-A9, B1-B5, E1-E3) name them.
   check-workflow --repo DIR --rev REV [--part PART]                                (A5 B5 E2)
       F1 the three export steps of the job export are, as text, those of build-evaluator of
          evaluator.yml, and one right after the other in release.yml;
-      F2 the jobs are exactly JOBS, each with its needs, runner and if;
+      F2 the jobs are exactly JOBS, each with its needs, runner and if; the jobs of
+         PYTHON_JOBS set up their Python, the version a string, before every other step but
+         the checkout;
       F3 each job has its steps of STEPS[part] in order; each of them but an upload has an id;
          the steps after AFTER[job] carry the line  if: ${{ !cancelled() }};
       F4 GHC_BINDIST, GHC_BINDIST_SHA256 and ALPINE_IMAGE are pinned in release.yml, and the
          job evaluator-alpine runs the image ALPINE_IMAGE;
-      F5 on: push branches exactly TRIGGER_BRANCHES, tags v*, workflow_dispatch; no
-         continue-on-error;
+      F5 on: push branches exactly TRIGGER_BRANCHES, tags v*, and workflow_dispatch with the
+         one input testpypi, a boolean, false by default; no other event and no other key
+         (TRIGGER_KEYS); no continue-on-error;
       F6 the jobs of evaluator.yml in EVAL_STEPS[part] have those steps in order, and every
          job of evaluator.yml but evaluate is in the needs of evaluate;
       F7 packaging/licence_sources.json at REV is LICENSE_SOURCES;
@@ -71,6 +74,14 @@ of task71.md (A1-A9, B1-B5, E1-E3) name them.
          between it and the step that writes the judged files, in a job without env, defaults
          or container; the workflow env of each file has exactly WORKFLOW_ENV; no workflow-wide
          defaults, no key BASH_ENV or ENV; no workflow contains the text ACCEPT71.
+      F9 what uploads and what signs: the jobs publish, testpypi, attest and
+         verify-attestation of release.yml are release_job_text(), line for line (as F8
+         reads the job accept); no other job can upload or sign: none has the permission
+         id-token or attestations, a permissions key that is not a block of contents and
+         actions, an environment, or one of the actions of PyPI and of the attestation; the
+         permissions of the workflow are contents: read alone; no line names a secret or a
+         password; every action of a job but accept, which F8 holds, is pinned by the full
+         SHA of ACTION_PINS; RELEASE_VERSION of the workflow env is that of this script.
   check-log LOG                                                                    (A3)
       L1 and L2 on the by-step log the session saves, without the wheel: each line in its
       step, one EVALUATOR_SHA256, the pins, the link map, the owners, the licence texts.
@@ -252,14 +263,35 @@ EXPORT_STEPS = ["Remove the exported code before the export", "Build TRIEL_Core 
                 "The committed code is the exported code"]
 TRIGGER_BRANCHES = ["main", "stage71*", "release71-probe-*"]
 PY310_IF = "${{ !cancelled() && needs.wheel-linux.outputs.wheel_built == 'true' }}"
+# The release: the version of the wheel that may be uploaded or signed (RELEASE_VERSION of
+# release.yml), the one repository, and the refs that the conditions of the jobs name.
+RELEASE_VERSION = "2.6.0"
+RELEASE_REPOSITORY = "triel-lang/grammar"
+RELEASE_REF = "refs/tags/v2.6"
+TESTPYPI_REF = "refs/heads/main"
+IN_REPOSITORY = f"github.repository == '{RELEASE_REPOSITORY}'"
+ON_THE_TAG = f"{IN_REPOSITORY} && github.event_name == 'push' && github.ref == '{RELEASE_REF}'"
+ATTEST_IF = "${{ !cancelled() && needs.wheel-linux.outputs.wheel_built == 'true' && " + ON_THE_TAG + " }}"
+VERIFY_IF = "${{ !cancelled() && needs.attest.result == 'success' }}"
+PUBLISH_IF = ("${{ needs.accept.result == 'success' && needs.verify-attestation.result == 'success' && "
+              + ON_THE_TAG + " }}")
+TESTPYPI_IF = ("${{ needs.accept.result == 'success' && " + IN_REPOSITORY + " && github.event_name == "
+               "'workflow_dispatch' && github.ref == '" + TESTPYPI_REF + "' && inputs.testpypi == true }}")
+PYTHON_JOBS = {"wheel-linux-py311": "3.11", "wheel-linux-py313": "3.13"}  # job -> the Python it sets up
+WHEEL_JOBS = ["wheel-linux", "wheel-linux-py310", *PYTHON_JOBS]
+RELEASE_JOBS = ("attest", "verify-attestation", "publish", "testpypi")  # F9 holds their text
 JOBS = {  # job -> (needs, runner, if)
     "export": ([], "ubuntu-24.04", None),
     "evaluator-alpine": (["export"], "ubuntu-24.04", None),
     "wheel-linux": (["evaluator-alpine"], "ubuntu-24.04", None),
     "wheel-linux-py310": (["wheel-linux"], "container: python:3.10-slim-bullseye", PY310_IF),
-    "summary": (["export", "evaluator-alpine", "wheel-linux", "wheel-linux-py310"], "ubuntu-24.04", "always()"),
-    "accept": (["export", "evaluator-alpine", "wheel-linux", "wheel-linux-py310", "summary"], "ubuntu-24.04",
-               "always()"),
+    **{j: (["wheel-linux"], "ubuntu-24.04", PY310_IF) for j in PYTHON_JOBS},
+    "summary": (["export", "evaluator-alpine", *WHEEL_JOBS], "ubuntu-24.04", "always()"),
+    "accept": (["export", "evaluator-alpine", *WHEEL_JOBS, "summary"], "ubuntu-24.04", "always()"),
+    "attest": (["wheel-linux"], "ubuntu-24.04", ATTEST_IF),
+    "verify-attestation": (["wheel-linux", "attest"], "ubuntu-24.04", VERIFY_IF),
+    "publish": (["wheel-linux", "accept", "verify-attestation"], "ubuntu-24.04", PUBLISH_IF),
+    "testpypi": (["wheel-linux", "accept"], "ubuntu-24.04", TESTPYPI_IF),
 }
 # The commands that run in CI, by job and step (the copy packaging/accept71.py), and the lines
 # the step of release.yml must hold.
@@ -303,14 +335,161 @@ EVAL_ACCEPT_RUN = {
 # acceptance step (uploads only), and the acceptance step is the last of its job.
 EVAL_ACCEPT_AFTER = {"Acceptance in CI of the gate": "Scenario C1 through the gate",
                      "Acceptance in CI of the deployment": "Scenario C1 called by the agent"}
-WORKFLOW_ENV = {"release.yml": ["GHC_BINDIST", "GHC_BINDIST_SHA256", "ALPINE_IMAGE"],
+WORKFLOW_ENV = {"release.yml": ["GHC_BINDIST", "GHC_BINDIST_SHA256", "ALPINE_IMAGE", "RELEASE_VERSION"],
                 "evaluator.yml": ["ISABELLE_VERSION", "ISABELLE_SHA256", "TRIEL_REQUIRE_EVALUATOR"]}
+# Every action that a job of release.yml but accept may use, and the commit that pins it (F9).
+ACTION_PINS = {
+    "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "actions/cache": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",  # v6.1.0
+    "actions/setup-python": "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",  # v7.1.0
+    "actions/upload-artifact": "ea165f8d65b6e75b540449e92b4886f43607fa02",
+    "actions/download-artifact": "9000827ccba6bdab643e8b6fd33ac0654aef8333",
+    "actions/attest": "1e69f48acb82d1966a394da916b4c1698aa569d6",  # v4.2.2
+    "pypa/gh-action-pypi-publish": "7245906fb61fa33a13554f9d5fb856fe61758086"}  # v1.14.3, the commit of the tag
+SETUP_PYTHON = f"actions/setup-python@{ACTION_PINS['actions/setup-python']}  # v7.1.0"
+ATTEST_ACTION = f"actions/attest@{ACTION_PINS['actions/attest']}  # v4.2.2"
+PYPI_ACTION = f"pypa/gh-action-pypi-publish@{ACTION_PINS['pypa/gh-action-pypi-publish']}  # v1.14.3"
+TESTPYPI_URL = "https://test.pypi.org/legacy/"
+# The command that a reader runs on the wheel (packaging/README.md), after gh attestation verify WHEEL.
+VERIFY_OPTIONS = (f"--repo {RELEASE_REPOSITORY} --signer-workflow {RELEASE_REPOSITORY}/.github/workflows/release.yml "
+                  f"--source-ref {RELEASE_REF}")
+# The keys of on: of release.yml, each with its indentation, in their order (F5).
+TRIGGER_KEYS = [(0, "on"), (2, "push"), (4, "branches"), (4, "tags"), (2, "workflow_dispatch"), (4, "inputs"),
+                (6, "testpypi"), (8, "description"), (8, "type"), (8, "default")]
+WHEEL_ENV = ["          WHEEL_NAME: ${{ needs.wheel-linux.outputs.wheel_name }}",
+             "          WHEEL_SHA256: ${{ needs.wheel-linux.outputs.wheel_sha256 }}"]
+# The comparison of the downloaded wheel with what wheel-linux gave, and with the version of the release.
+SAME_AS_BUILT = ['          test -n "$WHEEL_SHA256"',
+                 '          test "$(ls -A wheels)" = "$WHEEL_NAME"',
+                 '          echo "$WHEEL_SHA256  wheels/$WHEEL_NAME" | sha256sum -c -']
+OF_THE_RELEASE = [
+    '          test "$WHEEL_NAME" = "triel-$RELEASE_VERSION-py3-none-manylinux_2_17_x86_64.whl"',
+    """          version=$(unzip -p "wheels/$WHEEL_NAME" "triel-$RELEASE_VERSION.dist-info/METADATA" | sed '/^$/q' """
+    """| grep '^Version:')""",
+    '          test "$version" = "Version: $RELEASE_VERSION"']
+
+
+def download_wheel_lines():
+    return ["      - name: Download the wheel", f"        uses: {DOWNLOAD_ARTIFACT}", "        with:",
+            "          name: wheels", "          path: wheels"]
+
+
+def release_wheel_lines(ref):
+    """The step of publish, testpypi and attest that ends the job unless the wheel is that of the release."""
+    return (["      - name: The wheel of the release, as wheel-linux built it", "        id: wheel", "        env:"]
+            + WHEEL_ENV + ["        run: |", f'          test "$GITHUB_REF" = {ref}'] + SAME_AS_BUILT + OF_THE_RELEASE)
+
+
+def upload_job_lines(needs, cond, environment, ref, index, url=None):
+    return ([f"    needs: [{', '.join(needs)}]", f"    if: {cond}", "    runs-on: ubuntu-24.04", "    timeout-minutes: 15",
+             f"    environment: {environment}", "    permissions:", "      id-token: write", "    steps:"]
+            + download_wheel_lines() + release_wheel_lines(ref)
+            + [f"      - name: Upload the wheel to {index}", f"        uses: {PYPI_ACTION}", "        with:",
+               "          packages-dir: wheels", "          attestations: false"]
+            + ([f"          repository-url: {url}"] if url else []))
+
+
+def release_job_text(job):
+    """The jobs of release.yml that upload, sign, or check the signature, exactly (F9 compares each after
+    norm_lines)."""
+    verify = f'gh attestation verify "wheels/$WHEEL_NAME" {VERIFY_OPTIONS}'
+    changed = f'gh attestation verify "changed/$WHEEL_NAME" {VERIFY_OPTIONS}'
+    bundle = ' --bundle "$bundle"'
+    if job == "publish":
+        return "\n".join(upload_job_lines(JOBS[job][0], PUBLISH_IF, "pypi", RELEASE_REF, "PyPI"))
+    if job == "testpypi":
+        return "\n".join(upload_job_lines(JOBS[job][0], TESTPYPI_IF, "testpypi", TESTPYPI_REF, "TestPyPI", TESTPYPI_URL))
+    if job == "attest":
+        return "\n".join([
+            "    needs: wheel-linux", f"    if: {ATTEST_IF}", "    runs-on: ubuntu-24.04", "    timeout-minutes: 15",
+            "    permissions:", "      id-token: write", "      attestations: write", "      contents: read",
+            "    steps:"] + download_wheel_lines() + release_wheel_lines(RELEASE_REF) + [
+            "      - name: The commit of the tag is on main",
+            "        id: on_main",
+            "        env:",
+            "          GH_TOKEN: ${{ github.token }}",
+            "        run: |",
+            f'          status=$(gh api "repos/{RELEASE_REPOSITORY}/compare/main...$GITHUB_SHA?per_page=1" --jq .status)',
+            '          echo "main compared with the commit of the tag: $status"',
+            '          case "$status" in',
+            "            identical|behind) ;;",
+            '            *) echo "the commit of the tag is not on main"; exit 1 ;;',
+            "          esac",
+            "      - name: Whether the wheel has an attestation already",
+            "        id: asked",
+            "        env:",
+            "          GH_TOKEN: ${{ github.token }}"] + WHEEL_ENV + [
+            "        run: |",
+            f"          if {verify}; then",
+            '            echo "the wheel has its attestation: nothing is signed"',
+            '            echo "attested=yes" >> "$GITHUB_OUTPUT"',
+            "            exit 0",
+            "          fi",
+            f'          gh api --include "repos/{RELEASE_REPOSITORY}/attestations/sha256:$WHEEL_SHA256" > answer.txt || true',
+            "          head -n 1 answer.txt",
+            r"""          code=$(sed -n '1s/^HTTP\/[0-9.]* \([0-9][0-9][0-9]\).*/\1/p' answer.txt)""",
+            "          none=no",
+            '          case "$code" in',
+            "            404) none=yes ;;",
+            r"""            200) if sed '1,/^\r*$/d' answer.txt | jq -e '.attestations == []' > /dev/null; then none=yes; fi ;;""",
+            "          esac",
+            '          if test "$none" != yes; then',
+            '            echo "no clear answer whether the wheel has an attestation: nothing is signed"',
+            "            exit 1",
+            "          fi",
+            '          echo "the wheel has no attestation"',
+            '          echo "attested=no" >> "$GITHUB_OUTPUT"',
+            "      - name: Attest the wheel",
+            "        id: attest",
+            "        if: ${{ steps.asked.outputs.attested == 'no' }}",
+            f"        uses: {ATTEST_ACTION}",
+            "        with:",
+            "          subject-path: wheels/${{ needs.wheel-linux.outputs.wheel_name }}"])
+    if job == "verify-attestation":
+        return "\n".join([
+            "    needs: [wheel-linux, attest]", f"    if: {VERIFY_IF}", "    runs-on: ubuntu-24.04",
+            "    timeout-minutes: 15", "    permissions:", "      contents: read", "      attestations: read",
+            "    steps:"] + download_wheel_lines() + [
+            "      - name: The wheel, as wheel-linux built it", "        id: wheel", "        env:"] + WHEEL_ENV + [
+            "        run: |"] + SAME_AS_BUILT + [
+            "      - name: The attestation accepts the wheel and refuses a changed byte",
+            "        id: verify",
+            "        env:",
+            "          GH_TOKEN: ${{ github.token }}", WHEEL_ENV[0],
+            "        run: |",
+            "          for try in 1 2 3 4 5 6; do",
+            f'            if gh attestation download "wheels/$WHEEL_NAME" --repo {RELEASE_REPOSITORY}; then',
+            "              break",
+            "            fi",
+            "            sleep 10",
+            "          done",
+            '''          bundle="sha256:$(sha256sum "wheels/$WHEEL_NAME" | cut -d ' ' -f 1).jsonl"''',
+            '          test -s "$bundle"',
+            "          mkdir changed",
+            """          python3 - "wheels/$WHEEL_NAME" "changed/$WHEEL_NAME" <<'PY'""",
+            "          import sys",
+            '          data = bytearray(open(sys.argv[1], "rb").read())',
+            "          data[len(data) // 2] ^= 1",
+            '          open(sys.argv[2], "wb").write(data)',
+            "          PY",
+            '          test "$(cmp -l "wheels/$WHEEL_NAME" "changed/$WHEEL_NAME" | wc -l)" = 1',
+            f"          {verify}",
+            f"          if {changed}; then",
+            '            echo "the attestation looked up at GitHub accepts a wheel with one byte changed"',
+            "            exit 1",
+            "          fi",
+            f"          {verify}{bundle}",
+            f"          if {changed}{bundle}; then",
+            '            echo "the attestation given as a file accepts a wheel with one byte changed"',
+            "            exit 1",
+            "          fi"])
+    raise KeyError(job)
 
 
 def accept_job_text(part):
     """The job accept of release.yml, exactly (F8 compares it after norm_lines)."""
     return "\n".join([
-        "    needs: [export, evaluator-alpine, wheel-linux, wheel-linux-py310, summary]",
+        f"    needs: [export, evaluator-alpine, {', '.join(WHEEL_JOBS)}, summary]",
         "    if: always()",
         "    runs-on: ubuntu-24.04",
         "    permissions:",
@@ -358,14 +537,17 @@ STEPS = {"71a": {
                          "Upload the evaluator and the licence texts"],
     "wheel-linux": ["Build the wheel", "Upload the wheel", INSTALL, "triel provenance --verify",
                     "triel provenance --verify finds changed, removed and added files", BLOCK_ALLOW,
-                    "triel check under the POSIX locale", "Conformance suite with the installed triel"],
+                    "triel check under the POSIX locale", "Conformance suite with the installed triel",
+                    "A second build gives the same wheel"],
     "wheel-linux-py310": [INSTALL, "triel provenance --verify", BLOCK_ALLOW],
+    **{j: [INSTALL, "triel provenance --verify", BLOCK_ALLOW] for j in PYTHON_JOBS},
     "summary": ["Post the summary"],
     "accept": ["Download the wheel", "Acceptance in CI"]}}
 STEPS["71b1"] = {**STEPS["71a"], "wheel-linux": STEPS["71a"]["wheel-linux"] +
                  ["Scenario C1 through the installed triel-mcp-gate"]}
 STEPS["71b2"] = STEPS["71b1"]
-AFTER = {"evaluator-alpine": "Build the evaluator in Alpine", "wheel-linux": INSTALL, "wheel-linux-py310": INSTALL}
+AFTER = {"evaluator-alpine": "Build the evaluator in Alpine", "wheel-linux": INSTALL, "wheel-linux-py310": INSTALL,
+         **{j: INSTALL for j in PYTHON_JOBS}}
 EVAL_STEPS = {"71a": {}, "71b1": {"check-adapter": ["Tests of the adapter for Claude Code",
                                                     "Build and install the package with the MCP extra",
                                                     "Tests of the MCP gate", "Scenario C1 through the gate",
@@ -391,8 +573,12 @@ def want(cases, part="71a"):
          ("linux-x86_64", "block"): 3, ("linux-x86_64", "allow"): 0,
          ("linux-x86_64", "json_last_block"): "BLOCK", ("linux-x86_64", "block_posix_locale"): 3,
          ("linux-x86_64", "verdicts"): n, ("linux-x86_64", "monitor"): n,
+         ("linux-x86_64", "same_wheel"): 0,
          ("linux-x86_64-py310", "install"): 0, ("linux-x86_64-py310", "provenance_verify"): 0,
          ("linux-x86_64-py310", "block"): 3, ("linux-x86_64-py310", "allow"): 0}
+    for j in PYTHON_JOBS:  # the values of Python 3.10
+        w.update({(j.replace("wheel-linux", "linux-x86_64"), k): v for (sec, k), v in list(w.items())
+                  if sec == "linux-x86_64-py310"})
     if part != "71a":
         w[("linux-x86_64", "c1_gate")] = "accepted"
     return w
@@ -453,7 +639,7 @@ PROBE_PATHS = {"export": {"evaluator/generated/TRIEL.hs"}, "pin": {".github/work
 
 REQUIRED_RUNS = {"71a": ["parse", "build", "build-log", "afp", "afp-2026", "afp-2026-lint", "evaluate",
                          "artifact", "anonymous-archive", "bench", "export", "evaluator-alpine",
-                         "wheel-linux", "wheel-linux-py310", "summary", "accept"]}
+                         *WHEEL_JOBS, "summary", "accept"]}
 REQUIRED_RUNS["71b1"] = REQUIRED_RUNS["71a"] + ["check-adapter"]
 REQUIRED_RUNS["71b2"] = REQUIRED_RUNS["71b1"] + ["check-mcp-users"]
 BAD_CONCLUSIONS = {"failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"}
@@ -1312,6 +1498,12 @@ def check_workflow_texts(rel, ev, part="71a", sources=None):
         h = header_of(jr.get(j, []))
         if j in jr and (sorted(needs_of(h)) != sorted(needs) or runner_of(h) != runner or if_of(h) != cond):
             f2.append(f"{j}: needs {needs_of(h)} on {runner_of(h)} if {if_of(h)}; expected {needs} on {runner} if {cond}")
+    for j, version in PYTHON_JOBS.items():
+        texts = [norm_lines(x) for _, x in steps_of(jr.get(j, []))]
+        setup = [f"- uses: {SETUP_PYTHON}", "  with:", f'    python-version: "{version}"']
+        if [x for x in texts if any("setup-python" in y for y in x)] != [setup] or \
+                any(not x[0].startswith("- uses: ") for x in texts[:texts.index(setup)]):
+            f2.append(f"{j}: Python {version} is not set up once, as a string, before the steps that run")
     (fail("F2", "; ".join(f2)) if f2 else ok("F2", "the jobs, their needs, runners and conditions"))
     f3 = []
     for j, want_steps in STEPS[part].items():
@@ -1347,6 +1539,14 @@ def check_workflow_texts(rel, ev, part="71a", sources=None):
         f5.append("no tags [v*]")
     if not re.search(r"^  workflow_dispatch:", rel, re.M):
         f5.append("no workflow_dispatch")
+    on = re.search(r"^on:.*\n(?:[ #].*\n|\s*\n)*", rel + "\n", re.M)
+    on = norm_lines(on.group(0)) if on else []
+    keys = [(len(x) - len(x.lstrip()), x.split(":")[0].strip()) for x in on]
+    if keys != TRIGGER_KEYS:
+        f5.append(f"the keys of on: are {keys}, not {TRIGGER_KEYS}: another event, another input, or a key more")
+    elif on[0] != "on:" or on[-2:] != ["        type: boolean", "        default: false"] or \
+            any(x.rstrip() != " " * n + k + ":" for x, (n, k) in zip(on, keys) if k in ("push", "workflow_dispatch", "inputs", "testpypi")):
+        f5.append("the input testpypi is not a boolean that is false by default, or a key of on: has a value of its own")
     if "continue-on-error" in rel:
         f5.append("continue-on-error")
     (fail("F5", "; ".join(f5)) if f5 else ok("F5", "triggers, no continue-on-error"))
@@ -1390,6 +1590,40 @@ def check_workflow_texts(rel, ev, part="71a", sources=None):
     if "ACCEPT71" in rel or "ACCEPT71" in ev:
         f8.append("a workflow writes ACCEPT71 itself")
     (fail("F8", "; ".join(f8)) if f8 else ok("F8", "the checks that need CI artifacts run in CI, from packaging/accept71.py"))
+    f9 = []
+    for j in RELEASE_JOBS:
+        if norm_lines(jr.get(j, [])) != norm_lines(release_job_text(j)):
+            f9.append(f"the job {j} is not release_job_text({j!r}) of accept71.py, line for line")
+    for j, lines in jr.items():
+        if j in RELEASE_JOBS:
+            continue
+        lines = norm_lines(lines)
+        for k, x in enumerate(lines):
+            if re.search(r"id-token|attestations|write-all|gh-action-pypi-publish|actions/attest|^\s*environment\s*:", x, re.I):
+                f9.append(f"the job {j} can upload or sign: {x.strip()}")
+            if re.match(r"\s*permissions\s*:", x, re.I):
+                block = []
+                for y in lines[k + 1:]:
+                    if not y.startswith("      "):
+                        break
+                    block.append(y)
+                if x != "    permissions:" or not block or \
+                        any(not re.fullmatch(r"      (contents|actions): (read|write|none)", y) for y in block):
+                    f9.append(f"the job {j}: its permissions are not a block of contents and actions")
+            m = re.match(r"\s*(?:- )?uses\s*:\s*(\S+)", x)
+            if m and j != "accept":
+                name, _, commit = m.group(1).partition("@")
+                if ACTION_PINS.get(name) != commit:
+                    f9.append(f"the job {j}: the action {m.group(1)} is not pinned by the SHA of ACTION_PINS")
+    m = re.search(r"^permissions:.*\n(?:[ #].*\n|\s*\n)*", rel + "\n", re.M)
+    if not m or norm_lines(m.group(0)) != ["permissions:", "  contents: read"] or len(re.findall(r"^permissions\s*:", rel, re.M | re.I)) != 1:
+        f9.append("the permissions of the workflow are not contents: read alone")
+    words = [x.strip() for x in norm_lines(rel) if re.search(r"\bsecrets\b|password", x, re.I)]
+    if words:
+        f9.append(f"a secret or a password: {words[0]}")
+    if re.findall(r"^\s*RELEASE_VERSION\s*:.*$", rel, re.M) != [f'  RELEASE_VERSION: "{RELEASE_VERSION}"']:
+        f9.append(f"RELEASE_VERSION of the workflow env is not the text {RELEASE_VERSION}, once")
+    (fail("F9", "; ".join(f9)) if f9 else ok("F9", "what uploads and signs is what accept71.py holds, and nothing else can"))
 
 
 # --- The files of the stage -------------------------------------------------------------
@@ -2047,6 +2281,9 @@ def release_text(part="71a", pins=BINDIST, image=ALPINE_IMAGE):
                 out += f"        id: s{k}\n"
             if j in AFTER and AFTER[j] in s and k > s.index(AFTER[j]):
                 out += "        if: ${{ !cancelled() }}\n"
+            if j in PYTHON_JOBS and k == 0:
+                out = (f'      - uses: {CHECKOUT}\n      - uses: {SETUP_PYTHON}\n        with:\n'
+                       f'          python-version: "{PYTHON_JOBS[j]}"\n') + out
             if n == "Build the evaluator in Alpine":
                 out += "        run: docker run --rm ${{ env.ALPINE_IMAGE }} sh packaging/build_in_alpine.sh\n"
             elif n.startswith("Upload"):
@@ -2054,21 +2291,34 @@ def release_text(part="71a", pins=BINDIST, image=ALPINE_IMAGE):
             else:  # a first line of its own, as the raw log needs (titles distinct)
                 out += f"        run: |\n          echo '{j} {k}'\n          true\n"
         return out
+
+    def python_job(j):
+        return (f"  {j}:\n    needs: wheel-linux\n    if: {PY310_IF}\n    runs-on: ubuntu-24.04\n    steps:\n"
+                + steps(j))
+    nl = "\n"
     return f"""name: Package
 on:
   push:
     branches: [main, 'stage71*', 'release71-probe-*']
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      testpypi:
+        description: "Upload the wheel to TestPyPI. Everybody can see the upload."
+        type: boolean
+        default: false
 env:
   GHC_BINDIST: {pins[0]}
   GHC_BINDIST_SHA256: "{pins[1]}"
   ALPINE_IMAGE: {image}
+  RELEASE_VERSION: "{RELEASE_VERSION}"
+permissions:
+  contents: read
 jobs:
   export:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@{ACTION_PINS["actions/checkout"]}
       - name: Remove the exported code before the export
         run: rm -f evaluator/generated/TRIEL.hs
       - name: Build TRIEL_Core and export the evaluator
@@ -2090,14 +2340,14 @@ jobs:
     runs-on: ubuntu-24.04
     container: python:3.10-slim-bullseye
     steps:
-{steps("wheel-linux-py310")}  summary:
-    needs: [export, evaluator-alpine, wheel-linux, wheel-linux-py310]
+{steps("wheel-linux-py310")}{"".join(python_job(j) for j in PYTHON_JOBS)}  summary:
+    needs: [export, evaluator-alpine, {", ".join(WHEEL_JOBS)}]
     if: always()
     runs-on: ubuntu-24.04
     steps:
 {steps("summary")}  accept:
 {accept_job_text(part)}
-"""
+{"".join(f"  {j}:{nl}{release_job_text(j)}{nl}" for j in RELEASE_JOBS)}"""
 
 
 def make_repo(root: Path) -> str:
@@ -2641,6 +2891,13 @@ def selftest_cases(R):
             R.append(expect(f"check-workflow {label}",
                             lambda: check_workflow_texts(rel, ev or evaluator_text(part), part, src), codes))
         good = release_text()
+
+        def in_job(job, old, new, count=-1):
+            """The good text with old replaced in one job only."""
+            a = re.search(rf"^  {job}:\n", good, re.M).start()
+            m = re.search(r"^  [A-Za-z0-9_-]+:\n", good[a + 1:], re.M)
+            b = a + 1 + m.start() if m else len(good)
+            return good[:a] + good[a:b].replace(old, new, count) + good[b:]
         wf_case("good", good, set())
         wf_case("good 71b1", release_text("71b1"), set(), "71b1")
         wf_case("good 71b2", release_text("71b1"), set(), "71b2")
@@ -2656,7 +2913,7 @@ def selftest_cases(R):
         wf_case("F2 wheel before the evaluator", good.replace("    needs: evaluator-alpine\n", ""), {"F2"})
         wf_case("F2 other container", good.replace("container: python:3.10-slim-bullseye", "container: debian:12"), {"F2"})
         wf_case("F2 summary without always()", good.replace("    if: always()\n", "", 1), {"F2"})
-        wf_case("F2 py310 without its condition", good.replace(f"    if: {PY310_IF}\n", ""), {"F2"})
+        wf_case("F2 py310 without its condition", good.replace(f"    if: {PY310_IF}\n", "", 1), {"F2"})
         wf_case("F2 an extra job", good + "  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n", {"F2"})
         wf_case("F3 no glibc step", good.replace("      - name: The evaluator holds no glibc\n", "      - name: Something\n"), {"F3"})
         wf_case("F3 a check step stops after a failure", good.replace(
@@ -2681,18 +2938,16 @@ def selftest_cases(R):
                 ev=evaluator_text("71b1").replace("      - name: Tests of the MCP gate\n", "      - name: Other\n"))
         wf_case("F6 71b2 job not in the needs of evaluate", release_text("71b1"), {"F6"}, "71b2",
                 ev=evaluator_text("71b2").replace(", check-mcp-users]", "]"))
-        wf_case("F2 F8 the job accept without always()", good.replace(
-            "    needs: [export, evaluator-alpine, wheel-linux, wheel-linux-py310, summary]\n    if: always()\n",
-            "    needs: [export, evaluator-alpine, wheel-linux, wheel-linux-py310, summary]\n"), {"F2", "F8"})
+        wf_case("F2 F8 the job accept without always()", in_job("accept", "    if: always()\n", ""), {"F2", "F8"})
         wf_case("F2 F8 the job accept before the summary", good.replace(
-            "wheel-linux-py310, summary]\n    if: always()", "wheel-linux-py310]\n    if: always()"), {"F2", "F8"})
+            "wheel-linux-py313, summary]\n    if: always()", "wheel-linux-py313]\n    if: always()"), {"F2", "F8"})
         ex = "          exit $rc\n"
         c0 = ACCEPT_COMMANDS[0] + " || rc=1"
         ev1, ev2 = evaluator_text("71b1"), evaluator_text("71b2")
         gcmd = EVAL_ACCEPT_RUN["Acceptance in CI of the gate"][1][1]
         ucmd = EVAL_ACCEPT_RUN["Acceptance in CI of the deployment"][1][1]
         for label, text in [
-                ("the download not pinned", good.replace(DOWNLOAD_ARTIFACT, "actions/download-artifact@v8")),
+                ("the download not pinned", in_job("accept", DOWNLOAD_ARTIFACT, "actions/download-artifact@v8")),
                 ("a check of the job accept dropped", good.replace(f"          {ACCEPT_COMMANDS[1]} || rc=1\n", "")),
                 ("a check whose failure is ignored", good.replace(c0, ACCEPT_COMMANDS[0] + " || true")),
                 ("another evaluator log", good.replace('/logs" > evaluator.log', '/logs" > /dev/null')),
@@ -2710,18 +2965,20 @@ def selftest_cases(R):
                 ("shell: on the step", good.replace("        id: accept\n", "        id: accept\n        shell: sh\n")),
                 ("working-directory: on the step", good.replace("        id: accept\n",
                                                                 "        id: accept\n        working-directory: x\n")),
-                ("BASH_ENV in the env of the step", good.replace("          GH_TOKEN:", "          BASH_ENV: x\n          GH_TOKEN:")),
+                ("BASH_ENV in the env of the step", in_job("accept", "          GH_TOKEN:",
+                                                           "          BASH_ENV: x\n          GH_TOKEN:")),
                 ("defaults on the job", good.replace("    permissions:\n      contents: read\n      actions: read\n",
                                                      "    defaults:\n      run:\n        shell: sh\n    permissions:\n"
                                                      "      contents: read\n      actions: read\n")),
                 ("defaults for the workflow", good.replace("jobs:\n", "defaults:\n  run:\n    shell: sh\njobs:\n", 1)),
                 ("another key in the workflow env", good.replace("  ALPINE_IMAGE:", "  BASH_ENV: x\n  ALPINE_IMAGE:")),
-                ("the download of another artifact", good.replace("          name: wheels\n", "          name: other\n")),
-                ("the download from another run", good.replace("          path: wheels\n",
-                                                               "          path: wheels\n          run-id: 1\n")),
-                ("the checkout of another ref", good.replace(f"      - uses: {CHECKOUT}\n",
-                                                             f"      - uses: {CHECKOUT}\n        with:\n          ref: x\n")),
-                ("the checkout not pinned", good.replace(f"      - uses: {CHECKOUT}\n", "      - uses: actions/checkout@v7\n")),
+                ("the download of another artifact", in_job("accept", "          name: wheels\n", "          name: other\n")),
+                ("the download from another run", in_job("accept", "          path: wheels\n",
+                                                         "          path: wheels\n          run-id: 1\n")),
+                ("the checkout of another ref", in_job("accept", f"      - uses: {CHECKOUT}\n",
+                                                       f"      - uses: {CHECKOUT}\n        with:\n          ref: x\n")),
+                ("the checkout not pinned", in_job("accept", f"      - uses: {CHECKOUT}\n",
+                                                   "      - uses: actions/checkout@v7\n")),
                 ("sha256sum of the copy dropped", good.replace("          sha256sum packaging/accept71.py\n", ""))]:
             wf_case(f"F8 {label}", text, {"F8"})
         for label, part, ev in [
@@ -2742,6 +2999,183 @@ def selftest_cases(R):
                     "      - name: Upload the evidence\n",
                     "      - name: Change the evidence\n        run: true\n      - name: Upload the evidence\n"))]:
             wf_case(f"F8 {label}", release_text("71b1"), {"F8"}, part, ev=ev)
+        # the jobs of Python 3.11 and 3.13, the second build, and what accept waits for
+        wf_case("F2 Python 3.13 set up as 3.12", good.replace('python-version: "3.13"', 'python-version: "3.12"'), {"F2"})
+        wf_case("F2 Python 3.11 written as a number", good.replace('python-version: "3.11"', "python-version: 3.11"), {"F2"})
+        wf_case("F2 Python 3.11 not set up", in_job("wheel-linux-py311", f'      - uses: {SETUP_PYTHON}\n        with:\n'
+                                                    '          python-version: "3.11"\n', ""), {"F2"})
+        wf_case("F2 a step that runs before Python 3.13 is set up", in_job(
+            "wheel-linux-py313", f"      - uses: {SETUP_PYTHON}\n", f"      - run: python3 --version\n      - uses: {SETUP_PYTHON}\n"),
+            {"F2"})
+        wf_case("F2 Python 3.13 in a container", in_job("wheel-linux-py313", "    runs-on: ubuntu-24.04\n",
+                                                        "    runs-on: ubuntu-24.04\n    container: python:3.13-slim\n"), {"F2"})
+        wf_case("F3 no second build of the wheel", good.replace("      - name: A second build gives the same wheel\n",
+                                                                "      - name: Something\n"), {"F3"})
+        wf_case("F3 Python 3.11 without BLOCK and ALLOW", in_job(
+            "wheel-linux-py311", f"      - name: {yaml_name(BLOCK_ALLOW)}\n", "      - name: Something\n"), {"F3"})
+        wf_case("F2 the summary does not wait for Python 3.13", in_job("summary", ", wheel-linux-py313]", "]"), {"F2"})
+        wf_case("F2 F8 the job accept does not wait for Python 3.13", in_job("accept", ", wheel-linux-py313", ""), {"F2", "F8"})
+        # the trigger
+        hand = "  workflow_dispatch:\n"
+        for label, text in [
+                ("the workflow starts on pull_request_target too", good.replace(hand, "  pull_request_target:\n" + hand)),
+                ("the workflow starts on a release too", good.replace(hand, "  release:\n    types: [published]\n" + hand)),
+                ("the input testpypi on by default", good.replace("        default: false\n", "        default: true\n")),
+                ("the input testpypi a text", good.replace("        type: boolean\n", "        type: string\n")),
+                ("the input testpypi without a default", good.replace("        default: false\n", "")),
+                ("a second input", good.replace("        default: false\n", "        default: false\n      index:\n"
+                                                "        type: string\n")),
+                ("workflow_dispatch without its input", good.replace(hand + good.split(hand)[1].split("env:\n")[0], hand)),
+                ("a filter of paths at the push", good.replace("    tags: ['v*']\n", "    tags: ['v*']\n    paths: ['packaging/**']\n"))]:
+            wf_case(f"F5 {label}", text, {"F5"})
+        # the conditions of the jobs that upload or sign, and of the check of the attestation
+        here, pushed, tag = f"{IN_REPOSITORY} && ", "github.event_name == 'push' && ", f"github.ref == '{RELEASE_REF}'"
+        accepted, verified = "needs.accept.result == 'success' && ", "needs.verify-attestation.result == 'success' && "
+        by_hand, main = "github.event_name == 'workflow_dispatch' && ", f"github.ref == '{TESTPYPI_REF}'"
+        for label, text in [
+                ("publish in every repository", in_job("publish", here, "")),
+                ("publish in every repository of the owner", in_job("publish", here, "github.repository_owner == 'triel-lang' && ")),
+                ("publish on every event", in_job("publish", pushed, "")),
+                ("publish on every ref", in_job("publish", " && " + tag, "")),
+                ("publish on every tag v*", in_job("publish", tag, "startsWith(github.ref, 'refs/tags/v')")),
+                ("publish on every tag that begins with v2.6", in_job("publish", tag, "startsWith(github.ref, 'refs/tags/v2.6')")),
+                ("publish by the name of the ref, a branch v2.6 too", in_job("publish", tag, "github.ref_name == 'v2.6'")),
+                ("publish without accept", in_job("publish", accepted, "").replace("[wheel-linux, accept, verify-attestation]",
+                                                                                  "[wheel-linux, verify-attestation]")),
+                ("publish without accept in its condition", in_job("publish", accepted, "")),
+                ("publish unless accept failed", in_job("publish", accepted, "needs.accept.result != 'failure' && ")),
+                ("publish without verify-attestation", in_job("publish", verified, "").replace(", verify-attestation]", "]")),
+                ("publish without verify-attestation in its condition", in_job("publish", verified, "")),
+                ("publish in a cancelled run: always()", in_job("publish", "${{ " + accepted, "${{ always() && " + accepted)),
+                ("publish: a text after the expression, which is always true", in_job("publish", tag + " }}", tag + " }} && true")),
+                ("publish on the first attempt only", in_job("publish", tag, tag + " && github.run_attempt == 1")),
+                ("attest in every repository", in_job("attest", here, "")),
+                ("attest on every event", in_job("attest", pushed, "")),
+                ("attest on every ref", in_job("attest", " && " + tag, "")),
+                ("attest on every tag v*", in_job("attest", tag, "startsWith(github.ref, 'refs/tags/v')")),
+                ("attest when no wheel was built", in_job("attest", "needs.wheel-linux.outputs.wheel_built == 'true' && ", "")),
+                ("attest on the first attempt only", in_job("attest", tag, tag + " && github.run_attempt == 1")),
+                ("testpypi in every repository", in_job("testpypi", here, "")),
+                ("testpypi on a push to main", in_job("testpypi", by_hand, pushed).replace(" && inputs.testpypi == true", "")),
+                ("testpypi on every branch", in_job("testpypi", main, "github.ref_type == 'branch'")),
+                ("testpypi on every ref", in_job("testpypi", main + " && ", "")),
+                ("testpypi without its input", in_job("testpypi", " && inputs.testpypi == true", "")),
+                ("testpypi by the text of the input, where 'false' is a text too",
+                 in_job("testpypi", "inputs.testpypi == true", "github.event.inputs.testpypi")),
+                ("testpypi without accept", in_job("testpypi", accepted, "").replace("[wheel-linux, accept]", "[wheel-linux]")),
+                ("testpypi in a cancelled run: always()", in_job("testpypi", "${{ " + accepted, "${{ always() && " + accepted)),
+                ("verify-attestation when attest did not succeed", in_job(
+                    "verify-attestation", " && needs.attest.result == 'success'", ""))]:
+            wf_case(f"F2 F9 {label}", text, {"F2", "F9"})
+        # the steps of these jobs
+        version = "".join(x + "\n" for x in OF_THE_RELEASE)
+        metadata = "".join(x + "\n" for x in OF_THE_RELEASE[1:])
+        compared = SAME_AS_BUILT[2] + "\n"
+        on_main = good[good.index("      - name: The commit of the tag is on main\n"):
+                       good.index("      - name: Whether the wheel has an attestation already\n")]
+        no_bundle = ' --bundle "$bundle"'
+        for label, text in [
+                ("publish: no check of the version", in_job("publish", version, "")),
+                ("testpypi: no check of the version", in_job("testpypi", version, "")),
+                ("attest: no check of the version", in_job("attest", version, "")),
+                ("publish: only the name of the wheel checked, not its METADATA", in_job("publish", metadata, "")),
+                ("attest: only the name of the wheel checked, not its METADATA", in_job("attest", metadata, "")),
+                ("publish: only the METADATA checked, not the name of the wheel", in_job("publish", OF_THE_RELEASE[0] + "\n", "")),
+                ("publish: the version read in the whole METADATA, its description too",
+                 in_job("publish", " | sed '/^$/q'", "")),
+                ("publish: a version that only begins so", in_job("publish", '= "Version: $RELEASE_VERSION"',
+                                                                 '= "Version: $RELEASE_VERSION"* || true')),
+                ("publish: the sha256 of the wheel not compared", in_job("publish", compared, "")),
+                ("publish: the sha256 compared, and the job goes on", in_job("publish", "| sha256sum -c -", "| sha256sum -c - || true")),
+                ("publish: an empty sha256 from wheel-linux goes on", in_job("publish", SAME_AS_BUILT[0] + "\n", "")),
+                ("publish: a second file beside the wheel", in_job("publish", SAME_AS_BUILT[1] + "\n", "")),
+                ("publish: the ref not compared in the shell", in_job("publish", f'          test "$GITHUB_REF" = {RELEASE_REF}\n', "")),
+                ("testpypi: the ref not compared in the shell", in_job("testpypi", f'          test "$GITHUB_REF" = {TESTPYPI_REF}\n', "")),
+                ("attest: the ref not compared in the shell", in_job("attest", f'          test "$GITHUB_REF" = {RELEASE_REF}\n', "")),
+                ("publish: another artifact", in_job("publish", "          name: wheels\n", "          name: evaluator-alpine\n")),
+                ("publish builds the wheel again", in_job("publish", "    steps:\n", f"    steps:\n      - uses: {CHECKOUT}\n"
+                                                           "      - run: python3 packaging/build_wheel.py --from . --out wheels\n")),
+                ("publish: the attestations of the action, on by default", in_job("publish", "          attestations: false\n", "")),
+                ("publish: attestations: no, a word and not false", in_job("publish", "attestations: false", "attestations: no")),
+                ("publish: the check of the metadata before the upload off",
+                 in_job("publish", "          attestations: false\n", "          attestations: false\n          verify-metadata: false\n")),
+                ("publish: a file that the index has is no error",
+                 in_job("publish", "          attestations: false\n", "          attestations: false\n          skip-existing: true\n")),
+                ("publish: a password", in_job("publish", "          attestations: false\n",
+                                               "          attestations: false\n          password: ${{ github.token }}\n")),
+                ("publish in the environment of TestPyPI", in_job("publish", "    environment: pypi\n", "    environment: testpypi\n")),
+                ("publish without an environment", in_job("publish", "    environment: pypi\n", "")),
+                ("publish: the action pinned by a tag", in_job("publish", PYPI_ACTION, "pypa/gh-action-pypi-publish@v1.14.3")),
+                ("publish: the action pinned by the SHA of the tag object",
+                 in_job("publish", PYPI_ACTION, "pypa/gh-action-pypi-publish@aef6c9b6e301dc803e1bc9133e9ce67ae9b0906b")),
+                ("publish: the upload after a failed comparison", in_job(
+                    "publish", "      - name: Upload the wheel to PyPI\n", "      - name: Upload the wheel to PyPI\n        if: always()\n")),
+                ("testpypi uploads to PyPI", in_job("testpypi", f"          repository-url: {TESTPYPI_URL}\n", "")),
+                ("testpypi in the environment of PyPI", in_job("testpypi", "    environment: testpypi\n", "    environment: pypi\n")),
+                ("attest does not ask whether the tag is on main", in_job("attest", on_main, "")),
+                ("attest takes a commit that main does not have yet", in_job("attest", "identical|behind)", "identical|behind|ahead)")),
+                ("attest takes no answer on main for a yes", in_job("attest", "--jq .status)", "--jq .status || true)")
+                 .replace("identical|behind)", "identical|behind|'')")),
+                ("attest signs again when the run is started again",
+                 in_job("attest", "        if: ${{ steps.asked.outputs.attested == 'no' }}\n", "")),
+                ("attest takes an error for no attestation", in_job("attest", "404) none=yes ;;", "*) none=yes ;;")),
+                ("attest takes every status but 200 for no attestation", in_job("attest", "404) none=yes ;;", "[!2]*) none=yes ;;")),
+                ("attest takes a list that it does not accept for no attestation",
+                 in_job("attest", "200) if sed '1,/^\\r*$/d' answer.txt | jq -e '.attestations == []' > /dev/null; then none=yes; fi ;;",
+                        "200) none=yes ;;")),
+                ("attest takes no status for no attestation", in_job("attest", 'if test "$none" != yes; then', 'if test "$none" = no && test -n "$code"; then')),
+                ("attest asks without the ref", in_job("attest", f" --source-ref {RELEASE_REF}", "")),
+                ("attest asks without the workflow", in_job(
+                    "attest", f" --signer-workflow {RELEASE_REPOSITORY}/.github/workflows/release.yml", "")),
+                ("attest without a token for gh", in_job("attest", "          GH_TOKEN: ${{ github.token }}\n", "", 1)),
+                ("attest signs every file of the folder", in_job(
+                    "attest", "subject-path: wheels/${{ needs.wheel-linux.outputs.wheel_name }}", "subject-path: '**/*'")),
+                ("attest: contents: write", in_job("attest", "      contents: read\n", "      contents: write\n")),
+                ("attest in an environment", in_job("attest", "    permissions:\n", "    environment: pypi\n    permissions:\n")),
+                ("attest: the action not pinned", in_job("attest", ATTEST_ACTION, "actions/attest@v4")),
+                ("verify-attestation without --source-ref", in_job("verify-attestation", f" --source-ref {RELEASE_REF}", "")),
+                ("verify-attestation without --signer-workflow", in_job(
+                    "verify-attestation", f" --signer-workflow {RELEASE_REPOSITORY}/.github/workflows/release.yml", "")),
+                ("verify-attestation changes no byte", in_job("verify-attestation", "^= 1", "^= 0")),
+                ("verify-attestation asks once", in_job("verify-attestation", "for try in 1 2 3 4 5 6; do", "for try in 1; do")),
+                ("verify-attestation never looks the attestation up for a changed byte", in_job(
+                    "verify-attestation", f'          if gh attestation verify "changed/$WHEEL_NAME" {VERIFY_OPTIONS}; then\n', "          if false; then\n")),
+                ("verify-attestation never gives the attestation as a file", in_job("verify-attestation", no_bundle, "")),
+                ("verify-attestation of another wheel", in_job("verify-attestation", compared, "")),
+                ("verify-attestation may write attestations", in_job("verify-attestation", "attestations: read", "attestations: write")),
+                ("verify-attestation without a token for gh", in_job("verify-attestation", "          GH_TOKEN: ${{ github.token }}\n", "")),
+                # what another job may not have, and the file
+                ("id-token: write of another job, in one line", in_job("summary", "    steps:\n", "    permissions: {id-token: write}\n    steps:\n")),
+                ("id-token: write of another job, as a block", in_job(
+                    "wheel-linux", "    steps:\n", "    permissions:\n      contents: read\n      id-token: write\n    steps:\n")),
+                ("attestations: write of another job", in_job(
+                    "wheel-linux", "    steps:\n", "    permissions:\n      contents: read\n      attestations: write\n    steps:\n")),
+                ("every permission of another job", in_job("summary", "    steps:\n", "    permissions: write-all\n    steps:\n")),
+                ("the permissions of another job by a name of YAML", in_job("summary", "    steps:\n", "    permissions: *all\n    steps:\n")),
+                ("another job in the environment of PyPI", in_job("wheel-linux", "    steps:\n", "    environment: pypi\n    steps:\n")),
+                ("another job uploads too", in_job("summary", "    steps:\n", f"    steps:\n      - uses: {PYPI_ACTION}\n")),
+                ("another job signs too", in_job("summary", "    steps:\n", f"    steps:\n      - uses: {ATTEST_ACTION}\n")),
+                ("another job reads a secret", in_job(
+                    "evaluator-alpine", "      - name: Download the GHC bindist\n",
+                    "      - name: Download the GHC bindist\n        env:\n          TOKEN: ${{ secrets.PYPI }}\n")),
+                ("an action of the job export not pinned", in_job("export", ACTION_PINS["actions/checkout"], "v7")),
+                ("an action of another job pinned by a short SHA", in_job(
+                    "evaluator-alpine", ACTION_PINS["actions/upload-artifact"], ACTION_PINS["actions/upload-artifact"][:7])),
+                ("an action that the list does not know", in_job(
+                    "summary", "    steps:\n", "    steps:\n      - uses: actions/github-script@" + "0" * 40 + "\n")),
+                ("id-token: write for the whole workflow", good.replace("permissions:\n  contents: read\njobs:",
+                                                                        "permissions:\n  contents: read\n  id-token: write\njobs:")),
+                ("contents: write for the whole workflow", good.replace("permissions:\n  contents: read\njobs:",
+                                                                        "permissions:\n  contents: write\njobs:")),
+                ("no permissions of the workflow", good.replace("permissions:\n  contents: read\njobs:", "jobs:")),
+                ("another version of the release", good.replace(f'RELEASE_VERSION: "{RELEASE_VERSION}"', 'RELEASE_VERSION: "2.6.1"')),
+                ("the version of the release a number", good.replace(f'RELEASE_VERSION: "{RELEASE_VERSION}"', "RELEASE_VERSION: 2.6"))]:
+            wf_case(f"F9 {label}", text, {"F9"})
+        wf_case("F5 F9 publish: the comparison may fail", in_job(
+            "publish", "        id: wheel\n", "        id: wheel\n        continue-on-error: true\n"), {"F5", "F9"})
+        wf_case("F2 F9 another job that uploads", good + "  mirror:\n" + release_job_text("publish") + "\n", {"F2", "F9"})
+        wf_case("F8 F9 the workflow env without the version of the release",
+                good.replace(f'  RELEASE_VERSION: "{RELEASE_VERSION}"\n', ""), {"F8", "F9"})
         bad_src = licence_sources_json()
         bad_src["texts"]["licenses/musl-COPYRIGHT.txt"]["sha256"] = "0" * 64
         wf_case("F7 a licence pin changed in licence_sources.json", good, {"F7"}, sources=bad_src)
