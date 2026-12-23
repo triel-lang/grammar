@@ -125,6 +125,84 @@ def test_name_that_begins_with_not_is_a_name(cond, expected, name, other):
     assert expected.replace("@", name) in c
 
 
+# The same holds for every keyword (section 12 of triel.lark): a name, a number, a
+# truth value and NOT never begin in the middle of a word, so a keyword and what
+# would be left of the name after it are never read in place of the name. The term
+# duty and the factor late are declared here, so that they could be.
+KEYWORD_NAMES = {"REFduty": "Boolean", "REFDUTY": "Boolean", "EXECUTEduty": "Boolean", "IFlate": "Boolean",
+                 "WHENlate": "Boolean", "IFtrue": "Boolean", "IFfalse": "Boolean", "falseORlate": "Boolean",
+                 "trueANDlate": "Boolean", "falseORfalse": "Boolean", "falseOR1": "Integer"}
+
+
+def keyword_spec(terms="a MUST_NOT pay", invariants="i : ALWAYS(flag)", names=KEYWORD_NAMES):
+    """A specification with the term duty, the factors flag, late and n, and a factor of each of the names."""
+    factors = {"flag": "Boolean", "late": "Boolean", "n": "Decimal", **names}
+    return spec(terms=f"duty := b2 MUST report; {terms}", invariants=invariants,
+                factors=", ".join(f"{name} : {type_} METADATA" for name, type_ in factors.items()))
+
+
+def with_conditions(expected):
+    """expected with each <x> written as the condition that the factor x is true."""
+    return re.sub(r"<(\w+)>", r'(eq (name (path "\1")) (const (bool true)))', expected)
+
+
+@pytest.mark.parametrize("block, text, expected", [
+    ("terms", "a MUST_NOT pay WHEN flag OR REFduty", '(must_not "a" "pay" (or <flag> <REFduty>))'),
+    ("terms", "a MUST_NOT pay WHEN flag AND REFduty", '(must_not "a" "pay" (and <flag> <REFduty>))'),
+    ("terms", "DUTY := b2 MUST file; a MUST_NOT pay WHEN flag OR REFDUTY",
+     '(must_not "a" "pay" (or <flag> <REFDUTY>))'),
+    ("terms", "a MUST_NOT pay WHEN flag OR EXECUTEduty", '(must_not "a" "pay" (or <flag> <EXECUTEduty>))'),
+    ("terms", "a MUST_NOT pay WHEN flag AND EXECUTEduty", '(must_not "a" "pay" (and <flag> <EXECUTEduty>))'),
+    *[("terms", f"a MUST_NOT pay WHEN flag OR {name} THEN b2 MUST ship",
+       f'(then (must_not "a" "pay" (or <flag> <{name}>)) (must "b2" "ship" (none) (none)))')
+      for name in ("IFlate", "WHENlate", "IFtrue", "IFfalse")],
+    ("terms", "a MUST_NOT pay WHEN falseORlate", '(must_not "a" "pay" <falseORlate>)'),
+    ("terms", "a MUST_NOT pay WHEN flag AND falseORlate", '(must_not "a" "pay" (and <flag> <falseORlate>))'),
+    ("terms", "a MUST_NOT pay WHEN trueANDlate", '(must_not "a" "pay" <trueANDlate>)'),
+    ("terms", "a MUST_NOT pay WHEN falseORfalse", '(must_not "a" "pay" <falseORfalse>)'),
+    ("terms", "a MUST_NOT pay WHEN falseOR1 == 2",
+     '(must_not "a" "pay" (eq (name (path "falseOR1")) (const (int 2))))'),
+    ("invariants", "i : ALWAYS(falseORlate)", '(invariant "i" (always <falseORlate>))'),
+])
+def test_name_that_begins_with_a_keyword_is_a_name(block, text, expected):
+    assert with_conditions(expected) in core(keyword_spec(**{block: text}))
+
+
+@pytest.mark.parametrize("rest, then, expected", [
+    ("duty", "", '(must_not "a" "pay" (or <flag> <@>))'),
+    ("late", " THEN b2 MUST ship",
+     '(then (must_not "a" "pay" (or <flag> <@>)) (must "b2" "ship" (none) (none)))'),
+])
+def test_every_reserved_word_begins_a_name(rest, then, expected):
+    """Every word of the two lists of reserved words of the grammar, followed by the
+    name of a term and by the name of a factor: one specification with all the names."""
+    lists = re.findall(r"\(\?!\(\?:([A-Za-z0-9_|]+)\)\\b\)", (PARSER / "triel.lark").read_text(encoding="utf-8"))
+    assert len(lists) == 2
+    names = [word + rest for words in lists for word in words.split("|")]
+    c = core(keyword_spec(terms="; ".join(f"a MUST_NOT pay WHEN flag OR {name}{then}" for name in names),
+                          names=dict.fromkeys(names, "Boolean")))
+    terms = " ".join(with_conditions(expected.replace("@", name)) for name in names)
+    assert f'(terms (must "b2" "report" (none) (none)) {terms})' in c
+
+
+@pytest.mark.parametrize("glued, apart", [
+    ("a MUST_NOT pay WHENflag", "a MUST_NOT pay WHEN(flag)"),
+    ("a MUST_NOT pay WHEN flag ORlate", "a MUST_NOT pay WHEN(flag)OR(late)"),
+    ("a MUST_NOT pay WHEN flag ANDNOT late", "a MUST_NOT pay WHEN(flag)AND(NOT(late))"),
+    ("a MUSTpay", "a MUST{-c-}pay"),
+    ("a MUST pay WITHIN5 DAYS", "a MUST pay WITHIN 5DAYS"),
+    ("a MUST_NOT pay WHEN flag OR1.5 == n", "a MUST_NOT pay WHEN n>12.50OR flag"),
+    ("a MUST_NOT pay WHENtrue", "a MUST_NOT pay WHEN late==true OR true==late OR n>5AND flag"),
+    ("a MUST_NOT pay WHEN falseOR late", "a MUST_NOT pay WHEN(false)OR late"),
+])
+def test_keyword_glued_to_the_next_word_is_no_keyword(glued, apart):
+    """A keyword glued to a name, a number, a truth value or NOT after it does not parse.
+    At a sign, and between a number and a keyword after it, no space is needed."""
+    with pytest.raises(UnexpectedInput):
+        translate(keyword_spec(glued))
+    assert core(keyword_spec(apart))
+
+
 def test_decimal_literal_is_exact():
     c = core(spec(invariants="i : ALWAYS(g >= 12.50)", factors="g : Decimal METADATA"))
     assert '(factor "g" (prim decimal) (none))' in c

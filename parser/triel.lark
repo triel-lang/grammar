@@ -306,10 +306,11 @@ expr: implication_expr | if_expr | let_expr
 implication_expr: disjunction_expr ("IMPLIES" implication_expr)?
 disjunction_expr: conjunction_expr ("OR" conjunction_expr)*
 conjunction_expr: negation_expr ("AND" negation_expr)*
-// NOT is the keyword only when no letter, digit or underscore follows it: a name
-// that begins with NOT, such as NOTIFIED, is an identifier (section 11 of the EBNF).
+// NOT is the keyword only when no letter, digit or underscore stands before it or
+// follows it: a name that begins with NOT, such as NOTIFIED, is an identifier
+// (section 11 of the EBNF), and ANDNOT is not AND and NOT (section 12 below).
 negation_expr: NOT_KEYWORD negation_expr | comparison_expr
-NOT_KEYWORD: /NOT\b/
+NOT_KEYWORD: /\bNOT\b/
 comparison_expr: arithmetic_expr (comparison_op arithmetic_expr)?
 arithmetic_expr: mul_expr (ADD_OP mul_expr)*
 ADD_OP: "+" | "-"
@@ -353,7 +354,7 @@ literal: numeric_literal
 
 numeric_literal: DECIMAL_LITERAL | INTEGER_LITERAL
 signed_numeric_literal: ["-"] (DECIMAL_LITERAL | INTEGER_LITERAL)
-boolean_literal: "true" | "false"
+boolean_literal: BOOLEAN_LITERAL
 datetime_literal: "DATETIME" "(" STRING_LITERAL ")"
 duration_literal: INTEGER_LITERAL time_unit
 
@@ -367,16 +368,34 @@ caused_by_entry: identifier "WEIGHT" signed_numeric_literal
 identifier: IDENTIFIER_V26
 
 // --- 12. Lexical Tokens -----------------------------------------------------
+//
+// A word is a run of letters, digits and underscores. A word that has the shape of
+// an identifier is one identifier, unless it is exactly a reserved keyword (section
+// 11 of the EBNF). The dynamic lexer of the Earley parser tries a terminal at every
+// position where a rule expects it, the middle of a word included, and a keyword is
+// a plain string: a name that could begin right after a keyword would make REFduty
+// the keyword REF and the name duty, and falseORlate the condition false OR late.
+//
+// Therefore IDENTIFIER_V26, INTEGER_LITERAL, DECIMAL_LITERAL, BOOLEAN_LITERAL and
+// NOT_KEYWORD (section 10) begin with \b: none of them begins directly after a
+// letter, a digit or an underscore. This is one rule for every keyword, those of
+// later versions too, and no keyword is changed for it. BOOLEAN_LITERAL also ends
+// with \b, because a keyword may follow a truth value. A number has no \b at its
+// end: 5DAYS is a duration. Two keywords glued together, such as ELSEIF, are still
+// read as two. None of these terminals has a priority: a priority would choose
+// between two readings of a text and hide that there are two.
 
 IDENTIFIER: /(?!(?:AF|AG|AR|AU|AX|EF|EG|ER|EU|EX|Address|ALL|ALWAYS|ANCHOR_MODE|AND|AS|BLOCK|Boolean|BOUND_TO|BULLETPROOFS|BUSINESS_DAY|BUSINESS_DAYS|BY|CAP|CAUSED_BY|CONSTRAINT|CRITICAL|CROSS_MODAL|CROSS_MODAL_CONSISTENT|CURE_BY|CURRENCY|CURVE|DATETIME|DateTime|DAY|DAYS|Decimal|DEFAULT|DID|DO|Duration|ELIF|ELSE|ESCALATE_TO|EVENTUALLY|EXECUTE|EXISTS|F|FACTORS|FAIRNESS|false|Float|FORALL|FROM|G|GROTH16|HAPPENS_BEFORE|HASH|Hash|HOUR|HOURS|IF|IMPLIES|IMPORT|IN|Integer|INVARIANTS|JURISDICTION|LET|List|LIVENESS|LOCAL|Map|MAX_AGE|MAY|METADATA|MINUTE|MINUTES|MODALITIES|MONTH|MONTHS|MUST|MUST_NOT|NETWORK|NEXT|NOT|NOTIFY|ON|ON_BREACH|ON_STALE|Optional|OR|ORACLE|PARTY|PENALTY|PLONK|POLARITY|PRESENT|Progress|PROOF_SYSTEM|PROVENANCE_REQUIRED|PROVES|PUBLIC_WITNESS|QUORUM_THRESHOLD|R|RANGE|Record|REF|REGULATOR|REPLACES|REVEALING|SAFETY|SECOND|SECONDS|self|SENSITIVITY_BOUND|SET|SEVERITY|SOURCE|SPECIFICATION|STANDARD|STARK|String|SUBJECTS|SYSTEM|TERMINATE|TERMS|THEN|THRESHOLD|TOLERANCE|true|U|UNLESS|UNTIL|USE_LAST|VERSION|W|WARNING|WEIGHT|WHEN|WITH|WITHIN|WITHOUT|X|YEAR|YEARS|ZK)\b)[A-Za-z][A-Za-z0-9_]*/
-INTEGER_LITERAL: /[0-9]+/
-DECIMAL_LITERAL: /[0-9]+\.[0-9]+/
+INTEGER_LITERAL: /\b[0-9]+/
+DECIMAL_LITERAL: /\b[0-9]+\.[0-9]+/
+BOOLEAN_LITERAL: /\b(?:true|false)\b/
 STRING_LITERAL: /"(?:[^"\\\n]|\\(?:["\\nt]|u[0-9a-fA-F]{4}))*"/
 
 // The words of the derived block (5a) are reserved, as every keyword is
 // (TRIEL-grammar-v2_5-core.ebnf, section 11a). IDENTIFIER keeps its list as it
-// is; an identifier is an IDENTIFIER that is none of these words either.
-IDENTIFIER_V26: /(?!(?:AFTER|ARRIVAL|COUNT|DERIVED|OFFSET|OVER|PAST|PER|RECENT|RESET|RUNNING|SUM|TOTAL)\b)/ IDENTIFIER
+// is; an identifier is an IDENTIFIER that is none of these words either, and
+// that begins where a word begins (above).
+IDENTIFIER_V26: /\b(?!(?:AFTER|ARRIVAL|COUNT|DERIVED|OFFSET|OVER|PAST|PER|RECENT|RESET|RUNNING|SUM|TOTAL)\b)/ IDENTIFIER
 
 COMMENT: /--[^\n]*/
 ML_COMMENT: /\{-.*?-\}/s
