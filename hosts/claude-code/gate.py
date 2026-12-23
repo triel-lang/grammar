@@ -36,7 +36,11 @@ Every value of the input of the hook is read without an exception; a value
 that the gate cannot write (a number that JSON cannot write, a string with a
 lone surrogate, an integer too long to read) in the input of the call holds
 the call, or leaves its event not recorded, and the gate writes no such value
-to any file (README.md, "The outcome of a call").
+to any file (README.md, "The outcome of a call"). A key that comes twice in
+one object of the input of pre, or of a file of --input, holds the call, or
+refuses the command: the gate would decide on the last value while a tool may
+take the first. An event after a call with such a key is recorded as JSON
+reads it, so that the fact of its execution is not lost (read_hook).
 
 A call of a mapped server (the key mapped_servers of the configuration) is
 decided as the action of the entry of actions that the host module maps it to:
@@ -76,9 +80,17 @@ it, until the operator runs resolve, which reads every mark of the call.
 A call executed with another input than the one decided, or for which the
 events after it give two inputs, enters the history with the executed input or
 null and without the summands of the totals over an action (README.md,
-"Another input than the one decided"). activate is refused, and pre and
-record-effect give the reason, when state.json is not there and log.jsonl is
-that of a mandate that was activated (state_lost).
+"Another input than the one decided").
+
+The state of the mandate is lost when state.json is not there and log.jsonl is
+that of a mandate that was activated or, without such a journal,
+state_dir/traces holds the trace of a decision (state_lost): activate is
+refused, pre and record-effect give the reason, and an event after a call is
+not recorded and keeps its mark, since the gate may have allowed the call. An
+event that finds no state and neither sign of an activation removes its mark.
+A state.json that does not know a call that log.jsonl records as executed is
+older than its journal, put back from an earlier copy: every command that reads
+the state is held (journal_ahead).
 
 Exit code: 0 lets the call go on to the permission flow of Claude Code, with
 nothing on standard output, or a command succeeded. 2 gives the reason on
@@ -254,7 +266,9 @@ def run(argv, ctx) -> int:
 
     h = now()
     if args.command in HOOKS:
-        hook = read_hook(sys.stdin.buffer.read())
+        # A key twice in one object holds a decision; an event after a call is read as JSON
+        # reads it, since a fact of execution that is refused here would leave no mark.
+        hook = read_hook(sys.stdin.buffer.read(), event=args.command != "pre")
         if not isinstance(hook, dict):
             raise Held(["the input of the hook is not a JSON object"])
         if args.command == "pre":
@@ -801,11 +815,15 @@ def marked_entry(cfg, tid, unknown):
 
 # --- The input of the hook, and the values the gate cannot write ---------------------
 
-def read_hook(data):
+def read_hook(data, event=False):
     """The JSON input of the hook, every value read without an exception: NaN,
     Infinity, -Infinity and a number out of the range of a binary float as
     Python reads them (a float that is not finite), an integer longer than
-    Python reads as a LongInteger."""
+    Python reads as a LongInteger. The input of a decision (pre, and the files
+    of --input that the operator gives) is held for a key that comes twice in
+    one object (_no_duplicate_keys). With event, the input of an event after a
+    call, such a key is read as JSON reads it, the last value: a fact of
+    execution that is refused here would leave no mark, and would be lost."""
     import json
 
     def integer(text):
@@ -814,7 +832,22 @@ def read_hook(data):
         except ValueError:
             return LongInteger(text)
 
-    return json.loads(data.decode("utf-8"), parse_int=integer)
+    text = data.decode("utf-8")
+    if event:
+        return json.loads(text, parse_int=integer)
+    return json.loads(text, parse_int=integer, object_pairs_hook=_no_duplicate_keys)
+
+
+def _no_duplicate_keys(pairs):
+    """The object of the pairs of one JSON object of the input of a decision. A key
+    that comes twice in one object, at any depth, is held: the gate would decide
+    on its last value while a tool may take the first."""
+    x = {}
+    for k, v in pairs:
+        if k in x:
+            raise Held([f"the input of the hook has the key {k!r} twice in one object"])
+        x[k] = v
+    return x
 
 
 def unwritable(x, path="tool_input"):
@@ -960,7 +993,8 @@ def load_state(cfg):
     the key mapping: a list of objects with the keys of MAPPING_KEYS; and, when
     the configuration of the activation had mapped servers, the key
     mapped_servers: a list, not empty, of objects with the keys of
-    MAPPED_SERVER_KEYS."""
+    MAPPED_SERVER_KEYS. A state that is older than its journal is held with
+    STALE (journal_ahead), for every command that reads the state."""
     import json
     p = state_dir(cfg) / "state.json"
     if not p.exists():
@@ -975,7 +1009,48 @@ def load_state(cfg):
             and ("breaches" not in st or breaches_ok(st["breaches"]))):
         raise Held([f"the state {p} is not a state of the gate"])
     st.setdefault("breaches", [])
+    ahead = journal_ahead(cfg, st)
+    if ahead is not None:
+        raise Held([STALE.format(ahead)])
     return st
+
+
+# The events of the journal that record a call as executed.
+EXECUTED_EVENTS = ("executed", "executed by the host module")
+STALE = ("the state of the mandate is older than its journal: log.jsonl records the call {} as "
+         "executed, and state.json does not know it; put back the last state.json")
+
+
+def journal_ahead(cfg, st):
+    """The tool_use_id of the first line of log.jsonl that records as executed a call
+    that the state st does not know, or None: the line is a JSON object with an
+    event of EXECUTED_EVENTS and a tool_use_id that is a string. save_state writes
+    the journal after the state, so the journal of a state is never ahead of it:
+    such a line shows a state.json put back from an older copy, which would count
+    the limits without the calls executed since. The state knows the tool_use_id
+    of each entry of its history and the keys of its pending, unknown,
+    not_executed and conflicts. A line that cannot be read does not count, and
+    the reading goes on; a journal that is missing or cannot be opened gives
+    None (both as in state_lost). Nothing is written."""
+    import json
+    from pathlib import Path
+    known = {x["tool_use_id"] for x in st["history"]}
+    for where in ("pending", "unknown", "not_executed", "conflicts"):
+        known |= set(st[where])
+    try:
+        with open(Path(cfg["state_dir"]) / "log.jsonl", "rb") as f:
+            for line in f:
+                try:
+                    x = json.loads(line.decode("utf-8"), parse_constant=no_constant)
+                except (ValueError, RecursionError):
+                    continue
+                if isinstance(x, dict) and isinstance(x.get("event"), str) and \
+                        x["event"] in EXECUTED_EVENTS and \
+                        isinstance(x.get("tool_use_id"), str) and x["tool_use_id"] not in known:
+                    return x["tool_use_id"]
+    except OSError:
+        return None
+    return None
 
 
 def breaches_ok(x) -> bool:
@@ -1429,7 +1504,8 @@ def pre(cfg, hook, h, now) -> int:
         h = now()
         st = load_state(cfg)
         if st is None or st["activation"] is None:
-            reasons = [LOST if st is None and state_lost(cfg) else
+            lost = state_lost(cfg) if st is None else None
+            reasons = [lost if lost is not None else
                        "the mandate has no activation: the operator runs gate.py activate"]
             log(cfg, h, event="held", tool_use_id=tid, tool_name=tool, reasons=reasons)
             raise Held(reasons)
@@ -1872,7 +1948,10 @@ def after(cfg, hook, h, event) -> int:
     An event that is recorded removes its own mark and no other. The mark of an
     event of a mapped server holds the subject and the action of the kept mapping
     of the call when the state read before the lock has a record of it, else
-    those of the entry of its unknown_tool."""
+    those of the entry of its unknown_tool. An event that finds no state.json is
+    that of a mandate never activated, and removes its mark, only when the state
+    is not lost (state_lost): while it is lost, the gate may have allowed the
+    call, and the event is not recorded, as any other that is not."""
     import triel_host
     kind, m = classify(cfg, hook)
     tid, tool = hook.get("tool_use_id"), hook.get("tool_name")
@@ -1909,7 +1988,11 @@ def after(cfg, hook, h, event) -> int:
             raise Held([input_reason(bad)])
         with locked(cfg):
             st = load_state(cfg)
-            if st is None:  # without an activation the gate allowed no call
+            if st is None:
+                lost = state_lost(cfg)  # before anything is removed
+                if lost is not None:  # the gate may have allowed the call: its mark stays
+                    raise Held([lost])
+                # Without an activation the gate allowed no call.
                 recorded.append(True)
                 if mark:
                     mark.remove()
@@ -2227,22 +2310,33 @@ def conflict(st, tid, h, why, module_only=False):
 
 LOST = ("the state of the mandate is lost: log.jsonl of state_dir is that of a mandate that was "
         "activated, and state.json is not there; put state.json back, or begin a new state_dir")
+LOST_TRACES = ("the state of the mandate is lost: state_dir/traces holds the traces of decisions of "
+               "a mandate that was activated, and state.json is not there; put state.json back, or "
+               "begin a new state_dir")
 # The events of the journal that only a mandate that was activated writes.
 ACTIVATED_EVENTS = ("activated", "allowed", "executed", "unknown", "not executed",
                     "resolved conflict", "breached")
 
 
-def state_lost(cfg) -> bool:
-    """Whether the state of the mandate is lost: state_dir has no state.json, and its
-    log.jsonl has a line that is a JSON object with an event of ACTIVATED_EVENTS
-    (after a rotation of the journal the line activated may be gone). A line that
-    cannot be read does not count, and the reading goes on. Nothing is written,
+def state_lost(cfg):
+    """The reason when the state of the mandate is lost, or None when it is not.
+    It is lost when state_dir has no state.json and either its log.jsonl has a
+    line that is a JSON object with an event of ACTIVATED_EVENTS (after a
+    rotation of the journal the line activated may be gone), the reason LOST, or
+    else its folder traces is not empty, the reason LOST_TRACES: the journal may
+    be rotated away whole, or removed with state.json, and each decision that
+    reached triel check left its trace there (a call held before the check
+    leaves none). The journal is read first. A line that cannot be read does not
+    count, and the reading goes on; a journal that is missing or cannot be
+    opened does not end the search, and the traces are looked at next. A folder
+    traces that cannot be listed is a failure of the gate. Nothing is written,
     and state_dir is not created."""
     import json
+    import os
     from pathlib import Path
     d = Path(cfg["state_dir"])
     if (d / "state.json").exists():
-        return False
+        return None
     try:
         with open(d / "log.jsonl", "rb") as f:
             for line in f:
@@ -2252,10 +2346,12 @@ def state_lost(cfg) -> bool:
                     continue
                 if isinstance(x, dict) and isinstance(x.get("event"), str) and \
                         x["event"] in ACTIVATED_EVENTS:
-                    return True
+                    return LOST
     except OSError:
-        return False
-    return False
+        pass
+    if os.path.isdir(d / "traces") and os.listdir(d / "traces"):
+        return LOST_TRACES
+    return None
 
 
 def activate(cfg, now) -> int:
@@ -2264,14 +2360,16 @@ def activate(cfg, now) -> int:
     begin an empty history, and every limit at zero; then nothing is written into
     state_dir."""
     import triel_host
-    if state_lost(cfg):
-        raise Held([LOST])
+    lost = state_lost(cfg)
+    if lost is not None:
+        raise Held([lost])
     with locked(cfg):
         if load_state(cfg) is not None:
             raise Held(["the mandate already has a state; a second activation is refused and "
                         "the history is kept"])
-        if state_lost(cfg):
-            raise Held([LOST])
+        lost = state_lost(cfg)
+        if lost is not None:
+            raise Held([lost])
         st = empty_state()
         st["mapping"] = mapping(cfg)  # one mapping for one mandate: pre compares every call with it
         if mapped_servers(cfg):  # and one list of mapped servers
@@ -2621,8 +2719,9 @@ def record_effect(cfg, args, now) -> int:
     m = entries[0]
     source = next(x["source"] for x in cfg["managed_servers"] if x["name"] == m["server"])
     mapped = m["server"] in mapped_servers(cfg)
-    if state_lost(cfg):  # before the lock: nothing is written into state_dir
-        raise Held([LOST])
+    lost = state_lost(cfg)  # before the lock: nothing is written into state_dir
+    if lost is not None:
+        raise Held([lost])
     with locked(cfg):
         # A whole second: the act of the effect is written at the same time in its own
         # trace and in the history of every later decision, and a breach is kept once.

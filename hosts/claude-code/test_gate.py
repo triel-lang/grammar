@@ -5591,3 +5591,403 @@ def test_hidden_an_effect_after_a_record_with_unknown_arguments_is_recorded(tmp_
                                "(agent wire) has unknown arguments: ") and r.stdout.endswith("; every action is held\n")
     assert [e["tool_use_id"] for e in y.state()["history"]] == ["c1", "e2"]
     assert y.pre(PAY, "p1", "2026-11-13T09:40:00Z", {})[0] == 2
+
+
+# --- A state older than its journal, a lost state without its journal, a key twice (stage 2.6g1) ---
+
+STALE_SAID = ("the state of the mandate is older than its journal: log.jsonl records the call {} as "
+              "executed, and state.json does not know it; put back the last state.json")
+LOST_TRACES_SAID = ("the state of the mandate is lost: state_dir/traces holds the traces of decisions of a "
+                    "mandate that was activated, and state.json is not there; put state.json back, or begin "
+                    "a new state_dir")
+TWICE_SAID = "the input of the hook has the key {!r} twice in one object"
+DO_NOT_RETRY = "  The call is held. Do not retry it; the operator of the host decides.\n"
+DAILY = ("agent MUST_NOT pay WHEN daily_limit < day_total",
+         "amount : Decimal METADATA,\n  daily_limit : Decimal METADATA",
+         "day_total := TOTAL amount ON agent pay WITHIN 1 DAY")
+CENT = {"to": "acme", "amount": 0.01}
+
+
+def daily_mandate(tmp_path):
+    """A limit of 0.02 a day on the total of the payments, each of 0.01: two payments are
+    allowed and the third is blocked. Activated by gate.py, so its journal has the line."""
+    return effect_mandate(tmp_path, *DAILY[:2], derived=DAILY[2],
+                          answers={"amount": "0.01", "daily_limit": "0.02"})
+
+
+def g1_at(minute, second=0):
+    return f"2026-11-13T09:{minute:02d}:{second:02d}Z"
+
+
+def paid(x, tid, minute):
+    """The payment tid, allowed at 09:MM and executed a second later."""
+    assert x.pre(PAY, tid, g1_at(minute), CENT) == (0, "")
+    x.post(PAY, tid, g1_at(minute, 1), CENT)
+
+
+def state_bytes(x):
+    return (x.state_dir / "state.json").read_bytes()
+
+
+def put_back(x, data):
+    (x.state_dir / "state.json").write_bytes(data)
+
+
+def journal_bytes(x):
+    return (x.state_dir / "log.jsonl").read_bytes()
+
+
+@pytest.mark.parametrize("after_p1, ahead", [(False, "p1"), (True, "p2")])
+def test_g1_a_state_older_than_its_journal_is_held(tmp_path, after_p1, ahead):
+    """The case of the stage: a copy of state.json made at the activation, or after the first
+    payment; two payments executed and the third blocked by the limit; the copy put back.
+    The next pre is held with the first call that the journal has executed and the copy
+    does not know, and writes no line into the journal; gate.py status is held too and prints
+    nothing; the copy stays as it is. With the last state.json back, the limit blocks again.
+    A gate that reads the copy as the state allows the fourth payment, since it counts the
+    limit without the payments executed since, and fails here; so do one that takes the calls
+    of the history for unknown ones, and one whose status shows the older state."""
+    x = daily_mandate(tmp_path)
+    copy = state_bytes(x)
+    paid(x, "p1", 5)
+    if after_p1:
+        copy = state_bytes(x)
+    paid(x, "p2", 6)
+    assert x.pre(PAY, "p3", g1_at(7), CENT) == BLOCKED_PAY
+    last, journal = state_bytes(x), journal_bytes(x)
+    put_back(x, copy)
+    assert x.pre(PAY, "p4", g1_at(8), CENT) == (2, held(STALE_SAID.format(ahead)))
+    r = x.run(["status"], now=g1_at(8, 30))
+    assert (r.returncode, r.stdout, first(r)) == (2, "", held(STALE_SAID.format(ahead)))
+    assert (state_bytes(x), journal_bytes(x)) == (copy, journal)
+    put_back(x, last)
+    assert x.pre(PAY, "p4", g1_at(9), CENT) == BLOCKED_PAY
+    assert x.command("status", now=g1_at(9, 30)) == (0, "")
+
+
+def test_g1_the_last_state_put_back_is_not_held(tmp_path):
+    """The border: the state.json of this moment put back, byte for byte, as a restore from
+    the last copy does: the journal is not ahead of it, the second payment is allowed and the
+    third is blocked. A gate that holds whenever state.json was written by another hand, or
+    that takes a call of the history for an unknown one, fails here."""
+    x = daily_mandate(tmp_path)
+    paid(x, "p1", 5)
+    put_back(x, state_bytes(x))
+    paid(x, "p2", 6)
+    assert x.pre(PAY, "p3", g1_at(7), CENT) == BLOCKED_PAY
+
+
+def test_g1_every_command_that_reads_an_older_state_is_held(tmp_path):
+    """The copy of the activation put back after a payment: activate, resolve (also
+    --drop-mark), record-effect and status are held with the reason, and nothing of state_dir
+    changes; a PostToolUse, a PostToolUseFailure and a PermissionDenied of another call are
+    not recorded, each keeps its mark and its line of the journal has the reason. A gate that
+    checks the journal only in pre fails here."""
+    x = daily_mandate(tmp_path)
+    copy = state_bytes(x)
+    paid(x, "p1", 5)
+    put_back(x, copy)
+    said = STALE_SAID.format("p1")
+    inp = x.tmp / "effect.json"
+    inp.write_text("{}", encoding="utf-8")
+    before = files_of(x)
+    for args in (["activate"], ["status"], ["resolve", "p1", "--not-executed"],
+                 ["resolve", "p1", "--executed", "--at", g1_at(5, 1)], ["resolve", "p1", "--drop-mark"],
+                 ["record-effect", "e1", "--tool", PAY, "--input", str(inp)]):
+        assert x.command(*args, now=g1_at(8)) == (2, held(said)), args
+    assert files_of(x) == before
+    for event in sorted(AFTER):
+        r = after_event(x, event, "p9", g1_at(9), CENT)
+        assert (r.returncode, first(r)) == (2, NOT_RECORDED + said), event
+        assert (last_line(x)["event"], last_line(x)["reasons"]) == (f"{event} not recorded", [said])
+    assert mark_names(x) == sorted(f"{sha('p9')}.{event}" for event in AFTER)
+    assert state_bytes(x) == copy
+
+
+def test_g1_a_line_that_cannot_be_read_does_not_end_the_reading(tmp_path):
+    """Lines that cannot be read, or that record no call as executed, before the line of p1
+    in the journal: the copy of the activation is still held with p1, and the last state is
+    not held. A gate that stops at the first line it cannot read allows the next payment on
+    the older state, and fails here; one that takes such a line for a call it does not know
+    holds the last state, and fails here too."""
+    x = daily_mandate(tmp_path)
+    copy = state_bytes(x)
+    paid(x, "p1", 5)
+    last = state_bytes(x)
+    lines = journal_bytes(x).splitlines(keepends=True)
+    k = next(i for i, y in enumerate(lines) if json.loads(y)["event"] == "executed")
+    odd = [b"not JSON\n", b"\xff\xfe\n", b'{"event": "executed", "tool_use_id": "p0", "x": NaN}\n',
+           b'["executed", "p0"]\n', b'{"event": ["executed"], "tool_use_id": "p0"}\n',
+           b'{"event": "executed ", "tool_use_id": "p0"}\n', b'{"event": "executed", "tool_use_id": 7}\n',
+           b'{"event": "executed"}\n', b'{"event": "allowed", "tool_use_id": "p0"}\n', b"\n"]
+    (x.state_dir / "log.jsonl").write_bytes(b"".join(lines[:k] + odd + lines[k:]))
+    put_back(x, copy)
+    assert x.pre(PAY, "p2", g1_at(6), CENT) == (2, held(STALE_SAID.format("p1")))
+    put_back(x, last)
+    assert x.pre(PAY, "p2", g1_at(6), CENT) == (0, "")
+
+
+def test_g1_journal_ahead_by_the_lines_and_the_records(tmp_path):
+    """journal_ahead itself, on journals written here: the first line that records as executed
+    a call that the state does not know, by either event of EXECUTED_EVENTS; a call that the
+    state has in its history, or as a key of pending, unknown, not_executed or conflicts, is
+    known; without the journal, or with one that cannot be opened, None. A gate that knows
+    only the calls of the history holds a state with a call in conflict, or with one taken
+    out of the history as not executed, and fails here."""
+    cfg = {"state_dir": str(tmp_path / "state")}
+    d = tmp_path / "state"
+    st = gate.empty_state()
+    assert gate.journal_ahead(cfg, st) is None and not d.exists()
+    d.mkdir()
+    assert gate.journal_ahead(cfg, st) is None
+    journal = d / "log.jsonl"
+
+    def write(*lines):
+        journal.write_text("".join(json.dumps(y) + "\n" for y in lines), encoding="utf-8")
+
+    assert gate.EXECUTED_EVENTS == ("executed", "executed by the host module")
+    for event in gate.EXECUTED_EVENTS:
+        write({"event": "activated"}, {"event": "allowed", "tool_use_id": "a"},
+              {"event": event, "tool_use_id": "a"}, {"event": event, "tool_use_id": "b"})
+        assert gate.journal_ahead(cfg, st) == "a", event
+        st["history"] = [{"tool_use_id": "a"}]
+        assert gate.journal_ahead(cfg, st) == "b", event
+        for where in ("pending", "unknown", "not_executed", "conflicts"):
+            st[where] = {"b": {}}
+            assert gate.journal_ahead(cfg, st) is None, (event, where)
+            st[where] = {}
+        st["history"] = [{"tool_use_id": "b"}, {"tool_use_id": None}, {"tool_use_id": "a"}]
+        assert gate.journal_ahead(cfg, st) is None, event
+        st["history"] = []
+    for event in ("allowed", "unknown", "not executed", "effect recorded", "resolved conflict",
+                  "post not recorded", "post for a call that is not pending", "conflict", "held"):
+        write({"event": event, "tool_use_id": "a"})
+        assert gate.journal_ahead(cfg, st) is None, event
+    journal.unlink()
+    journal.mkdir()
+    assert gate.journal_ahead(cfg, st) is None
+    assert gate.STALE.format("a") == STALE_SAID.format("a")
+
+
+@pytest.mark.parametrize("how", ["renamed", "removed"])
+def test_g1_a_lost_state_whose_journal_is_gone_is_found_by_the_traces(tmp_path, how):
+    """Two payments made, then state.json is gone and log.jsonl is rotated away whole, or
+    removed with it: activate is refused with the reason of the traces and writes nothing
+    into state_dir, so no state.json; record-effect gives the same reason and writes nothing;
+    pre gives it in place of the advice to run activate, and the line held of the new journal
+    has it. A gate that finds a lost state by its journal only begins an empty history, every
+    limit at zero, and fails here."""
+    x = daily_mandate(tmp_path)
+    paid(x, "p1", 5)
+    paid(x, "p2", 6)
+    (x.state_dir / "state.json").unlink()
+    journal = x.state_dir / "log.jsonl"
+    journal.rename(x.state_dir / "log.jsonl.1") if how == "renamed" else journal.unlink()
+    assert sorted(os.listdir(x.state_dir / "traces")) == ["p1.json", "p2.json"]
+    said = held(LOST_TRACES_SAID)
+    assert r9_commands(x) == ((2, said, True), (2, said, True), (2, said))
+    assert (last_line(x)["event"], last_line(x)["reasons"]) == ("held", [LOST_TRACES_SAID])
+    assert not (x.state_dir / "state.json").exists()
+
+
+def test_g1_the_journal_comes_before_the_traces_and_one_file_gone_is_no_lost_state(tmp_path):
+    """The borders of a lost state. Only state.json gone: the reason of the journal, with
+    its words of today, although the traces are there. Only log.jsonl gone: the state is
+    there, nothing is lost, and the limit holds the third payment. A gate that gives the
+    reason of the traces whenever they are there fails here, and so does one that takes
+    a missing journal alone for a lost state."""
+    x = daily_mandate(tmp_path)
+    paid(x, "p1", 5)
+    paid(x, "p2", 6)
+    last = state_bytes(x)
+    (x.state_dir / "state.json").unlink()
+    assert x.command("activate", now=g1_at(9)) == (2, held(LOST_SAID))
+    assert x.pre(PAY, "p3", g1_at(10), CENT) == (2, held(LOST_SAID))
+    put_back(x, last)
+    (x.state_dir / "log.jsonl").unlink()
+    assert x.pre(PAY, "p3", g1_at(11), CENT) == BLOCKED_PAY
+
+
+def test_g1_state_lost_by_the_journal_and_then_by_the_traces(tmp_path):
+    """state_lost itself: None with state.json, whatever else is there; the reason of the
+    journal for a journal of a mandate that was activated, with or without traces; else the
+    reason of the traces for a folder traces that is not empty, also when the journal cannot
+    be opened or has no event of a mandate that was activated; None for a folder traces that
+    is empty, for a file of that name, and without state_dir, which it does not create. A
+    gate whose search ends at a journal that cannot be opened fails here."""
+    cfg = {"state_dir": str(tmp_path / "state")}
+    d = tmp_path / "state"
+    assert gate.state_lost(cfg) is None and not d.exists()
+    d.mkdir()
+    assert gate.state_lost(cfg) is None
+    (d / "traces").write_text("a file", encoding="utf-8")
+    assert gate.state_lost(cfg) is None
+    (d / "traces").unlink()
+    (d / "traces").mkdir()
+    assert gate.state_lost(cfg) is None
+    (d / "traces" / "p1.json").write_text("{}", encoding="utf-8")
+    assert gate.state_lost(cfg) == gate.LOST_TRACES == LOST_TRACES_SAID
+    (d / "log.jsonl").write_text('not JSON\n{"event": "held"}\n{"event": "post not recorded"}\n',
+                                 encoding="utf-8")
+    assert gate.state_lost(cfg) == LOST_TRACES_SAID
+    (d / "log.jsonl").unlink()
+    (d / "log.jsonl").mkdir()
+    assert gate.state_lost(cfg) == LOST_TRACES_SAID
+    (d / "log.jsonl").rmdir()
+    (d / "log.jsonl").write_text('{"event": "held"}\n{"event": "allowed"}\n', encoding="utf-8")
+    assert gate.state_lost(cfg) == gate.LOST == LOST_SAID
+    (d / "traces" / "p1.json").unlink()
+    assert gate.state_lost(cfg) == LOST_SAID
+    (d / "traces" / "p1.json").write_text("{}", encoding="utf-8")
+    (d / "state.json").write_text("{}", encoding="utf-8")
+    assert gate.state_lost(cfg) is None
+
+
+@pytest.mark.parametrize("renamed", [False, True], ids=["the journal there", "the journal renamed"])
+@pytest.mark.parametrize("copy_after", [False, True], ids=["a copy before the call", "a copy after its pre"])
+def test_g1_an_event_of_a_lost_state_keeps_its_mark(tmp_path, copy_after, renamed):
+    """A copy of state.json is taken at the activation, or after the pre of p1; p1 is allowed;
+    state.json is gone, and the journal renamed or not, when the PostToolUse of p1 comes: the
+    event is not recorded, exit 2 with the reason of the lost state, its mark is there, and
+    the journal has the line post not recorded with the reason. With the copy put back, the
+    next payment is held on the mark, resolve --not-executed is refused, since the PostToolUse
+    came, and resolve --executed puts p1 into the history. The limit then counts p1: with the
+    copy taken after the pre, whose record has the amount, one payment more is allowed and the
+    next is blocked; with the copy taken before the call, the entry made from the mark alone
+    has no summand, and the limit on the total holds the next payment. A gate that takes the
+    event for that of a mandate never activated removes the mark and loses the fact: the next
+    payment is allowed on the copy, or --not-executed is accepted for a payment that was
+    made, and it fails here."""
+    x = daily_mandate(tmp_path)
+    copy = state_bytes(x)
+    assert x.pre(PAY, "p1", g1_at(5), CENT) == (0, "")
+    if copy_after:
+        copy = state_bytes(x)
+    (x.state_dir / "state.json").unlink()
+    if renamed:
+        (x.state_dir / "log.jsonl").rename(x.state_dir / "log.jsonl.1")
+    said = LOST_TRACES_SAID if renamed else LOST_SAID
+    r = after_event(x, "post", "p1", g1_at(5, 1), CENT)
+    assert (r.returncode, first(r)) == (2, NOT_RECORDED + said)
+    assert mark_names(x) == [f"{sha('p1')}.post"] and not (x.state_dir / "state.json").exists()
+    assert (last_line(x)["event"], last_line(x)["reasons"]) == ("post not recorded", [said])
+    put_back(x, copy)
+    assert x.pre(PAY, "p2", g1_at(6), CENT) == (2, unrecorded("post", "p1"))
+    assert resolve(x, "p1", "--not-executed", now=g1_at(7)) == (2, held(
+        "the PostToolUse of the call p1 came: it was executed; resolve it with --executed --at TIME"))
+    assert resolve(x, "p1", "--executed", "--at", g1_at(5, 1), now=g1_at(8)) == (0, "")
+    history = x.state()["history"]
+    assert [e["tool_use_id"] for e in history] == ["p1"] and mark_names(x) == []
+    if copy_after:
+        assert history[0]["data"] == {"amount": {"dec": "0.01"}, "daily_limit": {"dec": "0.02"}}
+        paid(x, "p2", 9)
+    else:
+        assert history[0]["data"] == {}
+    assert x.pre(PAY, "p3", g1_at(10), CENT) == BLOCKED_PAY
+
+
+def test_g1_every_event_of_a_lost_state_is_not_recorded(tmp_path):
+    """state.json is gone after the pre of p1: its PostToolUseFailure and its PermissionDenied
+    are not recorded either, each with its mark and its line of the journal, as its
+    PostToolUse. A gate that holds only a PostToolUse of a lost state fails here."""
+    x = daily_mandate(tmp_path)
+    assert x.pre(PAY, "p1", g1_at(5), CENT) == (0, "")
+    (x.state_dir / "state.json").unlink()
+    for event in sorted(AFTER):
+        r = after_event(x, event, "p1", g1_at(5, 1), CENT)
+        assert (r.returncode, first(r)) == (2, NOT_RECORDED + LOST_SAID), event
+        assert (last_line(x)["event"], last_line(x)["reasons"]) == (f"{event} not recorded", [LOST_SAID])
+    assert mark_names(x) == sorted(f"{sha('p1')}.{event}" for event in AFTER)
+
+
+def test_g1_an_event_of_a_mandate_never_activated_with_an_empty_folder_of_traces(tmp_path):
+    """The border of the lost state for an event: no state.json, a journal with no event of a
+    mandate that was activated and a folder traces that is empty. The event is that of a
+    mandate never activated, as today: exit 0, no mark, the line post without a state. A gate
+    that takes every missing state.json for a lost state fails here."""
+    x = Mandate(tmp_path)
+    (x.state_dir / "traces").mkdir(parents=True)
+    (x.state_dir / "log.jsonl").write_text('{"event": "held"}\n', encoding="utf-8")
+    r = after_event(x, "post", "t1", T0, {"to": "acme"})
+    assert (r.returncode, r.stderr) == (0, "")
+    assert x.log()[-1]["event"] == "post without a state" and mark_names(x) == []
+
+
+def raw_pre(x, tid, now, text, tail=""):
+    r = x.run(["pre"], stdin=raw_hook(x, "PreToolUse", PAY, tid, text, tail), now=now)
+    return r.returncode, r.stdout, r.stderr
+
+
+@pytest.mark.parametrize("text, tail, key", [
+    pytest.param('{"to": "acme", "amount": 5, "amount": 0.01}', "", "amount", id="at the top of the input"),
+    pytest.param('{"to": "acme", "amount": 0.01, "memo": [{"k": 1, "j": {"k": 1}, "k": 2}]}', "", "k",
+                 id="in a nested object"),
+    pytest.param('{"to": "acme", "\\u0061mount": 5, "amount": 0.01}', "", "amount",
+                 id="written with an escape and without"),
+    pytest.param('{"to": "acme", "amount": 0.01}',
+                 ', "tool_name": "mcp__docs__search", "mcp_server": {"name": "docs", "source": "managed"}',
+                 "tool_name", id="at the top of the input of the hook")])
+def test_g1_a_key_twice_in_the_input_of_pre_is_held(tmp_path, text, tail, key):
+    """A key twice in one object of the input of PreToolUse, at any depth: the call is held
+    with the key, there is no pending record and no line of the journal. The gate would decide
+    on the last value, a payment of 0.01, or the tool and the server of an allowed tool, while
+    a tool may take the first. A gate that reads the input as JSON reads it allows the call
+    and fails here."""
+    x = daily_mandate(tmp_path)
+    journal = journal_bytes(x)
+    assert raw_pre(x, "p1", g1_at(5), text, tail) == (2, "", held(TWICE_SAID.format(key)) + "\n" + DO_NOT_RETRY)
+    assert x.state()["pending"] == {} and journal_bytes(x) == journal
+
+
+def test_g1_no_key_twice_is_allowed(tmp_path):
+    """The border: the same key in two objects, one inside the other and one beside it, is
+    no key twice in one object, and the call is allowed. A gate that keeps one set of keys for
+    the whole input holds it and fails here."""
+    x = daily_mandate(tmp_path)
+    text = '{"to": "acme", "amount": 0.01, "memo": {"amount": 5, "k": [{"k": 1}, {"k": 2}]}}'
+    assert raw_pre(x, "p1", g1_at(5), text) == (0, "", "")
+    assert list(x.state()["pending"]) == ["p1"]
+
+
+def test_g1_an_event_after_the_call_with_a_key_twice_is_recorded(tmp_path):
+    """A key twice in an event after the call is read as JSON reads it, and the event is
+    recorded: a PostToolUse with a key twice in tool_response and in tool_input, whose last
+    value is the input decided, puts the call into the history with that input; a
+    PostToolUseFailure and a PermissionDenied with a key twice record their calls as not
+    executed; no mark stays. A gate that holds a key twice in an event too leaves the fact of
+    the execution not recorded, and fails here."""
+    x = daily_mandate(tmp_path)
+    twice = '{"to": "acme", "amount": 5, "amount": 0.01}'
+    assert x.pre(PAY, "p1", g1_at(5), CENT) == (0, "")
+    r = x.run(["post"], stdin=raw_hook(x, "PostToolUse", PAY, "p1", twice, ', "tool_response": {"id": 1, "id": 2}',
+                                       duration_ms=5), now=g1_at(5, 1))
+    assert (r.returncode, r.stderr) == (0, "")
+    assert [(e["tool_use_id"], e["tool_input"]) for e in x.state()["history"]] == [("p1", CENT)]
+    for k, event in ((6, "failure"), (7, "denied")):
+        assert x.pre(PAY, f"p{k}", g1_at(k), CENT) == (0, "")
+        r = x.run([event], stdin=raw_hook(x, AFTER[event][0], PAY, f"p{k}", twice, ', "session_id": "s"',
+                                          **AFTER[event][1]), now=g1_at(k, 1))
+        assert (r.returncode, r.stderr) == (0, ""), event
+    st = x.state()
+    assert sorted(st["not_executed"]) == ["p6", "p7"] and st["pending"] == {} and mark_names(x) == []
+    assert [e["tool_use_id"] for e in st["history"]] == ["p1"]
+
+
+def test_g1_a_key_twice_in_a_file_of_the_operator_is_held(tmp_path):
+    """The input files of record-effect and of resolve --executed --input are read as the
+    input of a decision: a key twice in one object refuses the command with the key, and the
+    state stays as it was, byte for byte. A gate that reads the files as JSON reads them
+    records the effect, or the call, with the last value, and fails here."""
+    x = daily_mandate(tmp_path)
+    path = x.tmp / "twice.json"
+    path.write_text('{"to": "acme", "memo": {"n": 1, "n": 2}}', encoding="utf-8")
+    before = state_bytes(x)
+    said = held(TWICE_SAID.format("n"))
+    assert x.command("record-effect", "e1", "--tool", PAY, "--input", str(path), now=g1_at(5)) == (2, said)
+    put_mark(x, "p1", "post", g1_at(6, 1), written=False)
+    assert resolve(x, "p1", "--executed", "--at", g1_at(6, 1), "--input", str(path), now=g1_at(7)) == (2, said)
+    assert state_bytes(x) == before and mark_names(x) == [f"{sha('p1')}.post"]
+    path.write_text('{"to": "acme", "memo": {"n": 1, "m": 2}}', encoding="utf-8")
+    assert resolve(x, "p1", "--executed", "--at", g1_at(6, 1), "--input", str(path), now=g1_at(7)) == (0, "")
+    assert [(e["tool_use_id"], e["tool_input"]) for e in x.state()["history"]] == [
+        ("p1", {"to": "acme", "memo": {"n": 1, "m": 2}})]
