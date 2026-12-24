@@ -26,7 +26,7 @@ from pathlib import Path
 from lark import UnexpectedInput
 
 sys.path.insert(0, str(Path(__file__).parent))
-from triel_to_core import Str, header, iso_seconds, read_specification, sexp, translate  # noqa: E402
+from triel_to_core import Str, header, iso_seconds, read_specification, sexp, translate, two_readings  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -243,7 +243,7 @@ def main() -> int:
         return 1
     except UnexpectedInput as e:
         print(f"{args.scenario}: the specification does not parse "
-              f"(line {e.line}, column {e.column})", file=sys.stderr)
+              f"(line {e.line}, column {e.column}{two_readings(e)})", file=sys.stderr)
         return 1
     except RecursionError:
         print(f"{args.scenario}: nested too deeply", file=sys.stderr)

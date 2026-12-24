@@ -18,9 +18,11 @@ import pytest
 from lark import UnexpectedInput
 
 sys.path.insert(0, str(Path(__file__).parent))
+import triel_host  # noqa: E402
 import triel_to_core  # noqa: E402
-from triel_to_core import (HIDDEN_NAMES, INVISIBLE_CHARACTERS, RULES, classify, hidden_characters,  # noqa: E402
-                           hidden_fault, iso_seconds, read_specification, sexp, translate)
+from triel_to_core import (HIDDEN_NAMES, INVISIBLE_CHARACTERS, RULES, Items, OneReading, TwoReadings,  # noqa: E402
+                           classify, hidden_characters, hidden_fault, iso_seconds, read_specification, sexp,
+                           translate, two_readings)
 from triel_eval import ScenarioError, default_evaluator, find_spec, read_sexp, scenario_input  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -518,6 +520,476 @@ def test_a_comment_that_is_read_as_before(place, note):
     got = reading(spec(factors=f"f : Boolean METADATA, r : Record {before} {{{after} x : Integer }} {later} METADATA"))
     assert '(factor "r" (record ("x" (prim int))) (none))' in got
     assert got == reading(spec(factors="f : Boolean METADATA, r : Record { x : Integer } METADATA"))
+
+
+# --- a text that can be read in two ways is a syntax error ------------------
+#
+# The Earley parser of lark cuts a text in every way that the grammar allows. Of two
+# readings it took one and said nothing, and which one depended on the order and the
+# number of the parts around the place. parser() of triel_to_core.py raises TwoReadings,
+# a syntax error, before a tree is made of one of them (the end of section 12 of the
+# EBNF). In the texts below the mark @ stands before the first word or sign that not
+# every reading has, the place of the error; it is no part of the text.
+TWO_FACTORS = "stop : Boolean METADATA, n : Integer METADATA, at : DateTime METADATA"
+TWO_WAYS = "the text can be read in two ways"
+GLUED = "a MUST_NOT pay WHEN stop OR @IFPRESENT(n) THEN b2 MUST ship"
+SHIP = '(must "b2" "ship" (none) (none))'
+CALLS = {"PRESENT(n)": '(present (path "n"))',
+         "DEFAULT(n, 1) > 0": '(lt (const (int 0)) (default (path "n") (const (int 1))))',
+         'DATETIME("2026-01-01T00:00:00Z") == at': '(eq (const (time 1767225600)) (name (path "at")))'}
+
+
+def two_spec(terms="a MUST b", invariants="i : ALWAYS(stop)"):
+    """A specification with the factors stop, n and at."""
+    return spec(terms=terms, factors=TWO_FACTORS, invariants=invariants, decl='CURRENCY: "EUR"')
+
+
+def mark_place(marked):
+    """The line and the column, from 1, of the mark @ of a text."""
+    before = marked[:marked.index("@")]
+    return before.count("\n") + 1, len(before) - before.rfind("\n")
+
+
+def two_readings_at_the_mark(marked, read=translate):
+    """The text without its mark has two readings for read, at the place of the mark; the error."""
+    with pytest.raises(TwoReadings) as e:
+        read(marked.replace("@", ""))
+    assert (e.value.line, e.value.column) == mark_place(marked)
+    assert str(e.value) == "line %d, column %d: " % mark_place(marked) + TWO_WAYS
+    return e.value
+
+
+@pytest.mark.parametrize("word", ["IF", "WHEN"])
+@pytest.mark.parametrize("call", CALLS)
+@pytest.mark.parametrize("sign", ["OR", "AND"])
+def test_if_or_when_glued_to_a_call_after_or_or_and_has_two_readings(sign, call, word):
+    """IFPRESENT(n) after OR and before a THEN is the call of a function IFPRESENT in
+    the condition before it, or the beginning of a second term, IF PRESENT(n) THEN.
+    It was read as the second. With the space it is the second, read as it was; after
+    AND, and after the amount of a penalty, where it was rejected in both readings,
+    it is rejected as it was."""
+    glued = f"a MUST_NOT pay WHEN stop {sign} @{word}{call} THEN b2 MUST ship"
+    handler = glued.replace("a MUST_NOT pay WHEN stop", "a MUST pay WITHIN 5 DAYS; a ON_BREACH PENALTY 1000")
+    two_readings_at_the_mark(two_spec(glued))
+    two_readings_at_the_mark(two_spec(handler))
+    apart, handler = (x.replace("@" + word, word + " ") for x in (glued, handler))
+    if sign == "OR":
+        assert f'(terms (or (must_not "a" "pay" {STOP}) (if {CALLS[call]} {SHIP} (skip))))' in core(two_spec(apart))
+        assert rejected(two_spec(handler)) == ["ON_BREACH in a composite term"]
+    else:
+        assert rejected(two_spec(apart)) == rejected(two_spec(handler)) == ["AND (term)"]
+
+
+LTL_GLUED = [(f"@{a}{call}", f"{a} {call}") for a in "FGX" for call in CALLS] + \
+            [(f"@{a}{b}{rest}", f"{a} {b} {rest}")
+             for a in "FGX" for b in "FGX" for rest in ("(stop)", " - n > 0", "PRESENT(n)")]
+
+
+@pytest.mark.parametrize("glued, apart", LTL_GLUED)
+def test_operators_of_ltl_glued_together_have_two_readings(glued, apart):
+    """As an invariant, GF(stop) is the call of a function GF, or G and F of (stop),
+    and FX - n > 0 is a name less n, or F and X of -n > 0. A formula of LTL is not
+    translated, so both readings were rejected for one reason; the error now comes
+    before the reason. Written apart the formula is rejected as it was."""
+    two_readings_at_the_mark(two_spec(invariants=f"i : ALWAYS(stop);\n j : {glued}"))
+    assert rejected(two_spec(invariants=f"i : ALWAYS(stop);\n j : {apart}")) == ["LTL formula"]
+
+
+def test_three_readings_of_one_part_of_the_text():
+    """A condition with the calls of two functions; a second term that begins at IF,
+    with the call of a function WHENPRESENT in its condition; and one that begins at
+    WHEN. Each of them written apart has one reading, rejected for its function."""
+    glued = "a MUST_NOT pay WHEN stop OR @IFPRESENT(n) OR WHENPRESENT(n) THEN b2 MUST ship"
+    two_readings_at_the_mark(two_spec(glued))
+    for apart in ("IF PRESENT(n) OR WHENPRESENT(n)", "IFPRESENT(n) OR WHEN PRESENT(n)"):
+        assert rejected(two_spec(glued.replace("@IFPRESENT(n) OR WHENPRESENT(n)", apart))) == ["function call"]
+    assert rejected(two_spec(glued.replace("stop OR @IFPRESENT(n) OR WHENPRESENT(n)",
+                                           "(stop OR IFPRESENT(n) OR WHENPRESENT(n))"))) == ["function call"]
+
+
+@pytest.mark.parametrize("before, after", [(b, a) for b in (0, 1, 2, 4) for a in (0, 1, 3)])
+def test_two_readings_do_not_depend_on_what_stands_around_the_place(before, after):
+    """The same place with up to four other terms before it and three after it, and the
+    same for an invariant: the order and the number of the parts chose the reading."""
+    others = [f"a MUST_NOT act{k} WHEN n > {k}" for k in range(before + after)]
+    two_readings_at_the_mark(two_spec(";\n ".join([*others[:before], GLUED, *others[before:]])))
+    apart = two_spec(";\n ".join([*others[:before], GLUED.replace("@IF", "IF "), *others[before:]]))
+    assert core(apart).count("(must_not") == before + after + 1
+    others = [f"i{k} : ALWAYS(n > {k})" for k in range(before + after + 1)]
+    invariants = [*others[:before + 1], "j : @XG(stop)", *others[before + 1:]]
+    two_readings_at_the_mark(two_spec(invariants=";\n ".join(invariants)))
+
+
+@pytest.mark.parametrize("glued, apart", [
+    ("IFPRESENT(n) THEN b2 MUST ship", "IF PRESENT(n) THEN b2 MUST ship"),
+    ("WHENDEFAULT(n, 1) > 0 THEN b2 MUST ship", "WHEN DEFAULT(n, 1) > 0 THEN b2 MUST ship"),
+    ("IF stop THEN a MUST pay ELSEIF PRESENT(n) THEN b2 MUST ship ELSE a MUST b",
+     "IF stop THEN a MUST pay ELSE IF PRESENT(n) THEN b2 MUST ship ELSE a MUST b"),
+    ("a MUST_NOT pay WHEN stop ORIF PRESENT(n) THEN b2 MUST ship",
+     "a MUST_NOT pay WHEN stop OR IF PRESENT(n) THEN b2 MUST ship"),
+    # nothing glued: a condition with OR before a THEN
+    ("a MUST_NOT pay WHEN stop OR n > 5 THEN b2 MUST ship", "a MUST_NOT pay WHEN (stop OR n > 5) THEN b2 MUST ship"),
+])
+def test_two_words_of_the_language_glued_together_have_one_reading(glued, apart):
+    """Where no name is possible, two glued words of the language are read as they
+    were: no condition stands at the beginning of a term, so IFPRESENT(n) is no call
+    of a function there."""
+    assert "(if " in core(two_spec(glued)) or "(then " in core(two_spec(glued))
+    assert reading(two_spec(glued)) == reading(two_spec(apart))
+
+
+def test_a_type_glued_to_the_next_word_has_one_reading():
+    glued = spec(factors="f : BooleanMETADATA, h : HashMETADATA, d : DecimalPOLARITY 1.0")
+    assert '(factor "h" (prim string) (none))' in core(glued)
+    assert reading(glued) == reading(spec(factors="f : Boolean METADATA, h : Hash METADATA, d : Decimal POLARITY 1.0"))
+
+
+def test_two_readings_in_the_messages_and_the_exit_codes(tmp_path):
+    """The translator without an option, with --actions and with --classify, triel
+    actions, triel check and a scenario: the message of a syntax error, with the
+    words after the column, and the exit code 1; no report."""
+    marked = two_spec(GLUED)
+    at = "line %d, column %d: %s" % (*mark_place(marked), TWO_WAYS)
+    f, scn = tmp_path / "two.triel", tmp_path / "two.scn"
+    f.write_text(marked.replace("@", ""), encoding="utf-8")
+    scn.write_text(f'(scenario two (spec "{f.as_posix()}")\n'
+                   '  (entry "2026-01-01T00:00:00Z" (activate) (data (stop (bool false)) (n (int 7)))))\n',
+                   encoding="utf-8")
+    t2c, triel, driver = (str(PARSER / x) for x in ("triel_to_core.py", "triel.py", "triel_eval.py"))
+    for args in ([t2c, str(f)], [t2c, "--actions", str(f)], [triel, "actions", str(f)]):
+        r = run(args)
+        assert (r.returncode, r.stdout, r.stderr) == (1, "", f"{f}: parse error at {at}\n"), args
+    r = run([t2c, "--classify", str(f)])
+    assert (r.returncode, r.stdout, r.stderr) == (1, f"{f.as_posix()}: PARSE ERROR at {at}\n", "")
+    for args in ([triel, "check", str(f), str(scn), "--last"], [driver, str(scn)]):
+        r = run(args)
+        assert (r.returncode, r.stdout, r.stderr) == (1, "", f"{scn}: the specification does not parse ({at})\n"), args
+
+
+def test_a_formula_of_ltl_with_two_readings_is_a_syntax_error_not_a_rejection(tmp_path):
+    """The exit code is that of a syntax error, 1; written apart it is that of a rejection, 2."""
+    marked = two_spec(invariants="i : ALWAYS(stop);\n j : @GF(stop)")
+    f = tmp_path / "ltl.triel"
+    f.write_text(marked.replace("@", ""), encoding="utf-8")
+    r = run([str(PARSER / "triel_to_core.py"), str(f)])
+    assert (r.returncode, r.stdout) == (1, "")
+    assert r.stderr == "%s: parse error at line %d, column %d: %s\n" % (f, *mark_place(marked), TWO_WAYS)
+    f.write_text(marked.replace("@GF", "G F"), encoding="utf-8")
+    r = run([str(PARSER / "triel_to_core.py"), str(f)])
+    assert r.returncode == 2 and r.stdout.endswith("REJECTED: LTL formula\n") and r.stderr == ""
+
+
+def test_another_syntax_error_is_not_said_to_have_two_readings(tmp_path):
+    """two_readings gives the words for TwoReadings alone: the message of a text that
+    does not parse ends at the column, as it did."""
+    marked = two_spec("a MUST b @c")
+    with pytest.raises(UnexpectedInput) as e:
+        translate(marked.replace("@", ""))
+    assert not isinstance(e.value, TwoReadings) and two_readings(e.value) == ""
+    assert (e.value.line, e.value.column) == mark_place(marked)
+    f = tmp_path / "wrong.triel"
+    f.write_text(marked.replace("@", ""), encoding="utf-8")
+    at = "line %d, column %d" % mark_place(marked)
+    r = run([str(PARSER / "triel_to_core.py"), str(f)])
+    assert (r.returncode, r.stdout, r.stderr) == (1, "", f"{f}: parse error at {at}\n")
+    r = run([str(PARSER / "triel_to_core.py"), "--classify", str(f)])
+    assert (r.returncode, r.stdout, r.stderr) == (1, f"{f.as_posix()}: PARSE ERROR at {at}\n", "")
+
+
+def test_two_readings_are_a_syntax_error_of_the_library_of_a_host():
+    """spec_factors reads a specification through parser() too: the same error at the
+    same place, a syntax error of lark, with the words of two_readings; written apart
+    the specification is read."""
+    for marked in (two_spec(GLUED), two_spec(invariants="i : ALWAYS(stop);\n j : @GF(stop)")):
+        e = two_readings_at_the_mark(marked, read=triel_host.spec_factors)
+        assert isinstance(e, UnexpectedInput) and two_readings(e) == ": " + TWO_WAYS
+        assert e.token.line == e.line and e.token.column == e.column and e.pos_in_stream == marked.index("@")
+    assert sorted(triel_host.spec_factors(two_spec(GLUED.replace("@IF", "IF ")))) == ["at", "n", "stop"]
+
+
+# Each place with two readings doubles the number of the trees: 60 places have 2 to
+# the power of 60. The forest has each part of the text once, and no tree is made:
+# the answer comes in the time of the parse. With ambiguity="explicit", which makes
+# every tree, 24 such invariants take more than 6 GB.
+LIMITED = ("import runpy, sys\n"
+           "try:\n    import resource\n    resource.setrlimit(resource.RLIMIT_AS, (2 << 30,) * 2)\n"
+           "except ImportError:\n    pass\n"
+           "sys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name='__main__')\n")
+
+
+def test_sixty_places_with_two_readings_are_found_in_the_time_of_the_parse(tmp_path):
+    """In a process with a limit of 120 seconds and, where the system has one, of 2 GB:
+    the first of the 60 places, which are of one size."""
+    marked = two_spec(invariants=";\n ".join(f"i{k} : " + "@" * (k == 0) + "GF(stop)" for k in range(60)))
+    f = tmp_path / "many.triel"
+    f.write_text(marked.replace("@", ""), encoding="utf-8")
+    r = run(["-c", LIMITED, str(PARSER / "triel_to_core.py"), str(f)], timeout=120)
+    assert (r.returncode, r.stdout) == (1, "")
+    assert r.stderr == "%s: parse error at line %d, column %d: %s\n" % (f, *mark_place(marked), TWO_WAYS)
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_two_readings_before_and_after_400_terms(first):
+    """The walk through the forest is a loop: a specification of 400 terms is deeper
+    than the stack of Python. The place is found at its beginning and at its end,
+    and without the place the 400 terms are read."""
+    terms = [f"a MUST_NOT pay{k} WHEN n > {k}" for k in range(400)]
+    two_readings_at_the_mark(two_spec(";\n ".join([GLUED, *terms] if first else [*terms, GLUED])))
+    if first:
+        assert core(two_spec(";\n ".join(terms))).count("(must_not") == 400
+
+
+def test_the_smallest_part_with_two_readings_is_the_place():
+    """Of two places the smaller part of the text is named, and of two of one size the first."""
+    two_readings_at_the_mark(two_spec(invariants="i : GFPRESENT(n);\n j : @GF(stop);\n k : XX(stop)"))
+    two_readings_at_the_mark(two_spec(invariants="i : @XX(stop);\n j : GF(stop);\n k : GFPRESENT(n)"))
+
+
+# --- two readings on other grammars: the places that the stages before closed ----
+#
+# The grammar of today has no text with two readings but those above. The tests below
+# read with parser() a grammar that has: the terminals from before stage 26p4c, where
+# two hyphens were also two minus signs and {- also a bracket and a minus sign; a
+# comment that is also a block; a rule with two trees for the same words; a priority.
+
+def grammar_with(monkeypatch, tmp_path, **lines):
+    """parser() of the translator on the grammar of today with these lines in place of
+    the lines that define the same names; monkeypatch puts the parser of today back."""
+    text = (PARSER / "triel.lark").read_text(encoding="utf-8")
+    for name, line in lines.items():
+        text, n = re.subn(rf"^{name}[ \t]*:.*$", lambda _: line, text, flags=re.M)
+        assert n == 1, name
+    (tmp_path / "triel.lark").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(triel_to_core, "GRAMMAR_PATH", tmp_path / "triel.lark")
+    monkeypatch.setattr(triel_to_core, "_parser", None)
+
+
+BEFORE_26P4C = {"MINUS": "MINUS: /-/", "COMMENT": r"COMMENT: /--[^\n]*/", "ML_COMMENT": r"ML_COMMENT: /\{-.*?-\}/s"}
+
+
+KEPT = []  # the parser of the grammar with the terminals from before stage 26p4c, made once for the tests below
+
+
+@pytest.fixture
+def before_26p4c(monkeypatch, tmp_path):
+    grammar_with(monkeypatch, tmp_path, **BEFORE_26P4C)
+    if not KEPT:
+        KEPT.append(triel_to_core.parser())
+    monkeypatch.setattr(triel_to_core, "_parser", KEPT[0])
+
+
+@pytest.mark.parametrize("marked", [
+    # two hyphens after an amount: a comment, or two minus signs
+    comment_spec(handler="PENALTY 1000 @-- n\n, NOTIFY b2"),
+    comment_spec(handler="PENALTY 1000 @-- rent\n, NOTIFY b2, NOTIFY a"),
+    # {-- before the bracket of TERMS: a comment, or a bracket and a comment to the end of the line
+    *[block_spec("@{-- a note --}", order) for order in list(itertools.permutations(BLOCK_TERMS))[::5]],
+    # a set that begins with a negative number, above a comment: a set, or a comment up to the next -}
+    SETS.replace("{-5, 3}", "@{-5, 3}"), SETS_LINE.replace("{-5, 3}", "@{-5, 3}"),
+])
+def test_the_places_of_stage_26p4c_have_two_readings_on_the_grammar_before_it(marked, before_26p4c):
+    for read in (translate, triel_host.spec_factors):
+        two_readings_at_the_mark(marked, read=read)
+
+
+ONE_KEPT = [comment_spec(handler="PENALTY 1000 @-- n\n CAP 5000"),
+            comment_spec(handler="PENALTY 1000 @-- rent\n CAP 5000, NOTIFY b2"),
+            comment_spec(term="b2 MUST_NOT ship(5 @-- n\n ) WHEN stop"),
+            comment_spec(invariant="ALWAYS(n > 5 @-- n\n)")]
+
+
+@pytest.mark.parametrize("marked", ONE_KEPT)
+def test_a_reading_that_lark_drops_before_there_is_a_forest_is_found(marked, before_26p4c):
+    """Two hyphens before CAP, and before the bracket that ends the arguments of an
+    action or an invariant, on the grammar from before stage 26p4c: the item that
+    waited while the comment was passed over and the item that has read its words are
+    equal, and lark keeps one of them. Items keeps both."""
+    for read in (translate, triel_host.spec_factors):
+        two_readings_at_the_mark(marked, read=read)
+
+
+@pytest.mark.parametrize("marked", ONE_KEPT)
+def test_with_the_set_of_lark_one_of_these_readings_is_taken_and_nothing_is_said(marked, before_26p4c, monkeypatch):
+    """Why Items is there: with the OrderedSet of lark in its place the forest has one
+    reading of these texts, and OneReading has nothing to find."""
+    from lark.utils import OrderedSet
+    monkeypatch.setattr(triel_to_core.parser().parser.parser, "Set", OrderedSet)
+    assert translate(marked.replace("@", "")).core
+
+
+def test_a_comment_that_is_read_as_a_comment_has_one_reading_on_the_grammar_before_26p4c(before_26p4c):
+    """Words that are no expression, or after which what follows cannot stand."""
+    assert penalty(THOUSAND) in core(comment_spec(handler="PENALTY 1000 -- the rent of a\n, NOTIFY b2"))
+    assert penalty(THOUSAND) in core(comment_spec(handler="PENALTY 1000 -- n\n, NOTIFY b2").replace("-- n", "-- n,"))
+    assert reading(comment_spec()) and core(SETS.replace("{-5, 3}", "{5, 3}"))
+
+
+def test_a_comment_at_the_end_of_the_text_that_is_also_a_block_has_two_readings(monkeypatch, tmp_path):
+    """A grammar whose comment may begin with MODALITIES: the last block of the text
+    is a block or a comment. The text is read to its end in both readings before the
+    block is read, and lark does not add the second: Items finds it by in."""
+    grammar_with(monkeypatch, tmp_path, COMMENT=r"COMMENT: /(?<!\{)--[^\n]*|MODALITIES[^\n]*/")
+    for end in ("@MODALITIES { m : { k : 1 } }\n", "@MODALITIES { m : { k : 1 } } -- a note\n {- and one more -}\n"):
+        for read in (translate, triel_host.spec_factors):
+            two_readings_at_the_mark(two_spec() + end, read=read)
+    assert core(two_spec()) and core(two_spec() + "-- MODALITIES { m : { k : 1 } }\n")
+
+
+def test_two_trees_of_the_same_words_are_two_readings(monkeypatch, tmp_path):
+    """A rule by which a AND b AND c is (a AND b) AND c or a AND (b AND c): the words
+    are the same and the trees differ. The place is the first word of the smallest
+    part of the text that has two trees, and of two parts of one size the first."""
+    grammar_with(monkeypatch, tmp_path,
+                 conjunction_expr='conjunction_expr: negation_expr | conjunction_expr "AND" conjunction_expr')
+    for condition in ("@stop AND PRESENT(n) AND PRESENT(at)",
+                      # five conditions: the smallest three of them that stand side by side
+                      "PRESENT(n) AND n > 100 AND @stop AND n < 5 AND stop",
+                      # two parts of one size, the second among four conditions
+                      "@stop AND n < 5 AND stop OR n > 100 AND stop AND n < 5 AND stop",
+                      # two conditions have one tree
+                      "n > 100 OR at == at AND n < 5000 OR @stop AND n < 5 AND stop"):
+        for read in (translate, triel_host.spec_factors):
+            two_readings_at_the_mark(two_spec(f"a MUST_NOT pay WHEN {condition}"), read=read)
+    assert triel_to_core.parser().parse(two_spec("a MUST_NOT pay WHEN stop AND PRESENT(n)"))
+
+
+@pytest.mark.parametrize("name, line", [
+    ("COMMENT", r"COMMENT.2: /(?<!\{)--[^\n]*/"),
+    ("NOT_KEYWORD", r"NOT_KEYWORD.1: /\bNOT\b/"),
+    ("term_ref", 'term_ref.2: "REF" identifier'),
+])
+def test_a_priority_in_the_grammar_is_refused(name, line, monkeypatch, tmp_path):
+    """A priority of a terminal or of a rule would choose between two readings and hide
+    that there are two: no parser is made, at the first call and at every later one."""
+    grammar_with(monkeypatch, tmp_path, **{name: line})
+    for read in (translate, triel_host.spec_factors):
+        with pytest.raises(RuntimeError, match="priority"):
+            read(two_spec())
+    assert triel_to_core._parser is None
+
+
+@pytest.mark.parametrize("change", ["no Set", "the set of Python", "no forest_sum_visitor"])
+def test_a_lark_whose_earley_parser_is_another_is_refused(change, monkeypatch):
+    """Set and forest_sum_visitor are attributes of the Earley parser of lark 1.3.1 and
+    of no interface of it. With a lark that does not read them they would be set for
+    nothing, and two readings would pass in silence: no parser is made."""
+    import lark.parsers.earley
+    made = lark.parsers.earley.Parser.__init__
+
+    def another(self, *args, **options):
+        made(self, *args, **options)
+        if change == "no Set":
+            del self.Set
+        elif change == "the set of Python":
+            self.Set = set
+        else:
+            del self.forest_sum_visitor
+
+    monkeypatch.setattr(lark.parsers.earley.Parser, "__init__", another)
+    monkeypatch.setattr(triel_to_core, "_parser", None)
+    for read in (translate, triel_host.spec_factors):
+        with pytest.raises(RuntimeError, match="lark") as e:
+            read(two_spec())
+        assert "priority" not in str(e.value)
+    assert triel_to_core._parser is None
+
+
+def test_parser_puts_its_classes_into_the_earley_parser_of_lark_once():
+    earley = triel_to_core.parser().parser.parser
+    assert earley.forest_sum_visitor is OneReading and earley.Set is Items
+    assert triel_to_core.parser() is triel_to_core.parser() and earley is triel_to_core.parser().parser.parser
+
+
+def test_items_keeps_both_of_two_equal_items_with_different_nodes():
+    """Items as the Earley parser of lark uses it: made empty or of items, add, in, a
+    loop and its truth value. Two equal items with one node are one item, as in the
+    set of lark; with different nodes they become a new item, whose node has the two
+    nodes as its readings, and the items and the nodes that were there are as they were."""
+    from lark.parsers.earley_common import Item
+    from lark.parsers.earley_forest import StableSymbolNode
+    rule = triel_to_core.parser().rules[0]
+
+    def item(end, start=0):
+        x = Item(rule, 1, start)
+        x.node = StableSymbolNode(x.s, start, end)
+        return x
+
+    def nodes(x):
+        return [(r.left, r.right) for r in x.node.children]
+
+    a, b, c, other = item(5), item(9), item(7), item(5, start=2)
+    same = Item(rule, 1, 0)
+    same.node = a.node
+    items = Items()
+    assert not items and len(items) == 0 and list(items) == [] and a not in items
+    items.add(a)
+    items.add(other)
+    items.add(same)
+    assert items and len(items) == 2 and a in items and same in items and other in items
+    assert item(5, start=3) not in items
+    assert [x is y for x, y in zip(items, [a, other])] == [True, True]
+    copy = Items(items)
+    items.add(b)
+    joined = list(items)[0]
+    assert len(items) == 2 and list(items)[1] is other and joined is not a and joined is not b and joined == a
+    assert nodes(joined) == [(a.node, None), (b.node, None)] and (joined.node.start, joined.node.end) == (0, 9)
+    assert joined.node is not a.node and nodes(a) == nodes(b) == []
+    assert [x is y for x, y in zip(copy, [a, other])] == [True, True]
+    # an item that is there again, by add and by in, changes nothing; a third node is a third reading
+    items.add(b)
+    items.add(same)
+    assert a in items and b in items and list(items)[0] is joined
+    assert c in items and len(items) == 2
+    three = list(items)[0]
+    assert three is not joined and nodes(three) == [(a.node, None), (b.node, None), (c.node, None)]
+    assert nodes(joined) == [(a.node, None), (b.node, None)]
+    # in joins too, since lark does not add an item that is there
+    column = Items([a, other])
+    assert b in column and nodes(list(column)[0]) == [(a.node, None), (b.node, None)] and list(column)[1] is other
+    assert OneReading().visit(a.node) is None
+
+
+def test_two_readings_of_a_part_without_a_word_are_an_error_with_a_place():
+    """No text of the grammar gives a part with two readings and no word in it, so the
+    forest is made here, of nodes of lark. OneReading raises TwoReadings for it and
+    nothing else: its place is the first word after the beginning of the part, the last
+    word of the text when none follows, and line 1, column 1 in a text without a word."""
+    from lark import Token
+    from lark.parsers.earley_common import Item
+    from lark.parsers.earley_forest import StableSymbolNode, TokenNode
+    rule = triel_to_core.parser().rules[0]
+
+    def item(start, end):
+        x = Item(rule, 1, start)
+        x.node = StableSymbolNode(x.s, start, end)
+        return x
+
+    def one(end, left, right):
+        node = StableSymbolNode(rule.origin, 0, end)
+        node.add_family(rule.origin, rule, 0, left, right)
+        return node
+
+    def word(text, at):
+        return TokenNode(Token("NAME", text, at, 1, at + 1), None)
+
+    def place(root):
+        with pytest.raises(TwoReadings) as e:
+            OneReading().visit(root)
+        assert str(e.value) == f"line {e.value.line}, column {e.value.column}: the text can be read in two ways"
+        return e.value.token
+
+    column = Items([item(8, 8)])
+    assert item(8, 9) in column
+    part = list(column)[0].node  # two readings of the characters 8 to 9, and no word in either
+    assert len(part.children) == 2 and (part.start, part.end) == (8, 9)
+    nothing = place(part)
+    assert (nothing.type, nothing.line, nothing.column) == ("$END", 1, 1)
+    before = one(9, one(6, None, word("before", 0)), part)
+    assert OneReading().visit(before.children[0].left) is None
+    last = place(before)
+    assert (last, last.column) == ("before", 1)
+    after = place(one(20, one(15, before, word("next", 10)), word("last", 16)))
+    assert (after, after.column) == ("next", 11)
 
 
 # Six cases of the terminals of section 12 of triel.lark that the tests of the names

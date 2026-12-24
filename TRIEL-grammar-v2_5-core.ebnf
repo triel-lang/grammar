@@ -898,7 +898,9 @@ hex_digit          ::= "0".."9" | "a".."f" | "A".."F"
    error. A multi-line comment that has a "}" or a line break before the
    "-}" that ends it must not stand before a bracket "{", also not with
    white space or comments between them: its "{-" may have been meant as a
-   bracket, and what stands after it would be lost without a word.           *)
+   bracket, and what stands after it would be lost without a word.
+
+   A text that can be read in two ways is an error.                          *)
 
 (* =========================================================================
    SEMANTIC RULES

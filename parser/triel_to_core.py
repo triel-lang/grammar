@@ -96,7 +96,7 @@ Conventions of the translation (formal/core/CORE.md, section on the evaluator):
     DATETIME after its escapes are expanded. A file is read by
     read_specification: UTF-8, its line ends as they are, one byte order mark
     at the start dropped; CR LF is read as LF.
-    By the rules of
+    A text that can be read in two ways is a syntax error. By the rules of
     TECHNICAL_REPORT.md section 2.9, a factor whose SOURCE is an ORACLE
     requires PROVENANCE_REQUIRED: true, and a PENALTY requires CURRENCY.
   * A ZK<T> factor is a factor of type T; Hash and Address are strings. Without
@@ -1428,11 +1428,197 @@ _parser = None
 
 
 def parser() -> Lark:
+    """The parser of the grammar, made once. A text that the grammar reads in two
+    ways is a syntax error of it, TwoReadings, raised before a tree is made of one
+    of the readings: the Earley parser of lark cuts a text in every way that the
+    grammar allows, and with two readings it would take one and say nothing; which
+    one depends on the order and the number of the parts around the place.
+
+    Two things of the Earley parser of lark 1.3.1 are set for it, once, here:
+    forest_sum_visitor, which lark calls with no argument and whose method visit it
+    gives the root of the forest of the readings before it makes the tree
+    (OneReading), and Set, the class of the sets of its items (Items), since lark
+    drops some readings before there is a forest. Neither is part of an interface
+    of lark. With another lark they could be set and never read, and two readings
+    would pass in silence, so a parser without them is refused. So is a grammar
+    that gives a priority to a rule or a terminal: a priority chooses between two
+    readings and hides that there are two."""
     global _parser
     if _parser is None:
-        _parser = Lark(GRAMMAR_PATH.read_text(encoding="utf-8"), start="start", parser="earley",
-                       lexer="dynamic", ambiguity="resolve", keep_all_tokens=True)
+        made = Lark(GRAMMAR_PATH.read_text(encoding="utf-8"), start="start", parser="earley",
+                    lexer="dynamic", ambiguity="resolve", keep_all_tokens=True)
+        earley = getattr(made.parser, "parser", None)
+        if not hasattr(earley, "forest_sum_visitor") \
+                or getattr(getattr(earley, "Set", None), "__name__", None) != "OrderedSet":
+            raise RuntimeError("this is not the lark that the translator is written for, lark 1.3.1: its Earley "
+                               "parser has no forest_sum_visitor, or no Set that is the OrderedSet of lark, "
+                               "so a text with two readings would not be found")
+        if earley.forest_sum_visitor is not None:
+            raise RuntimeError("the grammar gives a priority to a rule or a terminal: a priority chooses "
+                               "between two readings of a text and hides that there are two")
+        earley.forest_sum_visitor, earley.Set = OneReading, Items
+        _parser = made  # kept only now: after a refusal the next call makes it again and raises again
     return _parser
+
+
+class TwoReadings(UnexpectedInput):
+    """The syntax error of a text that the grammar reads in two ways. token, a token
+    of lark, is the first word or sign of the place that not every reading has; when
+    the readings have the same words and only their trees differ, the first word of
+    the smallest part of the text that has two trees. line and column, from 1, are
+    those of the token."""
+
+    def __init__(self, token):
+        super().__init__(token)
+        self.token = token
+        self.line, self.column, self.pos_in_stream = token.line, token.column, token.start_pos
+
+    def __str__(self):
+        return f"line {self.line}, column {self.column}{two_readings(self)}"
+
+
+def two_readings(error) -> str:
+    """What the message of a syntax error says after the line and the column."""
+    return ": the text can be read in two ways" if isinstance(error, TwoReadings) else ""
+
+
+class OneReading:
+    """Looks through the forest of the readings that the Earley parser has kept, and
+    raises TwoReadings when a part of the text has more than one.
+
+    The forest (lark 1.3.1, lark/parsers/earley_forest.py) has three kinds of nodes,
+    told here by what they have, since no part of lark is imported: a part of the
+    text read as a symbol of the grammar or as the beginning of a rule, with its
+    start, its end and children, its readings (it also has is_ambiguous); a reading,
+    with left and right, the two parts that it is made of, each a part of the text,
+    a word or None; and a word or sign, with token. A part is in the forest once
+    however many readings use it, so the forest grows as the parse does, while the
+    trees double with each place that has two readings: no tree is made here, and
+    ambiguity="explicit", which makes them all, is not used. The walk is a loop, not
+    a function that calls itself: a specification of 400 terms is deeper than the
+    stack of Python."""
+
+    def visit(self, root):
+        two, seen, todo = [], {id(root)}, [root]
+        while todo:
+            part = todo.pop()
+            readings = part.children
+            if len(readings) > 1:  # kept: the smallest such parts and, of those, the ones that begin first
+                if not two or self.size(part) < self.size(two[0]):
+                    two = [part]
+                elif self.size(part) == self.size(two[0]):
+                    two.append(part)
+            for reading in readings:
+                for x in (reading.left, reading.right):
+                    if x is not None and id(x) not in seen and not hasattr(x, "token"):
+                        seen.add(id(x))
+                        todo.append(x)
+        if two:
+            words = [[self.words(reading) for reading in part.children] for part in two]
+            differ = [w[k] for readings in words for w in readings for k in w if not all(k in x for x in readings)]
+            if not differ:  # the same words in every reading: the first word of the part
+                text = sorted(self.words(root).values(), key=self.place)
+                differ = [w for w in text if w.start_pos >= two[0].start][:1]
+                # a part without a word: the word after it, or the last word, or the beginning of an empty text
+                differ = differ or text[-1:] or [Token("$END", "", 0, 1, 1)]
+            raise TwoReadings(min(differ, key=self.place))
+
+    @staticmethod
+    def size(part):
+        return part.end - part.start, part.start
+
+    @staticmethod
+    def place(word):
+        return word.start_pos, word.type
+
+    @staticmethod
+    def words(reading):
+        """The words and signs of a reading, or of a part of the text in all its readings, each by
+        its place in the text and its terminal."""
+        found, seen, todo = {}, set(), [reading]
+        while todo:
+            node = todo.pop()
+            if node is None or id(node) in seen:
+                continue
+            seen.add(id(node))
+            if hasattr(node, "token"):
+                found[node.token.start_pos, node.token.type] = node.token
+            elif hasattr(node, "is_ambiguous"):
+                todo += node.children
+            else:
+                todo += [node.left, node.right]
+        return found
+
+
+class Items:
+    """The set of the items of the Earley parser that wait at one place of the text:
+    what parser() puts in place of the OrderedSet of lark (lark/utils.py). lark makes
+    such a set empty or of items, and uses add, in, a loop over it and its truth value.
+
+    Of two equal items (the same rule, the same place in it, the same beginning) the
+    set of lark keeps the first and drops the other, with what was read up to it.
+    Nearly always the two have one node, and nothing is lost. They have different
+    nodes when one waited while a comment was passed over and the other has read the
+    words of the comment: then a reading is dropped before there is a forest, and
+    neither OneReading nor ambiguity="explicit" sees that there were two. Here the two
+    become one new item with a new node, whose two readings are their nodes, so
+    OneReading finds it if the text is read through it. The items that were there
+    are not changed: an earlier place of the text may still use them. in does the
+    same, since lark does not add an item that is there: a block at the end of the
+    text that is also a comment is found by it.
+
+    In the grammar of today no text has two such items, because a comment begins only
+    where no word and no sign can go on (section 12 of parser/triel.lark). The class is
+    for the places that a later grammar would open."""
+
+    def __init__(self, items=()):
+        if isinstance(items, Items):
+            self.items = dict(items.items)
+        else:
+            self.items = {}
+            for item in items:
+                self.add(item)
+
+    def add(self, item):
+        there = self.items.setdefault(item, item)
+        if there.node is not item.node:  # compared first: nearly always it is one node
+            self.items[item] = self.both(there, item)
+
+    def __contains__(self, item):
+        there = self.items.get(item)
+        if there is None:
+            return False
+        if there.node is not item.node:
+            self.items[item] = self.both(there, item)
+        return True
+
+    @staticmethod
+    def both(a, b):
+        """An item equal to a and b whose node has the nodes of a and of b as its readings: a itself
+        when it was made here and has the node of b already, else a new item with a new node."""
+        nodes, readings = [a.node], a.node.children if a.node is not None else []
+        if readings and all(r.left is not None and r.right is None for r in readings):
+            nodes = [r.left for r in readings]  # only a node made here has such readings
+        if any(x is b.node for x in nodes):
+            return a
+        nodes.append(b.node)
+        item, read = type(a)(a.rule, a.ptr, a.start), [x for x in nodes if x is not None]
+        item.node = type(read[0])(a.s, a.start, max(x.end for x in read))
+        for x in nodes:
+            item.node.add_family(a.s, a.rule, a.start, x, None)
+        return item
+
+    def remove(self, item):
+        del self.items[item]
+
+    def __iter__(self):
+        return iter(self.items.values())
+
+    def __bool__(self):
+        return bool(self.items)
+
+    def __len__(self):
+        return len(self.items)
 
 
 def translate(source: str) -> Translation:
@@ -1735,7 +1921,7 @@ def classify(paths):
             tr = translate(read_specification(f))
         except UnexpectedInput as e:
             ok = False
-            out.append(f"{f.as_posix()}: PARSE ERROR at line {e.line}, column {e.column}")
+            out.append(f"{f.as_posix()}: PARSE ERROR at line {e.line}, column {e.column}{two_readings(e)}")
             continue
         except RecursionError:
             ok = False
@@ -1770,7 +1956,7 @@ def actions_command(args) -> int:
     try:
         tr = translate(read_specification(path))
     except UnexpectedInput as e:
-        print(f"{path}: parse error at line {e.line}, column {e.column}", file=sys.stderr)
+        print(f"{path}: parse error at line {e.line}, column {e.column}{two_readings(e)}", file=sys.stderr)
         return 1
     except RecursionError:
         print(f"{path}: nested too deeply", file=sys.stderr)
@@ -1815,7 +2001,7 @@ def main() -> int:
     try:
         tr = translate(read_specification(path))
     except UnexpectedInput as e:
-        print(f"{path}: parse error at line {e.line}, column {e.column}", file=sys.stderr)
+        print(f"{path}: parse error at line {e.line}, column {e.column}{two_readings(e)}", file=sys.stderr)
         return 1
     except RecursionError:
         print(f"{path}: nested too deeply", file=sys.stderr)

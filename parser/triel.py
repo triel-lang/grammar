@@ -101,7 +101,7 @@ import triel_eval  # noqa: E402
 import triel_to_core  # noqa: E402
 from triel_eval import (ScenarioError, Sym, default_evaluator, find_spec,  # noqa: E402
                         read_sexp, scenario_input)
-from triel_to_core import Str, actions_command, header, hidden_fault, sexp, translate  # noqa: E402
+from triel_to_core import Str, actions_command, header, hidden_fault, sexp, translate, two_readings  # noqa: E402
 
 EVALUATED, ERROR, REJECTED, BLOCKED, TRACE_REJECTED, NO_DECISION, VIOLATION = \
     0, 1, 2, 3, 4, 5, 6
@@ -1154,7 +1154,7 @@ def check(spec: str, trace: str, evaluator=None, last: bool = False, core=None):
     except OSError as e:
         return error(e.strerror or e)
     except UnexpectedInput as e:
-        return error(f"the specification does not parse (line {e.line}, column {e.column})")
+        return error(f"the specification does not parse (line {e.line}, column {e.column}{two_readings(e)})")
     except RecursionError:
         return error("nested too deeply")
     head, rejected, term, subjects = tr
