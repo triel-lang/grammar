@@ -999,6 +999,99 @@ def test_two_readings_of_a_part_without_a_word_are_an_error_with_a_place():
     assert (after, after.column) == ("next", 11)
 
 
+# 1,500 in a list of values is 1500 for a person, and 1 and 500 for the grammar: a syntax
+# error. The grammar has three places where a number can stand on both sides of a comma:
+# the arguments of an action, an event or a function, the ends of a RANGE, and a SET.
+def comma_specs(numbers):
+    zk = 'level : ZK<Integer> PROVES(self IN {}) METADATA, f : Boolean METADATA, n : Integer METADATA'
+    decl = 'PROOF_SYSTEM: PLONK CURVE: "bn254"'
+    factors = "f : Boolean METADATA, n : Integer METADATA"
+    return {
+        "an action": spec(terms=f"a MUST_NOT pay({numbers})", factors=factors),
+        "an action after ON": spec(terms=f"ON pay({numbers}) DO b2 MUST ship", factors=factors),
+        "an event of a derived factor": spec(factors=factors).replace(
+            "INVARIANTS", f"DERIVED {{ c := COUNT ON a pay({numbers}) WITHIN 1 DAY }}\nINVARIANTS"),
+        "a function": spec(terms=f"a MUST_NOT pay WHEN max({numbers}) > n", factors=factors),
+        "a set": spec(decl=decl, factors=zk.format(f"SET {{{numbers}}}")),
+        "a range": spec(decl=decl, factors=zk.format(f"RANGE [{numbers}]")),
+    }
+
+
+def says(src, text, one):
+    """The text is no specification, because of its numbers text, which can also be one."""
+    with pytest.raises(TwoReadings) as e:
+        translate(src)
+    assert src.splitlines()[e.value.line - 1][e.value.column - 1:].startswith(text)
+    return str(e.value) == (f"line {e.value.line}, column {e.value.column}: {text} can be read in two ways: "
+                            f"write {one}, or a space after the comma")
+
+
+@pytest.mark.parametrize("place", comma_specs(""))
+def test_a_comma_in_a_number_is_a_syntax_error_in_every_place(place):
+    assert says(comma_specs("1,500")[place], "1,500", "1500")
+    assert isinstance(translate(comma_specs("1, 500")[place]), triel_to_core.Translation)
+
+
+@pytest.mark.parametrize("numbers, text, one", [
+    ("7, 1,500", "1,500", "1500"), ("-1,500", "1,500", "1500"), ("1,500.5", "1,500.5", "1500.5"),
+    ("1,000,000", "1,000,000", "1000000"), ("1,500, 7", "1,500", "1500"), ("1,500,20", "1,500", "1500"),
+    ("1,500.5,100", "1,500.5", "1500.5"), ("100,200", "100,200", "100200"), ("1000,500", "1000,500", "1000500"),
+    ("7,1,500", "1,500", "1500"),
+])
+def test_a_comma_in_a_number_is_a_syntax_error(numbers, text, one):
+    for place in ("an action", "a set"):
+        assert says(comma_specs(numbers)[place], text, one), place
+
+
+@pytest.mark.parametrize("numbers", ["1, 500", "1,\n500", "1 ,500", "1,{- c -}500", "1,50", "1,5000", "1,5", "0.5,100", "1,-500",
+                                     "1,50.123"])
+def test_a_comma_between_two_numbers_is_none(numbers):
+    def outcome(src):
+        tr = translate(src)
+        return sexp(tr.core) if not tr.rejected else sorted(tr.rejected)
+
+    apart = re.sub(r"\{-.*?-\}|\s", "", numbers).replace(",", ", ")
+    for place in ("an action", "a set"):
+        assert outcome(comma_specs(numbers)[place]) == outcome(comma_specs(apart)[place]), place
+
+
+def test_a_comma_in_a_string_or_in_a_comment_is_none():
+    assert core(spec(terms='a MUST_NOT pay("1,500") -- 1,500\n {- of 1,500 -}'))
+    assert core(spec(terms="a MUST_NOT pay(n1,500)", factors="f : Boolean METADATA, n1 : Integer METADATA"))
+
+
+@pytest.mark.parametrize("terms, at", [("a MUST_NOT pay WHEN n > 1,500", ",500"), ("a MUST pay WITHIN 1,500 DAYS", ",500"),
+                                       ("a MUST pay WITHIN 5 DAYS; a ON_BREACH PENALTY 9 CAP 1,500", "500")])
+def test_a_comma_in_a_number_that_was_an_error_before_is_the_same_error(terms, at):
+    src = spec(terms=terms, factors="f : Boolean METADATA, n : Integer METADATA")
+    with pytest.raises(UnexpectedInput) as e:
+        translate(src)
+    assert not isinstance(e.value, TwoReadings)
+    assert e.value.line == 3 and src.splitlines()[2][e.value.column - 1:].startswith(at)
+
+
+def test_a_comma_in_a_number_is_a_syntax_error_for_every_program(tmp_path):
+    from triel_host import spec_factors
+    src = spec(terms="a MUST_NOT pay(1,500)")
+    words = (f"line 3, column {src.splitlines()[2].index('1,500') + 1}: 1,500 can be read in two ways: "
+             "write 1500, or a space after the comma")
+    f = tmp_path / "comma.triel"
+    f.write_text(src, encoding="utf-8")
+    (tmp_path / "comma.scn").write_text(f'(scenario t (spec "{f.as_posix()}") '
+                                        '(entry "2026-01-01T00:00:00Z" (activate) (data (f (bool true)))))\n', encoding="utf-8")
+    assert classify([f]) == ([f"{f.as_posix()}: PARSE ERROR at {words}"], False)
+    for command, said in ((["triel_to_core.py", str(f)], f"{f}: parse error at {words}\n"),
+                          (["triel_to_core.py", "--actions", str(f)], f"{f}: parse error at {words}\n"),
+                          (["triel.py", "check", "comma.triel", "comma.scn"], f"the specification does not parse ({words})\n"),
+                          (["triel_eval.py", "comma.scn"], f"the specification does not parse ({words})\n")):
+        r = subprocess.run([sys.executable, str(PARSER / command[0]), *command[1:]], cwd=tmp_path, capture_output=True,
+                           text=True, encoding="utf-8")
+        assert (r.returncode, r.stdout) == (1, "") and r.stderr.endswith(said), r
+    with pytest.raises(UnexpectedInput) as e:
+        spec_factors(src)
+    assert str(e.value) == words
+
+
 # Six cases of the terminals of section 12 of triel.lark that the tests of the names
 # above do not hold: a keyword and a digit are a name; NOT glued to PRESENT is a name,
 # so NOTPRESENT(n) is the call of a function; a truth value is written in small

@@ -775,7 +775,12 @@ decimal_literal    ::= digit+ "." digit+
    condition on absent data (TECHNICAL_REPORT.md §2.9). "Float" remains
    a reserved word (§11a) but is not a type, so a specification that
    declares a Float factor is rejected by the parser rather than read as
-   an enum reference. *)
+   an enum reference.
+
+   A number has no commas in it. In a list of values, a comma directly
+   after an integer_literal and directly before exactly three digits is an
+   error, since 1,500 is 1500 for one reader and 1 and 500 for another:
+   write 1500, or 1, 500 with a space. *)
 boolean_literal    ::= "true" | "false"
 
 string_literal     ::= '"' {character} '"'

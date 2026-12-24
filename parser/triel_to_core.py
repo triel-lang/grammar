@@ -1477,14 +1477,45 @@ class TwoReadings(UnexpectedInput):
         return f"line {self.line}, column {self.column}{two_readings(self)}"
 
 
+class TwoNumbers(TwoReadings):
+    """1,500 in a list of values: 1500 for a person, 1 and 500 for the grammar. token is
+    the first number of text, the numbers and commas as they are written."""
+
+    def __init__(self, token, text):
+        super().__init__(token)
+        self.text = text
+
+
 def two_readings(error) -> str:
     """What the message of a syntax error says after the line and the column."""
+    if isinstance(error, TwoNumbers):
+        return (f": {error.text} can be read in two ways: write {error.text.replace(',', '')}, "
+                "or a space after the comma")
     return ": the text can be read in two ways" if isinstance(error, TwoReadings) else ""
+
+
+def check_commas(tokens):
+    """Raises TwoNumbers for the first integer that has a comma directly after it and
+    then exactly three digits: 1,500, also 1,000,000 and 1,500.5. tokens are those of
+    the text, in its order, without comments and white space."""
+    tokens = list(tokens)
+    for i, first in enumerate(tokens):
+        text = str(first)
+        for k in range(i, len(tokens) - 2, 2):
+            last, comma, number = tokens[k:k + 3]
+            if not (last.type == "INTEGER_LITERAL" and comma == ","
+                    and number.type in ("INTEGER_LITERAL", "DECIMAL_LITERAL") and len(number.split(".")[0]) == 3
+                    and last.start_pos + len(last) == comma.start_pos == number.start_pos - 1):
+                break
+            text += "," + number
+        if text != first:
+            raise TwoNumbers(first, text)
 
 
 class OneReading:
     """Looks through the forest of the readings that the Earley parser has kept, and
-    raises TwoReadings when a part of the text has more than one.
+    raises TwoReadings when a part of the text has more than one, and then when a
+    person can read a number in it in two ways (check_commas).
 
     The forest (lark 1.3.1, lark/parsers/earley_forest.py) has three kinds of nodes,
     told here by what they have, since no part of lark is imported: a part of the
@@ -1522,6 +1553,7 @@ class OneReading:
                 # a part without a word: the word after it, or the last word, or the beginning of an empty text
                 differ = differ or text[-1:] or [Token("$END", "", 0, 1, 1)]
             raise TwoReadings(min(differ, key=self.place))
+        check_commas(sorted(self.words(root).values(), key=self.place))
 
     @staticmethod
     def size(part):
