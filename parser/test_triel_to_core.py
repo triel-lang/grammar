@@ -817,6 +817,13 @@ def test_with_the_set_of_lark_one_of_these_readings_is_taken_and_nothing_is_said
     assert translate(marked.replace("@", "")).core
 
 
+def test_the_place_is_the_first_of_all_the_parts_of_one_extent(before_26p4c):
+    """Three comments that are also signs and names: several parts with two readings begin and
+    end at the same characters, and the place does not depend on which of them is met first."""
+    two_readings_at_the_mark(comment_spec(invariant="ALWAYS(n > 5 @-- n\n--n\n--n\n)"))
+    two_readings_at_the_mark(comment_spec(handler="PENALTY 1000 @-- n\n -- n\n -- n\n"))
+
+
 def test_a_comment_that_is_read_as_a_comment_has_one_reading_on_the_grammar_before_26p4c(before_26p4c):
     """Words that are no expression, or after which what follows cannot stand."""
     assert penalty(THOUSAND) in core(comment_spec(handler="PENALTY 1000 -- the rent of a\n, NOTIFY b2"))
