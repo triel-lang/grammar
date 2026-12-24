@@ -108,7 +108,8 @@ the monitor decides"):
     fraction becomes a binary float.
   - the total, the stamp of an approval and its age are computed exactly, in
     the context EXACT; a sum, a stamp or an age that 60 significant digits do
-    not hold has no value.
+    not hold has no value. The total of a day without an executed payment is no
+    sum: it is the amount of the call, with all its digits.
   - the payee: true when "to" is on the owner's list. A string is the same
     payee only if it is the whole string; two hexadecimal addresses (0x and
     hexadecimal digits) are compared without regard to case.

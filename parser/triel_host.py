@@ -352,8 +352,10 @@ activation hold every action, with a reason that says to read the
 specification again with spec_factors, for a dict that does not keep these
 keys in this form (form_reasons), whatever they hold and never with an
 exception: a key that only some factors have or whose values differ, a value
-of another form, an action of "derived" without a monitor with a condition;
-and decide holds
+of another form, an action of "derived" without a monitor with a condition.
+There is one exception: for a key "read" such as 5, null or [5], which is no
+list of lists, activation raises a TypeError, and gives no record of an
+activation then either. And decide holds
 an action whose monitors read a name that is neither a factor nor a derived
 factor of the dict, as the dict of a specification with a block DERIVED does
 once "derived" is taken out of it. "Whatever they hold" is said of the

@@ -33,9 +33,10 @@ reads it. Findings, at any depth of the file:
     relative import, and importlib.util outside the files of LOADERS; a module
     of the scope can thus import no file that the check does not read;
   - in the folders of the scope, at any depth: a compiled module (.pyc outside
-    __pycache__, .pyo, .so, .pyd), and a file or folder that would be imported
-    in place of a module of ALLOWED_PY or of LOCAL if its folder were put on the
-    path;
+    __pycache__, .pyo, .so, .pyd), and a file or folder that the check does not
+    read and that would be imported in place of a module of ALLOWED_PY or of
+    LOCAL if its folder were put on the path; not one named triel_lang, which no
+    file of the scope imports;
   - a star import (from ... import *);
   - the names __import__, exec, eval, compile, import_module, breakpoint, vars,
     globals and locals, called or not; a name or an attribute of the form

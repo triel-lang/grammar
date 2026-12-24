@@ -56,7 +56,7 @@ The time, the activation time, the limit, and the optional amount, quote time an
   - for cedar: the decision or validation result, the sorted policies, errors and reasons (also those of a request that cannot be parsed), and the exit code;
   - for dogwood: the output, with each run of `error:` lines sorted.
 
-  Identical diagnostics that repeat are kept once.
+  Identical errors and reasons of one cedar command are kept once; the `error:` lines of dogwood are kept as often as they come.
 - `expected/`: these summaries for the recorded run.
 - `recorded/`: the raw outputs of that run.
 

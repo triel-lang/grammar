@@ -41,7 +41,8 @@ The files of DIR, a folder outside the working folder of the agent:
                    the server keeps nothing in memory and reads it at every call
     screen.json    the screen as the accessibility tree gives it: the elements
                    with what they show, the pointer, the focus, the application
-                   in front, "seq" (the number of calls so far) and "stamp", the
+                   in front, "seq" (the number of calls so far that were
+                   not refused) and "stamp", the
                    time of the server when it wrote the file. The host module
                    reads this file. What it shows can lie: the state has "lies"
                    (what an element shows instead of what it is) and "overlay"

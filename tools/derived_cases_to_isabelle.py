@@ -23,7 +23,9 @@ DIR/formal/derived_cases):
 The generator stops with a message, and writes nothing, on an input or a line that it does
 not support or that Main.hs rejects; it never guesses. A name (a string of the input) must
 be printable ASCII without ' " and backslash, so that it is the same in the input, in the
-report and in an Isabelle string literal STR ''...''.
+report and in an Isabelle string literal STR ''...''. A name with a % is not supported
+either: in the line of a term it ends the generator with an exception of Python or with a
+message about the line, and nothing is written.
 """
 import argparse
 import re

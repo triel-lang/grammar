@@ -196,7 +196,7 @@ A trace in JSON is a scenario of [`examples/core/README.md`](../examples/core/RE
 | `(time "TIME")` | `{"time": "TIME"}` |
 | `(record (FIELD VALUE) ...)` | `{"record": {"FIELD": VALUE, ...}}` |
 
-`PATH` is read as in a `.scn` file: in a clone, relative to the root of the repository; with the package installed, relative to the current directory (section "Installed with pip"). A name (`NAME`, `FACTOR`, `SUBJECT`, `FIELD`, `X`, the polarity) is one word, without white space, parentheses, `"` or `;`; a `.scn` file also accepts a name in quotes, such as `(act "agent x" ...)`, which has no form in JSON; the order of the keys of `data` and `record` is the order of the fields. The scenario `mandate_price_over_limit.scn` in JSON:
+`PATH` is read as in a `.scn` file: in a clone, relative to the root of the repository; with the package installed, relative to the current directory (section "Installed with pip"). A name (`NAME`, `FACTOR`, `SUBJECT`, `FIELD`, `X`, the polarity) is one word, without white space, parentheses, `"` or `;`; a `.scn` file also accepts the subject and the polarity of an `act`, the factor of an `arrive` and the name of the scenario in quotes, such as `(act "agent x" ...)`, which has no form in JSON, but not the name of an action, of an argument, of a factor of `data` or of a field; the order of the keys of `data` and `record` is the order of the fields. The scenario `mandate_price_over_limit.scn` in JSON:
 
 ```json
 {"scenario": "mandate_price_over_limit",

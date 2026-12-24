@@ -417,4 +417,4 @@ A second scope distinction, orthogonal to domain: `CROSS_MODAL`, `POLARITY`, `WE
 
 ---
 
-*Version 2.5.1 — every TRIEL excerpt and grammar excerpt in this report, and every usage example of the grammar file, is checked against version 2.5 of the grammar by `parser/test_documents.py` on every push to `main` and every pull request to `main`.*
+*Version 2.5.1 — every TRIEL excerpt marked `triel` and every grammar excerpt in this report (the block `DERIVED` is not marked), and every usage example of the grammar file, is checked against version 2.5 of the grammar by `parser/test_documents.py` on every push to `main` and every pull request to `main`.*

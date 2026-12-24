@@ -158,7 +158,7 @@ def event(x, first: bool):
 
 
 def action(x):
-    """An action: NAME, or (NAME ARG ...) with ARG (name X) or a value."""
+    """An action: NAME, or (NAME ARG ...) with ARG (name X) or a value that is no record."""
     if isinstance(x, Sym):
         return Str(x)
     if isinstance(x, list) and x and isinstance(x[0], Sym):

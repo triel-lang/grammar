@@ -9,7 +9,8 @@ sorted reasons ("Caused by:", "Error:") of a failed validation or of a request
 that cannot be parsed, and the exit code. For every dogwood command it keeps the
 output with each run of consecutive "error:" lines sorted. The outputs of the
 TRIEL evaluator are kept as they are, except for the path of the evaluator.
-Repeated identical diagnostics are kept once.
+Identical errors and reasons of one cedar command are kept once; the error: lines
+of dogwood are kept as often as they come.
 
 Usage: summarize.py RESULTS_DIR SUMMARY_DIR
 """

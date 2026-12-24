@@ -45,7 +45,7 @@ A scenario is an implementation trace, written as an S-expression:
 - `TIME` is an ISO-8601 time in UTC (`YYYY-MM-DDThh:mm:ssZ`, ASCII digits). It is converted to seconds since 1970-01-01T00:00:00Z. The driver does not reorder the entries or check their order: the evaluator does.
 - `EVENT` is one of:
   - `(activate)`: only for the first entry, the activation entry;
-  - `(act SUBJECT ACTION POLARITY)`, where `POLARITY` is `must`, `may` or `must_not`, and `ACTION` is a name, or `(NAME ARG ...)` for an action with arguments; an argument is `(name X)`, the name of a subject or a factor (`X` may be a dotted path), or a `VALUE`;
+  - `(act SUBJECT ACTION POLARITY)`, where `POLARITY` is `must`, `may` or `must_not`, and `ACTION` is a name, or `(NAME ARG ...)` for an action with arguments; an argument is `(name X)`, the name of a subject or a factor (`X` may be a dotted path), or a `VALUE` that is no record;
   - `(arrive FACTOR)`;
   - `(tick)`.
 - `DATA` is `(data (FACTOR VALUE) ...)`: the complete data at that entry, as nominative data. A factor that is not listed is absent. A factor, or a field of a record, may be listed only once.

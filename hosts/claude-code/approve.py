@@ -18,7 +18,9 @@ Exit code: 0 with the line on standard output; 2 with the reason on standard
 error when the options cannot be used, the input is not a JSON object or has no
 digest, the time is not of the form the module reads, or the id or the tool is
 empty or not printable text (a control character, or an argument that is not
-UTF-8), which the line would carry into approvals_file.
+UTF-8), which the line would carry into approvals_file. An input or options nested
+too deeply for the recursion of Python end the command with a RecursionError on
+standard error and exit code 1; it prints no line then either.
 """
 import argparse
 import json
