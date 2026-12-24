@@ -2109,6 +2109,428 @@ def test_the_example_host_module_earlier_form_holds_when_its_file_cannot_be_read
     assert code == 2 and line.startswith(held(f"the gate failed: {error}")), line
 
 
+NUMBERS = ["0.5", "0.10", "-0.5", "-0.0", "0.0000000", "1e-7", "1E2", "5e0", "1e400", "-1e-400",
+           "12345678901234567890.1234567890123456789012345", "0.30000000000000004", "7", "-0",
+           "123456789012345678901234567890"]
+
+
+def earlier(data, fact=None):
+    """The earlier form takes the execution of a call that no approval names."""
+    import host_example
+    host_example.executed(dict({"tool_use_id": "z", "tool_name": CONVERT, "subject": "agent",
+                                "action": "convert", "tool_input": {}, "time": None},
+                               **fact or {}), {"data_file": str(data)})
+
+
+@pytest.mark.parametrize("number", NUMBERS)
+def test_the_earlier_form_writes_each_number_of_its_file_as_that_number(tmp_path, number):
+    """A number stays the number it is, digit for digit and no string, wherever it stands in
+    the file: in a value, in a reading and its time, in a record and a list, and in an
+    approval; a number with a fraction or an exponent stays one, also 5e0, which an Integer
+    does not take; a string stays a string, also "0.5"; and a second execution writes the same.
+    An earlier form that writes a number as a string, as a binary float or without its last
+    zeros, that writes 5e0 as 5, or that keeps the numbers of the approvals only, fails it."""
+    def read(text):
+        return json.loads(text, parse_float=lambda t: ("fraction", Decimal(t).as_tuple()),
+                          parse_int=lambda t: ("integer", int(t)))
+    text = ('{"values": {"x": %s, "s": "%s", "r": {"a": [%s, "y", [], {}]}, "none": null, '
+            '"t": true}, "readings": {"f": {"value": %s, "time": %s}}, "approvals": [{"action": "pay", '
+            '"tool_input": {"\\u0416 \\"q\\"": "\\n", "amount": %s, "n": {"d": [%s]}}}]}'.replace(
+                "%s", number))
+    data = tmp_path / "data.json"
+    data.write_text(text, encoding="utf-8")
+    earlier(data)
+    once = data.read_text(encoding="utf-8")
+    assert read(once) == dict(read(text), executed={"z": "convert"})
+    earlier(data, {"tool_use_id": "y"})
+    assert read(data.read_text(encoding="utf-8")) == dict(
+        read(text), executed={"z": "convert", "y": "convert"})
+
+
+def test_the_earlier_form_writes_a_file_without_fractions_as_before(tmp_path):
+    """The layout of the file stays that of json.dumps with an indent of 1, and a value that
+    JSON or UTF-8 cannot write, NaN or a string with a lone surrogate, raises and leaves the
+    file as it was. An earlier form that writes NaN, or another layout, fails it."""
+    data = tmp_path / "data.json"
+    x = {"values": {"\u0416": "\u0416\n", "e": {}, "l": [], "n": None, "i": 5,
+                    "b": [True, [1, "2"]]},
+         "approvals": [{"action": "pay", "tool_input": {"to": "acme"}}]}
+    data.write_text(json.dumps(x), encoding="utf-8")
+    earlier(data)
+    assert data.read_text(encoding="utf-8") == json.dumps(
+        {"values": x["values"], "approvals": x["approvals"], "readings": {},
+         "executed": {"z": "convert"}}, indent=1, ensure_ascii=False)
+    for bad in ('{"values": {"x": NaN}}', '{"values": {"x": [-Infinity]}}',
+                '{"values": {"x": "\\ud800"}}'):
+        data.write_text(bad, encoding="utf-8")
+        with pytest.raises(ValueError):
+            earlier(data)
+        assert data.read_text(encoding="utf-8") == bad
+
+
+def test_the_earlier_form_an_approval_of_a_number_stays_one_of_that_number(tmp_path):
+    """The owner approves the amount 0.5, a JSON number, and another call is executed, so the
+    module writes its file. Then the call with the string "0.5" is held, the call approved is
+    allowed, and its execution takes the approval away. An earlier form that writes the
+    number as a string allows the string and holds the call approved."""
+    pay = {"to": "acme", "amount": 0.5}
+    x = Mandate(tmp_path, data={"approvals": [{"action": "pay", "tool_input": pay},
+                                              {"action": "convert", "tool_input": {}}]})
+    x.activate()
+    assert x.pre(CONVERT, "c1", "2026-11-13T09:05:00Z", {}) == (0, "")
+    x.post(CONVERT, "c1", "2026-11-13T09:05:01Z", {})
+    assert x.data()["approvals"] == [{"action": "pay", "tool_input": pay}]
+    assert x.pre(PAY, "t1", T0, dict(pay, amount="0.5")) == BLOCKED_PAY
+    assert x.pre(PAY, "t2", "2026-11-13T09:10:05Z", pay) == (0, "")
+    x.post(PAY, "t2", "2026-11-13T09:10:06Z", pay)
+    assert x.data()["approvals"] == []
+    for n, amount in enumerate((0.5, "0.5")):
+        now = f"2026-11-13T09:12:0{n}Z"
+        assert x.pre(PAY, f"u{n}", now, dict(pay, amount=amount)) == BLOCKED_PAY
+
+
+def test_the_earlier_form_one_approval_is_one_payment_after_a_late_event(tmp_path):
+    """One approval, of the amount 0.5. The operator resolves the payment as not executed,
+    another call is executed, and then the PostToolUse of the payment comes late: the operator
+    resolves it as executed, and the module takes its approval away, so no second payment is
+    allowed with it, neither of the number nor of the string. An earlier form that has made
+    the number a string leaves the approval in the file, and "0.5" is paid too."""
+    pay = {"to": "acme", "amount": 0.5}
+    x = Mandate(tmp_path, data={"approvals": [{"action": "pay", "tool_input": pay},
+                                              {"action": "convert", "tool_input": {}}]})
+    x.activate()
+    assert x.pre(PAY, "t1", T0, pay) == (0, "")
+    assert resolve(x, "t1", "--not-executed", now="2026-11-13T09:11:00Z") == (0, "")
+    assert x.pre(CONVERT, "c1", "2026-11-13T09:12:00Z", {}) == (0, "")
+    x.post(CONVERT, "c1", "2026-11-13T09:12:01Z", {})
+    x.post(PAY, "t1", "2026-11-13T09:13:00Z", pay)
+    assert list(x.state()["conflicts"]) == ["t1"]
+    assert resolve(x, "t1", "--executed", "--at", "2026-11-13T09:10:01Z",
+                   now="2026-11-13T09:14:00Z") == (0, "")
+    assert (x.data()["approvals"], x.data()["executed"]) == ([], {"c1": "convert", "t1": "pay"})
+    for n, amount in enumerate(("0.5", 0.5)):
+        now = f"2026-11-13T09:20:0{n}Z"
+        assert x.pre(PAY, f"u{n}", now, dict(pay, amount=amount)) == BLOCKED_PAY
+
+
+def test_the_earlier_form_an_execution_with_another_input_leaves_no_approval(tmp_path):
+    """The gate decided on the payment approved, another hook replaced its input, and the
+    operator resolved the call as executed. No approval has the input executed, and the module
+    cannot tell which one the call was decided on: it removes every approval of the action, so
+    the payment approved is not paid again, and keeps those of other actions. An earlier form
+    that leaves the approvals pays twice on one approval; one that removes the first of them
+    only, or those of every action, fails it too."""
+    one, two, three = ({"to": to, "amount": n}
+                       for to, n in (("acme", "1"), ("bob", "2"), ("cy", "3")))
+    convert = {"action": "convert", "tool_input": {}}
+    x = Mandate(tmp_path, data={"approvals": [{"action": "pay", "tool_input": three}, convert,
+                                              {"action": "pay", "tool_input": one}]})
+    x.activate()
+    assert x.pre(PAY, "t1", T0, one) == (0, "")
+    x.post(PAY, "t1", "2026-11-13T09:10:01Z", two)
+    assert resolve(x, "t1", "--executed", "--at", "2026-11-13T09:10:01Z",
+                   now="2026-11-13T09:11:00Z") == (0, T1_OTHER_INPUT)
+    assert x.data()["approvals"] == [convert]
+    for n, again in enumerate((one, two, three)):
+        assert x.pre(PAY, f"u{n}", f"2026-11-13T09:12:0{n}Z", again) == BLOCKED_PAY
+    assert x.pre(CONVERT, "c1", "2026-11-13T09:13:00Z", {}) == (0, "")
+
+
+def test_the_earlier_form_an_execution_removes_one_approval_of_its_input(tmp_path):
+    """Of two approvals of one input, an execution with it removes one, and keeps the approval of
+    another input and one of another action with the same input: two payments, not three. An
+    earlier form that removes every approval also when one has the input fails it, and so does
+    one that takes the approval of the other action, which stands first in the file."""
+    one, two = {"to": "acme", "amount": "1"}, {"to": "acme", "amount": "2"}
+    first, last = {"action": "convert", "tool_input": one}, {"action": "pay", "tool_input": two}
+    pay = [{"action": "pay", "tool_input": one}]
+    x = Mandate(tmp_path, data={"approvals": [first] + pay * 2 + [last]})
+    x.activate()
+    for n in (1, 2):
+        assert x.pre(PAY, f"t{n}", f"2026-11-13T09:1{n}:00Z", one) == (0, "")
+        x.post(PAY, f"t{n}", f"2026-11-13T09:1{n}:01Z", one)
+        assert x.data()["approvals"] == [first] + pay * (2 - n) + [last]
+    assert x.pre(PAY, "t3", "2026-11-13T09:13:00Z", one) == BLOCKED_PAY
+    assert x.pre(PAY, "t4", "2026-11-13T09:13:01Z", two) == (0, "")
+
+
+PAY_ARGS = dict(ACTIONS[0], args=[{"pointer": "/to", "type": "String"}])
+
+
+@pytest.mark.parametrize("args", [False, True], ids=["no args", "args"])
+@pytest.mark.parametrize("events", ["one, two", "two, one", "failure two, one", "one, failure two",
+                                    "failure one, two", "failure one, failure two"])
+def test_the_earlier_form_two_inputs_of_one_call_leave_no_approval(tmp_path, events, args):
+    """Two payments are approved, the call t1 is decided on the first, and two events of it
+    say two inputs, in one order or the other: which was executed, or whether both were, is not
+    known. The host module gets the call with the input null, also when it has taken it with
+    one of them, and takes both approvals away, so neither is paid again; the call is counted
+    once, and an approval of another action stays. With args whose pointers do not cover the
+    amount, the inputs have the same arguments: the history keeps the first, but the module gets
+    null all the same. An earlier form that ignores every fact of a call that it knows, and a gate
+    that gives the module the first of two inputs, leave an approval, and it is paid twice."""
+    one, two = {"to": "acme", "amount": "1"}, {"to": "acme", "amount": "2"}
+    convert = {"action": "convert", "tool_input": {}}
+    action = 'pay("acme")' if args else "pay"
+    x = Mandate(tmp_path, terms=f"agent MUST_NOT {action} WHEN NOT approved",
+                config={"actions": [PAY_ARGS if args else ACTIONS[0]] + ACTIONS[1:]},
+                data={"approvals": [{"action": "pay", "tool_input": i} for i in (one, two)]
+                      + [convert]})
+    x.activate()
+    assert x.pre(PAY, "t1", T0, one) == (0, "")
+    for n, event in enumerate(events.split(", ")):
+        now, given = f"2026-11-13T09:10:0{n + 1}Z", one if event.endswith("one") else two
+        if event.startswith("failure"):
+            x.failure(PAY, "t1", now, given, is_interrupt=True)
+        else:
+            x.post(PAY, "t1", now, given)
+    st = x.state()
+    if st["conflicts"] or st["unknown"]:
+        assert x.pre(PAY, "t2", "2026-11-13T09:10:30Z", two)[0] == 2
+        assert resolve(x, "t1", "--executed", "--at", "2026-11-13T09:10:02Z",
+                       now="2026-11-13T09:11:00Z")[0] == 0
+    st = x.state()
+    assert len(st["history"]) == 1 and st["conflicts"] == st["unknown"] == {}
+    own_failed = events.startswith("failure one")  # the entry then has the later input
+    first = two if events.startswith(("two", "failure")) else one
+    assert (st["history"][0]["tool_input"], st["history"][0].get("two_inputs")) == (
+        (first, True) if args or own_failed else (None, None))
+    assert (x.data()["approvals"], x.data()["executed"]) == ([convert], {"t1": "pay"})
+    if not args:  # an unknown input of an action without arguments holds nothing by itself
+        for n, again in enumerate((one, two)):
+            assert x.pre(PAY, f"u{n}", f"2026-11-13T09:12:0{n}Z", again) == BLOCKED_PAY
+    else:
+        assert x.pre(PAY, "u0", "2026-11-13T09:12:00Z", one) == BLOCKED_PAY
+
+
+@pytest.mark.parametrize("again", [True, False], ids=["a failure", "no failure"])
+@pytest.mark.parametrize("before", ["after the time", "denied", "not executed by the module",
+                                    "not executed by the operator"])
+def test_a_failure_after_an_outcome_or_the_time_and_another_input_leave_no_approval(tmp_path, before, again):
+    """The call t1 is decided on the first of two approved inputs. It is unknown by the time, or
+    recorded as not executed, when a failure comes with that input, after which it may have run,
+    and then a PostToolUse with the other: the module gets the input null, and neither approval
+    stays. An outcome answers for the failures before it: its record does not keep
+    "may_have_run", and without a new failure the other input takes its own approval alone."""
+    one, two = {"to": "acme", "amount": "1"}, {"to": "acme", "amount": "2"}
+    pays = [{"action": "pay", "tool_input": i} for i in (one, two)]
+    x = Mandate(tmp_path, terms="agent MUST_NOT pay WHEN NOT approved", data={"approvals": pays})
+    if before == "not executed by the module":
+        module = tmp_path / "host.py"
+        module.write_text((HERE / "host_example.py").read_text(encoding="utf-8") + NOT_EXECUTED,
+                          encoding="utf-8")
+        x.config["host_module"] = str(module)
+        x.write_config()
+    x.activate()
+    assert x.pre(PAY, "t1", T0, one) == (0, "")
+    if before == "denied":
+        assert x.hook("denied", "PermissionDenied", PAY, "t1", "2026-11-13T09:10:01Z", one).returncode == 0
+    elif before != "after the time":
+        x.failure(PAY, "t1", "2026-11-13T09:10:01Z", one, is_interrupt=True)
+    if before == "not executed by the operator":
+        assert x.state()["unknown"]["t1"]["may_have_run"] is True
+        assert resolve(x, "t1", "--not-executed", now="2026-11-13T09:10:02Z")[0] == 0
+    if before != "after the time":
+        assert "may_have_run" not in x.state()["not_executed"]["t1"]
+    if again:
+        x.failure(PAY, "t1", "2026-11-13T09:30:00Z", one, is_interrupt=True)
+    x.post(PAY, "t1", "2026-11-13T09:30:01Z", two)
+    assert "t1" in x.state()["conflicts"]
+    assert resolve(x, "t1", "--executed", "--at", "2026-11-13T09:30:01Z",
+                   now="2026-11-13T09:31:00Z")[0] == 0
+    assert x.data()["approvals"] == ([] if again else pays[:1])
+    assert x.state()["history"][0].get("two_inputs") is (True if again else None)
+
+
+def test_the_gate_gives_null_for_two_inputs_when_the_module_did_not_take_the_fact(tmp_path):
+    """The action has the argument /to, two inputs of the call have the same, and the module does
+    not take the fact: the conflict has the entry with the first input, and resolve gives the
+    module the fact again, with the input null as before. A gate that gives it the input of the
+    entry fails it."""
+    one, two = {"to": "acme", "amount": "1"}, {"to": "acme", "amount": "2"}
+    x = Mandate(tmp_path, terms='agent MUST_NOT pay("acme") WHEN NOT approved',
+                config={"actions": [PAY_ARGS] + ACTIONS[1:]},
+                data={"approvals": [{"action": "pay", "tool_input": i} for i in (one, two)]})
+    x.activate()
+    assert x.pre(PAY, "t1", T0, one) == (0, "")
+    x.post(PAY, "t1", "2026-11-13T09:10:01Z", two)
+    (tmp_path / "host_data.json.tmp").mkdir()  # the module cannot write its file
+    x.post(PAY, "t1", "2026-11-13T09:10:02Z", one)
+    assert list(x.state()["conflicts"]) == ["t1"] and len(x.data()["approvals"]) == 2
+    (tmp_path / "host_data.json.tmp").rmdir()
+    assert resolve(x, "t1", "--executed", "--at", "2026-11-13T09:10:02Z",
+                   now="2026-11-13T09:11:00Z") == (0, "")
+    assert (x.data()["approvals"], x.data()["executed"]) == ([], {"t1": "pay"})
+
+
+def test_the_earlier_form_takes_a_fact_once(tmp_path):
+    """Of two approvals of one input, a fact given twice takes one away; the same fact with the
+    input null, as after another input of the call, takes the other too, and the call stays
+    counted once. An earlier form that takes a fact it knows again fails it."""
+    data = tmp_path / "data.json"
+    a, b = ({"action": action, "tool_input": {"q": 1}} for action in ("convert", "pay"))
+    data.write_text(json.dumps({"approvals": [a, a, b]}), encoding="utf-8")
+    for given, left in (({"q": 1}, [a, b]), ({"q": 1}, [a, b]), (None, [b]), (None, [b])):
+        earlier(data, {"tool_input": given})
+        x = json.loads(data.read_text(encoding="utf-8"))
+        assert (x["approvals"], x["executed"]) == (left, {"z": "convert"})
+
+
+@pytest.mark.parametrize("approved, called, same", [
+    ("1", "true", False), ("true", "1", False), ("0.1", "0.1", True), ("0.10", "0.1", True),
+    ("1", "1.0", True), ("0.1", '"0.1"', False), ("1", '"1"', False), ("null", "false", False)])
+def test_the_earlier_form_compares_inputs_by_their_json_values(tmp_path, approved, called, same):
+    """An approval names a call whose input has the same JSON value: a number by its decimal
+    value, never a truth value or a string; and the execution takes it away by the same rule.
+    An earlier form that compares with == of Python, where true is 1 and the Decimal 0.1 is not
+    the float 0.1, fails it."""
+    data = tmp_path / "data.json"
+    data.write_text('{"approvals": [{"action": "convert", "tool_input": {"q": %s}}, '
+                    '{"action": "convert", "tool_input": {"q": "other"}}]}' % approved)
+    import host_example
+    options = {"data_file": str(data), "approval": "ok"}
+    call = {"action": "convert", "tool_input": {"q": json.loads(called)}}
+    assert host_example.answers(call, None, {"ok": {"stale": "none"}}, options) == {"ok": same}
+    earlier(data, call)
+    left = json.loads(data.read_text(encoding="utf-8"))["approvals"]
+    assert left == ([{"action": "convert", "tool_input": {"q": "other"}}] if same else [])
+
+
+def test_the_earlier_form_replaces_its_file_whole(tmp_path):
+    """The module writes a new file beside data_file and renames it, so a reader that has the old
+    one open reads it whole, and no file is left beside it. An earlier form that writes in place
+    fails it."""
+    data = tmp_path / "data.json"
+    data.write_text('{"values": {"x": 0.5}}', encoding="utf-8")
+    with open(data, encoding="utf-8") as old:
+        earlier(data)
+        assert old.read() == '{"values": {"x": 0.5}}'
+    assert "executed" in json.loads(data.read_text(encoding="utf-8"))
+    assert [f.name for f in tmp_path.iterdir()] == ["data.json"]
+
+
+@pytest.mark.parametrize("args", [False, True], ids=["no args", "args"])
+def test_the_example_two_inputs_before_the_fact(tmp_path, args):
+    """The example: A1 of INV-1, A2 of INV-2 and A3 of INV-3 stand, t1 is decided on INV-1, and
+    a PostToolUse of it with INV-2 comes before the one with INV-1. Which was executed is not
+    known: the module gets the input null, spends every approval of the tool, and has no total
+    of that day; with args whose pointer is the payee, which both invoices have, too. The next
+    day a new approval is enough. An example that spends only the approval of INV-1 leaves A2,
+    and INV-2 is paid again the next day; a gate that gives the module one of the two inputs
+    lets INV-3 through on a total that has one of the two."""
+    x = Example(tmp_path, approvals=[approval(f"A{n}", INVOICE[n], "2026-11-13T23:52:00Z")
+                                     for n in (1, 2, 3)])
+    if args:
+        text = x.spec.read_text(encoding="utf-8")
+        x.spec.write_text(text.replace("agent MUST_NOT pay WHEN",
+                                       f'agent MUST_NOT pay("{PAYEE_A}") WHEN'), encoding="utf-8")
+        for a in x.config["actions"]:
+            if a["tool_name"] == PAY:
+                a["args"] = [{"pointer": "/to", "type": "String"}]
+        x.config["state_dir"] = str(tmp_path / "state2")
+        x.state_dir = tmp_path / "state2"
+        x.write_config()
+        assert x.run(["activate"], now=ACT).returncode == 0
+    assert x.decide(PAY, "t1", "2026-11-13T23:55:00Z", INVOICE[1])[:2] == (0, [])
+    x.post(PAY, "t1", "2026-11-13T23:55:01Z", INVOICE[2])
+    x.post(PAY, "t1", "2026-11-13T23:55:02Z", INVOICE[1])
+    assert x.state()["conflicts"] == x.state()["unknown"] == {}
+    assert x.state()["history"][0]["tool_input"] == (INVOICE[2] if args else None)
+    assert x.executions()["executed"]["t1"]["tool_input"] is None and x.standing() == []
+    x.add(approval("B3", INVOICE[3], "2026-11-13T23:55:30Z"))
+    assert x.decide(PAY, "t2", "2026-11-13T23:56:00Z", INVOICE[3])[:2] == (2, [5])
+    assert x.decide(PAY, "t3", "2026-11-14T00:00:30Z", INVOICE[2])[:2] == (2, [2])
+    assert x.decide(PAY, "t4", "2026-11-14T00:00:40Z", INVOICE[3])[:2] == (0, [])
+
+
+@pytest.mark.parametrize("effect", [False, True], ids=["resolve", "resolve and record-effect"])
+def test_the_example_another_input_after_the_fact(tmp_path, effect):
+    """The example, not its earlier form: A1 of INV-1 and A2 of INV-2 stand, t1 is decided and
+    executed with INV-1, and then a PostToolUse of t1 with INV-2 comes. The module took the call
+    with INV-1; resolve gives it the fact again with the input null, and it spends A2 too, so
+    INV-2 is not paid again; the execution stays one. The total of the day has INV-1 alone, as
+    the conflict says, until record-effect gives INV-2: then INV-3 is over the limit of 0.02. An
+    example that ignores every fact it has taken leaves A2, and INV-2 is paid again."""
+    x = Example(tmp_path, limit="0.02", approvals=[approval(f"A{n}", INVOICE[n]) for n in (1, 2)])
+    assert x.decide(PAY, "t1", T0, INVOICE[1])[:2] == (0, [])
+    x.post(PAY, "t1", "2026-11-13T09:10:01Z", INVOICE[1])
+    x.post(PAY, "t1", "2026-11-13T09:10:20Z", INVOICE[2])
+    assert x.state()["conflicts"]["t1"]["why"].endswith(T1_ONE_INPUT) and x.standing() == ["A2"]
+    assert resolve(x, "t1", "--executed", "--at", "2026-11-13T09:10:20Z",
+                   now="2026-11-13T09:11:00Z")[0] == 0
+    assert x.ledger()["taken"] == ["t1"] and x.ledger()["spent"] == {"A1": "t1", "A2": "t1"}
+    assert x.executions()["executed"]["t1"]["tool_input"] == INVOICE[1]
+    if effect:
+        (tmp_path / "effect.json").write_text(json.dumps(INVOICE[2]), encoding="utf-8")
+        assert x.command("record-effect", "e1", "--tool", PAY, "--input",
+                         str(tmp_path / "effect.json"), now="2026-11-13T09:11:20Z")[0] == 0
+    assert x.decide(PAY, "t2", "2026-11-13T09:12:00Z", INVOICE[2])[0] == 2
+    x.add(approval("B3", INVOICE[3], "2026-11-13T09:12:01Z"))
+    assert x.decide(PAY, "t3", "2026-11-13T09:12:10Z", INVOICE[3])[:2] == (
+        (2, [5]) if effect else (0, []))
+
+
+@pytest.mark.parametrize("how", ["a payment without an approval", "record-effect"])
+def test_the_earlier_form_an_execution_without_an_approval_costs_those_of_its_action(tmp_path, how):
+    """The price of the rule: a payment that the monitors allow without an approval, and an
+    effect recorded by the operator, take the standing approval of another payment away; the
+    payment is held until the owner approves it anew, and then allowed. An action without any
+    approval in the file, here convert, is allowed and takes none of another action. An earlier
+    form that raises an exception for such an execution holds every action for good."""
+    small, big = {"to": "acme", "amount": "1"}, {"to": "acme", "amount": "900"}
+    x = Mandate(tmp_path, terms="agent MUST_NOT pay WHEN strict AND NOT approved;\n"
+                                "  agent MUST_NOT convert WHEN stopped",
+                factors="approved : Boolean METADATA,\n  strict : Boolean METADATA,\n"
+                        "  stopped : Boolean METADATA",
+                data={"approvals": [{"action": "pay", "tool_input": big}],
+                      "values": {"strict": False, "stopped": False}})
+    x.activate()
+    assert x.pre(CONVERT, "c1", "2026-11-13T09:05:00Z", {}) == (0, "")
+    x.post(CONVERT, "c1", "2026-11-13T09:05:01Z", {})
+    assert x.data()["approvals"] == [{"action": "pay", "tool_input": big}]
+    if how == "record-effect":
+        (tmp_path / "effect.json").write_text(json.dumps(small), encoding="utf-8")
+        assert x.command("record-effect", "e1", "--tool", PAY, "--input",
+                         str(tmp_path / "effect.json"), now=T0)[0] == 0
+    else:
+        assert x.pre(PAY, "t1", T0, small) == (0, "")
+        x.post(PAY, "t1", "2026-11-13T09:10:01Z", small)
+    data = x.data()
+    assert data["approvals"] == [] and x.state()["conflicts"] == {}
+    x.set_data(dict(data, values={"strict": True, "stopped": False}))
+    assert x.pre(PAY, "t2", "2026-11-13T09:12:00Z", big) == BLOCKED_PAY
+    x.set_data(dict(x.data(), approvals=[{"action": "pay", "tool_input": big}]))
+    assert x.pre(PAY, "t3", "2026-11-13T09:13:00Z", big) == (0, "")
+
+
+def test_the_earlier_form_gives_the_same_values_after_it_has_written_its_file(tmp_path):
+    """The answers for a Decimal, an Integer, a String and a reading are the same before and
+    after the module has written its file, so each decision stays: 1e2 stays a value of a
+    Decimal, and a number is no value of a String, nor 5e0 of an Integer. An earlier form that
+    writes a number as a string holds the Decimal 1e2 for good and allows the String 1.5."""
+    import host_example
+    data = tmp_path / "data.json"
+    data.write_text('{"values": {"d": 1e2, "s": 1.5, "i": 5e0, "p": "1.5"}, '
+                    '"readings": {"f": {"value": 0.0000001, "time": 1763026500.5}}}')
+    kinds = {"d": "decimal", "s": "string", "i": "int", "p": "string", "f": "decimal"}
+    factors = {k: {"stale": "block" if k == "f" else "none"} for k in kinds}
+
+    def typed():
+        out = {}
+        for k, a in host_example.answers(None, None, factors, {"data_file": str(data)}).items():
+            try:
+                out[k] = triel_host.typed(("prim", kinds[k]), getattr(a, "value", a), k)
+            except triel_host.HostError:
+                out[k] = "held"
+            out[k + " time"] = triel_host.seconds(a.time) if k == "f" else None
+        return out
+    before = typed()
+    assert [before[k] for k in kinds] == [{"dec": "100.0"}, "held", "held", {"str": "1.5"},
+                                          {"dec": "0.0000001"}]
+    earlier(data)
+    assert typed() == before
+
+
 def test_the_example_an_execution_with_another_input_spends_the_approval_of_that_input(tmp_path):
     """The gate decided on INV-1 (A1 chosen); PostToolUse came with the input of INV-2, and
     the operator resolved the call as executed with that input. The execution spends A1
@@ -3079,8 +3501,8 @@ T1_OTHER_INPUT = ("the call t1 was executed with another input than the one deci
                   "its entry are not known")
 T1_NO_INPUT = ("the input with which the call t1 was executed is not known; the data of its entry "
                "are not known")
-T1_ONE_INPUT = ("the host module took the call t1 with one input; if it keeps a total of its own, "
-                "give it the other with gate.py record-effect after resolve")
+T1_ONE_INPUT = ("the host module took the call t1 with one input; if it keeps a total or approvals "
+                "of its own, give it the other with gate.py record-effect after resolve")
 
 
 def test_resolve_with_marks_a_pending_call_executed(m):
@@ -4242,9 +4664,10 @@ def test_hash_spending(tmp_path):
     """executed spends by the same match: the chosen approval; without a choice, every
     standing approval by hash whose digest is that of the executed input. An executed
     input that has no digest, or is not an object, spends no approval by hash, since none
-    could be chosen for it, as the input None spends only the chosen approval (D4).
-    A module that spends an approval by hash for an executed input that has no digest fails
-    it."""
+    could be chosen for it. The input None is not known: every standing approval of the tool
+    is spent, chosen or not, also for a call that is taken, and none of another tool. A module
+    that spends an approval by hash for an executed input that has no digest fails it, and so
+    does one that leaves an approval of the tool after the input None."""
     opts = hash_options()
     hex2 = ahash().action_hash(PAY, INVOICE[2], opts)
     x = HashDirect(tmp_path / "a", opts, approvals=[hash_approval("A1", HEX_1),
@@ -4261,17 +4684,26 @@ def test_hash_spending(tmp_path):
         hash_approval("A4", HEX_1, tool=CONVERT)])
     z.take("t1", NO_DIGEST, "2026-11-13T09:10:01Z")
     assert z.file("ledger_file")["spent"] == {"A3": "t1"}
-    w = HashDirect(tmp_path / "d", opts, approvals=[hash_approval("A1", HEX_1),
-                                                    hash_approval("A2", hex2)])
+    w = HashDirect(tmp_path / "d", opts, approvals=[
+        hash_approval("A1", HEX_1), hash_approval("A2", hex2), approval("A3", INVOICE[3]),
+        hash_approval("A4", HEX_1, tool=CONVERT)])
     assert w.approval_of(INVOICE[1])[0] is True
     w.take("t1", None, "2026-11-13T09:10:01Z")
-    assert w.file("ledger_file")["spent"] == {"A1": "t1"}
+    assert w.file("ledger_file")["spent"] == {"A1": "t1", "A2": "t1", "A3": "t1"}
+    u = HashDirect(tmp_path / "f", opts, approvals=[hash_approval("A1", HEX_1),
+                                                    hash_approval("A2", hex2)])
+    assert u.approval_of(INVOICE[1])[0] is True
+    for given, spent in ((INVOICE[1], {"A1": "t1"}), (INVOICE[2], {"A1": "t1"}),
+                         (None, {"A1": "t1", "A2": "t1"}), (None, {"A1": "t1", "A2": "t1"})):
+        u.take("t1", given, "2026-11-13T09:10:01Z")
+        assert (u.file("ledger_file")["spent"], u.file("ledger_file")["taken"]) == (spent, ["t1"])
     v = HashDirect(tmp_path / "e", opts, approvals=[
         hash_approval("A1", HEX_1), hash_approval("A2", hex2),
         hash_approval("A5", written_digest(b"[]", None, "hex"))])
-    v.take("t1", None, "2026-11-13T09:10:01Z")
-    v.take("t2", [], "2026-11-13T09:10:02Z")
+    v.take("t1", [], "2026-11-13T09:10:01Z")
     assert v.file("ledger_file")["spent"] == {}
+    v.take("t2", None, "2026-11-13T09:10:02Z")
+    assert v.file("ledger_file")["spent"] == {"A1": "t2", "A2": "t2", "A5": "t2"}
 
 
 def hash_example(tmp, approvals_of, limit="0.05", payees=(PAYEE_A,), opts=None):
@@ -4686,8 +5118,8 @@ OTHER_SAID = ("the call c1 was executed with another input than the one decided;
               "entry are not known")
 NONE_SAID = ("the input with which the call c1 was executed is not known; the data of its entry "
              "are not known")
-ONE_SAID = ("the host module took the call c1 with one input; if it keeps a total of its own, give "
-            "it the other with gate.py record-effect after resolve")
+ONE_SAID = ("the host module took the call c1 with one input; if it keeps a total or approvals of "
+            "its own, give it the other with gate.py record-effect after resolve")
 TWO_SAID = NONE_SAID + "\n" + ONE_SAID
 IN_HISTORY = "a PostToolUse came for a call already in the history"
 PAIRS = [pytest.param(OTHER, True, id="another input"),
@@ -5339,7 +5771,8 @@ def test_r1_the_operator_gives_the_input_of_two_with_the_same_arguments(tmp_path
     """R1, --input FILE with two inputs whose arguments are the same: the gate has an input for
     the entry (the first), and --input is taken all the same, since two inputs came; the entry
     and the fact have the input of FILE, and resolve prints the first sentence. A gate that
-    takes --input only for a call whose input it does not have refuses it, and fails here."""
+    takes --input only for a call whose input it does not have refuses it, and fails here, and
+    so does one that gives the host module null for two inputs also then."""
     import test_gate_args as A
     x = A.Mandate(tmp_path, "agent MUST_NOT transfer(2) WHEN to_2 >= 1;\n"
                   "  agent MUST_NOT transfer(1) WHEN to_1 >= 9", A.COUNTS)
@@ -5355,6 +5788,8 @@ def test_r1_the_operator_gives_the_input_of_two_with_the_same_arguments(tmp_path
               now="2026-11-13T11:00:00Z")
     assert (r.returncode, r.stderr) == (0, OTHER_SAID + "\n")
     assert x.state()["history"][0]["tool_input"] == given
+    facts = (tmp_path / "facts.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [json.loads(f)["tool_input"] for f in facts] == [given]
     r = x.hook("pre", "PreToolUse", A.TRANSFER, "c2", "2026-11-13T11:10:00Z", {"amount": 2})
     assert r.returncode == 0, r.stderr
 

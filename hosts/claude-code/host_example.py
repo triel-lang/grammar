@@ -25,7 +25,8 @@ module has neither: README.md, "The host module"):
       without a value. The gate may give the same fact twice; each file
       that the module writes remembers the tool_use_ids it has taken, and a
       fact given again adds only what a file does not have yet, except the
-      time of execution, which follows the last fact. It returns None, the
+      time of execution, which follows the last fact, and the input None, which
+      takes the standing approvals away again. It returns None, the
       fact taken: a host module may also answer {"outcome": "not_executed"}
       (README.md, "The outcome of a call"), which this one never does.
 
@@ -126,8 +127,12 @@ or the call was executed with another input than that of the chosen approval,
 every standing approval of the tool and the input of the fact is spent too
 (for an approval with action_hash: whose action_hash is the digest of that
 input; an input that has no digest or is not an object spends none, since no
-approval with action_hash could be chosen for it, as the input None spends only
-the approval chosen).
+approval with action_hash could be chosen for it). For the input None, every
+standing approval of the tool is spent, since it may be that of any of them,
+also when the tool_use_id is taken: another input came for that call.
+An older copy of the gate or of this module spent fewer approvals for such a call:
+before the next call, the operator takes every approval out of approvals_file, and the
+owner approves anew, with a new id, what is not executed yet.
 The ids spent and the tool_use_id are written in one replacement of the file.
 Then, in executions_file, the call with its time E, or, for a tool_use_id that
 is there, the time of the last fact. executed reads approvals_file, ledger_file
@@ -149,13 +154,23 @@ The earlier form, without the keys above:
      "approvals": [{"action": A, "tool_input": {...}}],
      "executed":  {TOOL_USE_ID: ACTION}}
   executed removes the approval of the call, counts the call, and ignores a
-  fact whose tool_use_id is known; for a fact with the input None it removes
-  every approval of the action, since it cannot tell which one the call had;
-  it reads, changes and replaces the whole file. The host changes the file only while no call is pending (gate.py
-  status), or under a lock of its own that this module takes too. In this
-  form answers reads the file without catching an error: a file that cannot
-  be read raises, and the gate holds the call, since under DEFAULT or PRESENT
-  a factor without a value could allow it.
+  fact whose tool_use_id is known, but not one with the input None: another input
+  came for that call, which stays counted once. For a fact with the input None, or
+  with an input that no approval of the action has, it removes every approval of the
+  action, since it cannot tell which one the call had. So an action that needed
+  no approval, and an effect of gate.py record-effect, take the standing
+  approvals of their action away too, and the owner approves anew;
+  it reads, changes and replaces the whole file, in which each number stays the
+  number it is, digit for digit. An older copy of this module wrote a number with
+  a fraction or an exponent as a string, 0.5 as "0.5", and could leave the
+  approval of a payment that was executed: before the next call, the host takes
+  every approval out of a file that such a copy has written and writes its other
+  numbers anew, and the owner approves anew what is not executed yet. The host changes
+  the file only while no call is pending (gate.py status), or under a lock of
+  its own that this module takes too. In this form answers reads the file
+  without catching an error: a file that cannot be read raises, and the gate
+  holds the call, since under DEFAULT or PRESENT a factor without a value could
+  allow it.
 
 In both forms, a factor without MAX_AGE that is not in values has no value; a
 factor with MAX_AGE that is not in readings has no new reading.
@@ -313,11 +328,14 @@ def _time(t):
 
 
 def _write(path, data):
+    _replace(path, json.dumps(data, default=str, indent=1, ensure_ascii=False, allow_nan=False))
+
+
+def _replace(path, text):
     """Replace the file whole. A value that JSON or UTF-8 cannot write, a number that
     is not finite or a string with a lone surrogate, raises before the file is
     opened, and the file stays as it was."""
-    raw = json.dumps(data, default=str, indent=1, ensure_ascii=False,
-                     allow_nan=False).encode("utf-8")
+    raw = text.encode("utf-8")
     tmp = path + ".tmp"
     with open(tmp, "wb") as f:
         f.write(raw)
@@ -556,7 +574,7 @@ def _executed(fact, options):
     tid = fact["tool_use_id"]
     hashing = _hashing(options)
     ledger = _ledger(options)
-    if tid not in ledger["taken"]:
+    if tid not in ledger["taken"] or fact["tool_input"] is None:
         approvals, _ = _channel(options, hashing)
         tool, done = fact["tool_name"], fact["tool_input"]
         # Only an object has a digest here, as in _approval; an input without one
@@ -564,20 +582,20 @@ def _executed(fact, options):
         digest = _digest(hashing, tool, done) if hashing and isinstance(done, dict) else None
 
         def of(a):  # an approval of the tool and the input that were executed
-            if a["tool"] != tool:
-                return False
+            if a["tool"] != tool or done is None:
+                return a["tool"] == tool  # an unknown input may be that of any of them
             if "tool_input" in a:
                 return _same_input(a["tool_input"], done)
             return digest is not None and a["action_hash"] == digest
         chosen = ledger["selected"].get(tid)
         ids = [chosen] if chosen is not None else []
-        if chosen is None or not any(a["id"] == chosen and of(a) for a in approvals):
-            # No choice, or the call was executed with another input than the one
+        if None in (chosen, done) or not any(a["id"] == chosen and of(a) for a in approvals):
+            # No choice, or the call was executed with an unknown input or another one than
             # decided on: every standing approval of the executed input is spent too.
             ids += [a["id"] for a in approvals if of(a) and a["id"] not in ledger["spent"]]
         for i in ids:
             ledger["spent"].setdefault(i, tid)
-        ledger["taken"].append(tid)
+        ledger["taken"] += [] if tid in ledger["taken"] else [tid]
         _write(options["ledger_file"], ledger)  # the ids spent and the fact taken, at once
     ex = _executions(options)
     e = seconds(fact["time"])
@@ -600,6 +618,22 @@ def _read(options):
     for k in ("values", "readings", "approvals", "executed"):
         data.setdefault(k, [] if k == "approvals" else {})
     return data
+
+
+def _text(x, line="\n"):
+    """The data of the file as JSON, laid out as _write lays a file out, with each Decimal,
+    a number that the file has with a fraction or an exponent, as that number and never
+    as a string: the approval of the amount 0.5 is no approval of the amount "0.5". 5e0, a
+    Decimal without a fraction, is written with an exponent, so that it stays no integer."""
+    if isinstance(x, Decimal):
+        s = str(x)
+        return s if "." in s or "E" in s else s + "E+0"
+    if isinstance(x, dict) and x:
+        return "{" + ",".join(f"{line} {json.dumps(k, ensure_ascii=False)}: {_text(v, line + ' ')}"
+                              for k, v in x.items()) + line + "}"
+    if isinstance(x, list) and x:
+        return "[" + ",".join(f"{line} {_text(v, line + ' ')}" for v in x) + line + "]"
+    return json.dumps(x, ensure_ascii=False, allow_nan=False)
 
 
 def _approved(data, call):
@@ -631,7 +665,7 @@ def _answers_earlier(call, factors, options):
 
 def _executed_earlier(fact, options):
     data = _read(options)
-    if fact["tool_use_id"] in data["executed"]:
+    if fact["tool_use_id"] in data["executed"] and fact["tool_input"] is not None:
         return
     data["executed"][fact["tool_use_id"]] = fact["action"]
     if fact["tool_input"] is None:  # the input is unknown: no approval of the action stays
@@ -641,4 +675,6 @@ def _executed_earlier(fact, options):
             if a.get("action") == fact["action"] and _same_input(a.get("tool_input"), fact["tool_input"]):
                 del data["approvals"][i]
                 break
-    _write(options["data_file"], data)
+        else:  # no approval has this input: which one the call was decided on is not known
+            data["approvals"] = [a for a in data["approvals"] if a.get("action") != fact["action"]]
+    _replace(options["data_file"], _text(data))

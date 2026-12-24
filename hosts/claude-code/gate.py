@@ -1969,7 +1969,7 @@ def settle_unknown(cfg, st, h, only=None):
             del st["unknown"][tid]
             why = "the host module: " + (said or "the call was not executed")
             x = {k: v for k, v in rec.items()
-                 if k != "why" and (k != "post_input" or "answered" in rec)}
+                 if k not in ("why", "may_have_run") and (k != "post_input" or "answered" in rec)}
             st["not_executed"][tid] = dict(x, why=why)
             later(h, event="not executed", tool_use_id=tid, tool_name=rec["tool_name"], why=why)
             continue
@@ -2063,8 +2063,8 @@ def judge(cfg, code, out, err, trace, pair):
 OTHER_INPUT = ("the call {} was executed with another input than the one decided; the data of its "
                "entry are not known")
 NO_INPUT = "the input with which the call {} was executed is not known; the data of its entry are not known"
-ONE_INPUT = ("the host module took the call {} with one input; if it keeps a total of its own, "
-             "give it the other with gate.py record-effect after resolve")
+ONE_INPUT = ("the host module took the call {} with one input; if it keeps a total or approvals of "
+             "its own, give it the other with gate.py record-effect after resolve")
 FAILURE_AFTER_NOT_EXECUTED = ("a PostToolUseFailure with another input came for a call recorded as "
                               "not executed")
 
@@ -2126,9 +2126,12 @@ def unknown_data(cfg, st, tid, x, inputs, h):
     """A call in the history for which another input came (a PostToolUse, a
     PostToolUseFailure after which it may have run, or a mark): its entry x gets
     the input of merged_input of its own input and the others, and loses the
-    summands (without_summands); the journal has the event "data not known".
-    Returns the sentence."""
-    x["tool_input"], _ = merged_input(cfg, x, [x["tool_input"]] + inputs)
+    summands (without_summands); the journal has the event "data not known". An
+    entry that keeps the first of two inputs has "two_inputs": true, so that the
+    host module gets the input null (resolve). Returns the sentence."""
+    x["tool_input"], two = merged_input(cfg, x, [x["tool_input"]] + inputs)
+    if two and x["tool_input"] is not None:
+        x["two_inputs"] = True
     x["data"] = without_summands(st, x["data"])
     said = NO_INPUT.format(tid)
     later(h, event="data not known", tool_use_id=tid, why=said)
@@ -2352,27 +2355,34 @@ def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
 def unknown_by_failure(st, tid, rec, why, hook, h):
     """A pending call becomes unknown by a PostToolUseFailure after which it may
     have run; with another input than that of PreToolUse, the record keeps it as
-    post_input (the host module is then not asked: settle_unknown)."""
+    post_input (the host module is then not asked: settle_unknown); with that input
+    it has "may_have_run": true, so that the host module gets the input null when a
+    later event has another one (execute)."""
     x = dict(rec, why=why)
     more = {}
     if canonical(hook.get("tool_input")) != canonical(rec["tool_input"]):
         x["post_input"] = more["post_input"] = hook.get("tool_input")
+    else:
+        x["may_have_run"] = True
     st["unknown"][tid] = x
     later(h, event="unknown", tool_use_id=tid, tool_name=rec["tool_name"], why=why, **more)
 
 
 def late_failure(cfg, st, tid, rec, where, hook, h) -> bool:
     """A PostToolUseFailure after which the call may have run, for a call that is not
-    pending, with another input than the one known; False, and nothing changes, for
-    an equal input and for a call without a record. Of an unknown call: the record
-    keeps the input as post_input, or null when it has another post_input; its why
-    stays. Of a call recorded as not executed: it becomes unknown again, with the
+    pending, with another input than the one known; False for a call without a record,
+    and for an equal input: then the record of an unknown call and of one recorded as
+    not executed only gets "may_have_run": true (execute). Of an unknown call: the
+    record keeps the input as post_input, or null when it has another post_input; its
+    why stays. Of a call recorded as not executed: it becomes unknown again, with the
     input as post_input, or null when its record keeps the input of an answer with
     an error (answered): two inputs. Of a call in the history: its entry loses its data
     (unknown_data), and a conflict says that the host module took one input."""
     given = hook.get("tool_input")
     if where == "unknown":
         if canonical(given) == canonical(rec.get("post_input", rec["tool_input"])):
+            if "post_input" not in rec:
+                rec["may_have_run"] = True
             return False
         rec["post_input"] = None if "post_input" in rec else given
         later(h, event="failure with another input", tool_use_id=tid, tool_name=rec["tool_name"],
@@ -2380,6 +2390,7 @@ def late_failure(cfg, st, tid, rec, where, hook, h) -> bool:
         return True
     if where == "not_executed":
         if canonical(given) == canonical(rec["tool_input"]):
+            rec["may_have_run"] = True
             return False
         del st["not_executed"][tid]
         x = {k: v for k, v in rec.items() if k != "why"}
@@ -2418,10 +2429,14 @@ def execute(cfg, st, tid, rec, executed_at, tool_input, h, may_not=False, inputs
     post_input of the record, when it has one, and tool_input. With one input,
     another one than that of the record, the entry loses the summands of the
     totals (without_summands) when the record has data, and the journal has the
-    event "data not known" with OTHER_INPUT. With two inputs the entry and the
-    fact have the input of merged_input (null, or the first one), the entry loses
+    event "data not known" with OTHER_INPUT. With two inputs the entry has the
+    input of merged_input (null, or the first one, and then "two_inputs": true),
+    the fact has null, since which one was executed is not known, the entry loses
     the summands, also when one of them is the input decided, and the journal has
-    NO_INPUT, as for one input that is null. given, the input of resolve --input,
+    NO_INPUT, as for one input that is null. When the record has "may_have_run" (a
+    failure with the input decided, after which the call may have run) and the one
+    input is another, the entry keeps it with "two_inputs": true and the fact has
+    null too. given, the input of resolve --input,
     takes the place of an input that is not known, with OTHER_INPUT. Returns the
     sentence of the journal, or None."""
     from decimal import Decimal
@@ -2429,6 +2444,10 @@ def execute(cfg, st, tid, rec, executed_at, tool_input, h, may_not=False, inputs
     if inputs is None:
         inputs = ([rec["post_input"]] if "post_input" in rec else []) + [tool_input]
     tool_input, two = merged_input(cfg, rec, inputs)
+    # A failure with the input decided, and then another input: which of them the call ran
+    # with, or whether it ran with both, is not known.
+    apart = given is None and (two or (rec.get("may_have_run") is True and
+                                       canonical(tool_input) != canonical(rec["tool_input"])))
     data, said = rec["data"], None
     if given is not None:  # the operator answers for the input
         tool_input = given
@@ -2445,7 +2464,8 @@ def execute(cfg, st, tid, rec, executed_at, tool_input, h, may_not=False, inputs
     t = triel_host.decision_time(decided)
     e = triel_host.execution_time(decided, executed_at)
     fact = {"tool_use_id": tid, "tool_name": rec["tool_name"], "subject": rec["subject"],
-            "action": rec["action"], "tool_input": tool_input, "time": moment(Decimal(e))}
+            "action": rec["action"], "tool_input": None if apart else tool_input,
+            "time": moment(Decimal(e))}
     if "mapped" in rec:
         fact["mapped"] = json_copy(rec["mapped"])
     if rec.get("effect") is True:
@@ -2462,6 +2482,8 @@ def execute(cfg, st, tid, rec, executed_at, tool_input, h, may_not=False, inputs
         st["history"][-1]["mapped"] = rec["mapped"]
     if rec.get("effect") is True:  # an effect that was not a call (record-effect)
         st["history"][-1]["effect"] = True
+    if apart and tool_input is not None:  # it keeps one of two inputs
+        st["history"][-1]["two_inputs"] = True
     flag = e - t > cfg["execution_delay_flag_seconds"]
     later(h, event="executed", tool_use_id=tid, tool_name=rec["tool_name"], T=iso(t), E=iso(e),
           delay_flagged=flag)
@@ -2512,7 +2534,7 @@ def module_says(said) -> str:
 def not_executed(st, tid, rec, why, h):
     """The call tid is not executed: its record rec, without why and post_input,
     under not_executed with the reason why, and the line not executed."""
-    x = {k: v for k, v in rec.items() if k not in ("why", "post_input")}
+    x = {k: v for k, v in rec.items() if k not in ("why", "post_input", "may_have_run")}
     st["not_executed"][tid] = dict(x, why=why)
     later(h, event="not executed", tool_use_id=tid, tool_name=rec["tool_name"], why=why)
 
@@ -2746,7 +2768,8 @@ def resolve(cfg, args, h) -> int:
         def fact_of(x):
             e = triel_host.execution_time(Decimal(x["decided"]), Decimal(x["executed"]))
             fact = {"tool_use_id": tid, "tool_name": x["tool_name"], "subject": x["subject"],
-                    "action": x["action"], "tool_input": x["tool_input"],
+                    "action": x["action"],
+                    "tool_input": None if x.get("two_inputs") is True else x["tool_input"],
                     "time": moment(Decimal(e))}
             if "mapped" in x:
                 fact["mapped"] = json_copy(x["mapped"])
@@ -2903,6 +2926,7 @@ def resolve(cfg, args, h) -> int:
                 raise refused_by_the_module()
         elif where != "not_executed":
             del st[where][tid]
+            rec.pop("may_have_run", None)
             st["not_executed"][tid] = dict(rec, why="resolve --not-executed")
             later(h, event="not executed", tool_use_id=tid, why="resolve --not-executed")
         done()
