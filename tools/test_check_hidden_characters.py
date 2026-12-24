@@ -41,7 +41,7 @@ KINDS = {
     "unassigned": (0x0378,),
     "outside the Basic Multilingual Plane": (0xE0001, 0x1D173),
     "invisible printable": (0x034F, 0x115F, 0x1160, 0x17B4, 0x180B, 0x180F, 0x2800, 0x3164, 0xFE00, 0xFE0F,
-                            0xFFA0, 0xE0100, 0xE01EF),
+                            0xFFA0, 0xFFFC, 0x13441, 0x13442, 0x16FE4, 0x1D159, 0xE0100, 0xE01EF),
 }
 ALL = [cp for cps in KINDS.values() for cp in cps]
 # In a name, TAB, LF and CR are hidden too; no name can hold U+0000.

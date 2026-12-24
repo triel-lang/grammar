@@ -198,12 +198,12 @@ LITERAL_TYPES = {"int": "number", "dec": "number", "bool": ["prim", "bool"],
                  "str": ["prim", "string"], "time": ["prim", "datetime"]}
 ISO_UTC = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 # The printable characters that show nothing or blank space, which str.isprintable
-# accepts: the code points of the property Default_Ignorable_Code_Point of Unicode
-# 15.0.0 that are printable, and U+2800 BRAILLE PATTERN BLANK. Pairs (first, last),
-# inclusive (formal/core/CORE.md, section 10.6, further rejections).
-INVISIBLE_CHARACTERS = ((0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180D),
-                        (0x180F, 0x180F), (0x2800, 0x2800), (0x3164, 0x3164), (0xFE00, 0xFE0F),
-                        (0xFFA0, 0xFFA0), (0xE0100, 0xE01EF))
+# accepts: the code points of the property Default_Ignorable_Code_Point of Unicode 15.0.0
+# that are printable, and the six that stand for a blank or for something that is not in the
+# text. Pairs (first, last), inclusive (formal/core/CORE.md, section 10.6, further rejections).
+INVISIBLE_CHARACTERS = ((0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180D), (0x180F, 0x180F),
+                        (0x2800, 0x2800), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xFFFC, 0xFFFC),
+                        (0x13441, 0x13442), (0x16FE4, 0x16FE4), (0x1D159, 0x1D159), (0xE0100, 0xE01EF))
 # Every character but TAB, LF and printable ASCII: the only ones that can be hidden.
 MAYBE_HIDDEN = re.compile(r"[^\t\n\x20-\x7e]")
 

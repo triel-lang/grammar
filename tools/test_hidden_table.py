@@ -22,6 +22,7 @@ is written by its code point (chr), so that the file holds none.
 """
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -41,8 +42,8 @@ from triel_to_core import (HIDDEN_NAMES, HIDDEN_TABLE, HIDDEN_UNICODE, MARK_CLAS
 
 # Unicode 15.0.0: the number of hidden code points, and the SHA-256 of their list (the decimal
 # code points cp for which hidden_characters("a" + chr(cp) + "a") is not empty, joined by commas).
-HIDDEN_COUNT = 965380
-HIDDEN_LIST_SHA = "8df5a9d3d34251cb8df555fba5c4a79f6027690284a6ef226e97427dba0ca854"
+HIDDEN_COUNT = 965385
+HIDDEN_LIST_SHA = "419d1a4fa43661f6c28b11d14c25536e243a138d6f734414a7bd0afe50fd2e43"
 # Code points whose answer differs between the versions of Unicode of Python 3.10 to 3.13, with
 # what Unicode 15.0.0 says: hidden, with its name in 15.0.0 or "" for none.
 HIDDEN = {
@@ -51,9 +52,21 @@ HIDDEN = {
     0x1343F: "EGYPTIAN HIEROGLYPH END WALLED ENCLOSURE",  # a format character of 15.0.0
     0x180F: "MONGOLIAN FREE VARIATION SELECTOR FOUR",  # invisible, assigned in 14.0.0
     0x200B: "ZERO WIDTH SPACE",                        # hidden in every version
+    0x13441: "EGYPTIAN HIEROGLYPH FULL BLANK",         # printable in 15.0.0, unassigned before it
+    0x13442: "EGYPTIAN HIEROGLYPH HALF BLANK",
+    0x16FE4: "KHITAN SMALL SCRIPT FILLER",             # printable from 13.0.0 on
+    0x1D159: "MUSICAL SYMBOL NULL NOTEHEAD",           # printable in every version
+    0xFFFC: "OBJECT REPLACEMENT CHARACTER",
 }
 # Letters and marks assigned in 15.0.0 (U+0CF3, U+10EFD) and 14.0.0 (U+061D): not hidden.
 NOT_HIDDEN = (0x0CF3, 0x10EFD, 0x061D)
+# The words of a name that may speak of a blank, and the characters with such a name that show
+# something: a picture of a space, a sign that fills a gap, a mark drawn with a dotted circle.
+# The fonts that have them draw them (Noto, Unifont and others).
+BLANK = re.compile(r"\b(BLANK|EMPTY|FILLER|INVISIBLE|JOINER|NULL|PLACEHOLDER|REPLACEMENT|SPACE|VOID|ZERO WIDTH)\b")
+SHOWN = (0x0020, 0x06EA, 0x06EB, 0x2205, 0x2400, 0x2420, 0x2422, 0x29B0, 0x29B1, 0x29B2, 0x29B3, 0x29B4, 0x2D7F,
+         0x303F, 0xA837, 0xA8F9, 0xFFFD, 0x10AF6, 0x1107F, 0x1144E, 0x1145B, 0x11945, 0x11C44, 0x11C45, 0x11F48,
+         0x1D157, 0x1DA7F, 0x1DA80, 0x1ECAC, 0x1F5C5, 0x1F5C6, 0x1F5C7, 0x1F5CB, 0x1F5CC, 0x1F5CD, 0x1FAB9)
 # The number of code points whose class in the Unicode of the Python differs from that of
 # 15.0.0, for the versions of Python 3.10 to 3.13: all 50 marks on 13.0.0, ten on 14.0.0.
 DIFFER = {"13.0.0": 50, "14.0.0": 10, "15.0.0": 0, "15.1.0": 0}
@@ -99,6 +112,13 @@ def test_hidden_with_the_name_of_unicode_15_0_0(cp):
 def test_not_hidden(cp):
     assert hidden_characters("a" + chr(cp) + "a") == []
     assert hidden_fault("ab" + chr(cp) + "c") is None
+
+
+@pytest.mark.skipif(unicodedata.unidata_version != "15.0.0", reason="the names are those of Unicode 15.0.0")
+def test_a_character_whose_name_speaks_of_a_blank_is_hidden_or_shown():
+    """A table for a later Unicode has to say of every new one which it is."""
+    named = [cp for cp in range(0x110000) if BLANK.search(unicodedata.name(chr(cp), ""))]
+    assert tuple(cp for cp in named if not hidden_characters("a" + chr(cp) + "a")) == SHOWN
 
 
 def test_the_marks_of_unstable_class():

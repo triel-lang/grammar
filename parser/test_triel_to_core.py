@@ -1403,7 +1403,8 @@ HIDDEN_KINDS = {
     "unassigned": [0x0378],
     "outside the Basic Multilingual Plane": [0xE0001, 0x1D173],
     "invisible printable characters": [0x034F, 0x115F, 0x1160, 0x17B4, 0x180B, 0x180F, 0x2800, 0x3164,
-                                       0xFE00, 0xFE0F, 0xFFA0, 0xE0100, 0xE01EF],
+                                       0xFE00, 0xFE0F, 0xFFA0, 0xFFFC, 0x13441, 0x13442, 0x16FE4, 0x1D159,
+                                       0xE0100, 0xE01EF],
 }
 HIDDEN_CODE_POINTS = [cp for group in HIDDEN_KINDS.values() for cp in group]
 
@@ -1459,7 +1460,7 @@ def test_the_specifications_of_the_places_are_accepted_without_the_character():
 
 
 def test_the_kinds_are_hidden_and_distinct():
-    assert len(set(HIDDEN_CODE_POINTS)) == len(HIDDEN_CODE_POINTS) == 39
+    assert len(set(HIDDEN_CODE_POINTS)) == len(HIDDEN_CODE_POINTS) == 44
     for cp in HIDDEN_CODE_POINTS:
         assert hidden_characters("a" + chr(cp)) == [(1, 2, cp)], f"U+{cp:04X}"
 
@@ -1582,7 +1583,7 @@ def core_md_item():
 
 
 def test_invisible_characters_are_the_ranges_that_core_md_names():
-    assert len(INVISIBLE_CHARACTERS) == 10
+    assert len(INVISIBLE_CHARACTERS) == 14
     for first, last in INVISIBLE_CHARACTERS:
         assert first <= last, f"U+{first:04X}"
         for cp in range(first, last + 1):
@@ -1594,7 +1595,8 @@ def test_invisible_characters_are_the_ranges_that_core_md_names():
     ranges = [(int(a, 16), int(b or a, 16))
               for a, b in re.findall(r"U\+([0-9A-F]{4,6})(?:[^\x00-\x7f]U\+([0-9A-F]{4,6}))?", named)]
     assert sorted(ranges) == sorted(INVISIBLE_CHARACTERS)
-    assert ranges == sorted(ranges, key=lambda r: (r[0] == 0x2800, r))  # U+2800 is named last
+    blanks = [r for r in ranges if r[0] in (0x2800, 0xFFFC, 0x13441, 0x16FE4, 0x1D159)]
+    assert ranges == sorted(set(ranges) - set(blanks)) + sorted(blanks)  # those that stand for a blank are named last
     for words in ("TAB (U+0009)", "LF (U+000A)", "CR (U+000D) when the next character is LF",
                   "Unicode 15.0.0", '"hidden character U+XXXX"'):
         assert words in item, words
