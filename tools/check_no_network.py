@@ -35,8 +35,7 @@ reads it. Findings, at any depth of the file:
   - in the folders of the scope, at any depth: a compiled module (.pyc outside
     __pycache__, .pyo, .so, .pyd), and a file or folder that the check does not
     read and that would be imported in place of a module of ALLOWED_PY or of
-    LOCAL if its folder were put on the path; not one named triel_lang, which no
-    file of the scope imports;
+    LOCAL if its folder were put on the path;
   - a star import (from ... import *);
   - the names __import__, exec, eval, compile, import_module, breakpoint, vars,
     globals and locals, called or not; a name or an attribute of the form
@@ -400,7 +399,8 @@ def check_folders(root: Path, py):
     a module of ALLOWED_PY or of the scope."""
     found = []
     read = {f.resolve() for f in py}
-    names = {n.split(".")[0] for n in ALLOWED_PY} | {f.stem for f in py if f.stem != "__init__"}
+    names = {n.split(".")[0] for n in ALLOWED_PY} | {
+        f.parent.name if f.stem == "__init__" else f.stem for f in py}
     for folder in sorted({f.parent for f in files(root, SCOPE_PY)}):
         for entry in sorted(folder.rglob("*")):
             rel = entry.relative_to(root).as_posix()

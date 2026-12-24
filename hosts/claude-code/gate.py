@@ -270,8 +270,9 @@ def run(argv, ctx) -> int:
     ap.add_argument("--tool")
     if argv == ["-h"] or argv == ["--help"]:
         # Help only as the only argument: with any other, argparse's help would exit 0 and
-        # let the call of a hook go on. A help that cannot be written is a failure: 2.
-        argparse.ArgumentParser.print_help(ap)
+        # let the call of a hook go on. A help that cannot be written is a failure: 2; the
+        # print_help of argparse would pass over it when the help is longer than the buffer.
+        sys.stdout.write(ap.format_help())
         sys.stdout.flush()
         return 0
     args = ap.parse_args(argv)

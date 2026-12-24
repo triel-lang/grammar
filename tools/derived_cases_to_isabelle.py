@@ -23,9 +23,7 @@ DIR/formal/derived_cases):
 The generator stops with a message, and writes nothing, on an input or a line that it does
 not support or that Main.hs rejects; it never guesses. A name (a string of the input) must
 be printable ASCII without ' " and backslash, so that it is the same in the input, in the
-report and in an Isabelle string literal STR ''...''. A name with a % is not supported
-either: in the line of a term it ends the generator with an exception of Python or with a
-message about the line, and nothing is written.
+report and in an Isabelle string literal STR ''...''.
 """
 import argparse
 import re
@@ -869,13 +867,14 @@ def show_line(x):
             x[1], show_answer(x[2]), show_answer(x[3]), show_answer(x[4]), sts)
     if c == "LOnBreach":
         return "TERM %d ON_BREACH %s : %s" % (x[1], x[2].text, "UNBOUND" if x[3] is None else "BOUND %d" % x[3])
-    sa = "%d %s %s %s" % (x[1], "%s", x[2].text, x[3].text)
+    def sa(kind):
+        return "%d %s %s %s" % (x[1], kind, x[2].text, x[3].text)
     if c == "LMay":
-        return "TERM " + sa % "MAY" + " : " + show_verdict(x[4])
+        return "TERM " + sa("MAY") + " : " + show_verdict(x[4])
     if c == "LMustNot":
-        return "TERM " + sa % "MUST_NOT" + " : " + show_verdict(x[4]) + "".join(" " + show_ract(r) for r in x[5])
+        return "TERM " + sa("MUST_NOT") + " : " + show_verdict(x[4]) + "".join(" " + show_ract(r) for r in x[5])
     if c == "LMustElse":
-        return "TERM " + sa % "MUST" + " DEADLINE %s ELSE %s %s DEADLINE %s : %s" % (
+        return "TERM " + sa("MUST") + " DEADLINE %s ELSE %s %s DEADLINE %s : %s" % (
             show_topt(x[4]), x[5].text, x[6].text, show_topt(x[7]), {"EFulfilled": "FULFILLED", "EPending": "PENDING"}[x[8][0]])
     st, acts = x[5], x[6]
     k = st[2]
@@ -885,7 +884,7 @@ def show_line(x):
         cont = "ESCALATED %s %s" % (k[1], show_verdict(k[2]))
     else:
         cont = {"NoContinuation": "CLOSED", "Terminated": "TERMINATED"}[k[0]]
-    return "TERM " + sa % "MUST" + " DEADLINE %s : BREACHED %d%s %s" % (
+    return "TERM " + sa("MUST") + " DEADLINE %s : BREACHED %d%s %s" % (
         show_topt(x[4]), st[1], "".join(" " + show_ract(r) for r in acts), cont)
 
 

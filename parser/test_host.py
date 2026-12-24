@@ -5023,6 +5023,19 @@ def test_p7_a_value_that_no_condition_reads_and_an_older_dict_are_left_alone(tmp
     assert (reasons, sorted(data)) == ([], LEDGER_NAMES)
 
 
+@pytest.mark.parametrize("read", [5, None, True, [5], [None], [["frozen"], 5], [[]], "frozen"])
+def test_a_key_read_of_another_form_holds_the_activation_with_a_reason(tmp_path, read):
+    """A dict of factors whose key "read" is no list of paths holds the activation and the
+    decision with the reason of the form, as every other key does, and never with an exception.
+
+    Wrong implementation on which it fails (run on it): read_paths without the look at the form."""
+    _, f = ledger(tmp_path)
+    for x in f.values():
+        x["read"] = read
+    record, _, reasons = th.activation(f, LEDGER_ANSWERS, t("2026-11-13T09:00:00Z"))
+    assert record is not None and [r for r in reasons if "the key read is not a list of paths" in r]
+
+
 def test_p7_a_value_that_only_an_obligation_or_another_action_reads(tmp_path):
     """Limit 5: a region with U+2060, which only the obligation reads, and a beneficiary with it
     for the audit, are left out of the data without a reason; the audit is decided on the rest.

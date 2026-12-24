@@ -279,6 +279,7 @@ def test_closure(copy, capsys, name, files, importer, word):
     ("shadow_file", "parser/json.so", "in place of the module json"),
     ("shadow_folder", "parser/decimal/__init__.py", "in place of the module decimal"),
     ("shadow_nested", "hosts/claude-code/ihitl/json.py", "in place of the module json"),
+    ("shadow_package", "parser/triel_lang/__init__.py", "in place of the module triel_lang"),
     ("compiled_nested", "parser/corpus/fast.so", "a compiled module"),
 ])
 def test_compiled_and_shadowing(copy, capsys, name, rel, word):

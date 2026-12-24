@@ -5135,6 +5135,7 @@ def test_hash_approve_round_trip(tmp_path):
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", granted), granted
     assert t0 <= at(granted) <= t1
     for bad in (["--input", json.dumps(NO_DIGEST)], ["--input", "[1]"], ["--input", "{"],
+                ["--input", "[" * 100_000], ["--options", "[" * 100_000],
                 ["--input", '{"a": NaN}'], ["--granted", "2026-11-13T09:05:00+00:00"],
                 ["--granted", "2026-11-31T09:05:00Z"],
                 ["--options", '{"over": "tool", "encoding": "hex"}'],
@@ -5143,8 +5144,8 @@ def test_hash_approve_round_trip(tmp_path):
                 "--input": json.dumps(INVOICE[3])}
         args[bad[0]] = bad[1]
         r = run_approve(*[s for kv in args.items() for s in kv], cwd=tmp_path)
-        assert (r.returncode, r.stdout) == (2, ""), bad
-        assert r.stderr.startswith("approve.py: "), r.stderr
+        assert (r.returncode, r.stdout) == (2, ""), bad[1][:80]
+        assert r.stderr.startswith("approve.py: "), r.stderr[-300:]
 
 
 @pytest.mark.parametrize("flag", ["--help", "-h"])
@@ -5156,6 +5157,10 @@ def test_help_alone_prints_the_docstring_and_exits_0(flag):
     head = next(line.strip() for line in gate.__doc__.splitlines() if line.strip())
     assert (r.returncode, r.stderr) == (0, ""), (r.returncode, r.stderr)
     assert r.stdout.startswith("usage: gate.py") and head in r.stdout, r.stdout[:300]
+    # On a full disk nothing of the help is written, whatever its length: a failure, exit 2.
+    with open("/dev/full", "w") as full:
+        r = subprocess.run([sys.executable, "-I", GATE, flag], stdout=full, stderr=subprocess.PIPE, text=True)
+    assert r.returncode == 2, r.stderr
 
 
 @pytest.mark.parametrize("line", [

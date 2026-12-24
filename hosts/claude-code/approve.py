@@ -16,11 +16,10 @@ approvals_file: the channel appends the line itself.
 
 Exit code: 0 with the line on standard output; 2 with the reason on standard
 error when the options cannot be used, the input is not a JSON object or has no
-digest, the time is not of the form the module reads, or the id or the tool is
-empty or not printable text (a control character, or an argument that is not
-UTF-8), which the line would carry into approvals_file. An input or options nested
-too deeply for the recursion of Python end the command with a RecursionError on
-standard error and exit code 1; it prints no line then either.
+digest, either is nested too deeply for the recursion of Python, the time is not of
+the form the module reads, or the id or the tool is empty or not printable text (a
+control character, or an argument that is not UTF-8), which the line would carry
+into approvals_file.
 """
 import argparse
 import json
@@ -81,7 +80,7 @@ def main(argv=None):
     except action_hash.NoHash as e:
         print(f"approve.py: the input has no digest: {e}", file=sys.stderr)
         return 2
-    except (OSError, KeyError, TypeError, ValueError) as e:
+    except (OSError, KeyError, TypeError, ValueError, RecursionError) as e:
         print(f"approve.py: {type(e).__name__}: {e}", file=sys.stderr)
         return 2
     line = {"type": "approval", "id": a.id, "tool": a.tool, "action_hash": digest,

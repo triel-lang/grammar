@@ -352,10 +352,8 @@ activation hold every action, with a reason that says to read the
 specification again with spec_factors, for a dict that does not keep these
 keys in this form (form_reasons), whatever they hold and never with an
 exception: a key that only some factors have or whose values differ, a value
-of another form, an action of "derived" without a monitor with a condition.
-There is one exception: for a key "read" such as 5, null or [5], which is no
-list of lists, activation raises a TypeError, and gives no record of an
-activation then either. And decide holds
+of another form, an action of "derived" without a monitor with a condition;
+and decide holds
 an action whose monitors read a name that is neither a factor nor a derived
 factor of the dict, as the dict of a specification with a block DERIVED does
 once "derived" is taken out of it. "Whatever they hold" is said of the
@@ -1010,8 +1008,7 @@ def form_reasons(factors, subject: str = None, action: str = None) -> list:
     if rstate in ("some", "differ"):
         return again("the key read is not with every factor" if rstate == "some" else
                      "the values of the key read differ")
-    if rstate == "all" and not (isinstance(paths, list) and all(
-            isinstance(x, list) and x and all(isinstance(n, str) for n in x) for x in paths)):
+    if rstate == "all" and not _paths_ok(paths):
         return again("the key read is not a list of paths, each a list of names")
     sstate, subjects = _kept(factors, "subjects")
     if sstate in ("some", "differ"):
@@ -1745,12 +1742,18 @@ def _type_text(ty) -> str:
     return "Record { " + ", ".join(f"{n} : {_type_text(t)}" for n, t in ty[1:]) + " }"
 
 
+def _paths_ok(paths) -> bool:
+    return isinstance(paths, list) and all(
+        isinstance(x, list) and x and all(isinstance(n, str) for n in x) for x in paths)
+
+
 def read_paths(factors: dict):
     """The paths that the specification reads (read_pairs), as a set of tuples of
     names, or None for a dict without the key "read" (that of an older library),
-    whose values are not checked for a hidden character."""
+    whose values are not checked for a hidden character, and for one whose key
+    has another form, which holds every action (form_reasons)."""
     state, paths = _kept(factors, "read")
-    return {tuple(p) for p in paths} if state == "all" else None
+    return {tuple(p) for p in paths} if state == "all" and _paths_ok(paths) else None
 
 
 def hidden_value(name: str, v, read) -> str:

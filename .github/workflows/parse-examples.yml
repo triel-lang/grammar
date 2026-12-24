@@ -95,6 +95,10 @@ jobs:
       - name: Tests of the download of the licence texts
         run: python3 -m pytest -q packaging/test_check_evaluator.py
 
+      # A name with a % in the generator of the lemmas of formal/derived_cases.
+      - name: Tests of the generator of the lemmas of the derived cases
+        run: python3 -m pytest -q tools/test_derived_cases_to_isabelle.py
+
   # The table of hidden characters and the places that read it (the translator,
   # the library of a host, the digest of an approval) give one verdict and the
   # same words on every version of Python that the package allows: the tests of
