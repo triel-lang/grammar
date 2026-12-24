@@ -945,8 +945,8 @@ def test_gate_writes_the_permit(tmp_path):
     second pre (a batch), and goes with the event that gives the call its outcome. A
     permit that the module cannot give (an exception, a value that JSON cannot
     write) holds the call, with no file and no pending record. Without permit_file
-    nothing is written and the module is not asked. A repeated PreToolUse of a
-    pending call that is held removes its record and its permit. A gate that
+    nothing is written and the module is not asked. A PreToolUse that comes again
+    for an allowed call is held, the call is unknown, and its permit goes. A gate that
     removes the permit of a pending call fails it, and so do one that lets the
     call go on without its permit and one that keeps the permit of a held call."""
     x = teller(tmp_path, permit_file=True)
@@ -974,9 +974,12 @@ def test_gate_writes_the_permit(tmp_path):
     (tmp_path / "permit_plan.json").write_text(json.dumps({"host": None}))
     assert x.pre(CLICK, "t5", at(5)) == (0, "")
     assert json.loads(path.read_text())["host"] is None
-    x.answer({"approved": False})  # the same call again, now held
-    code, why = x.pre(CLICK, "t5", at(6))
-    assert code == 2 and not path.exists() and "t5" not in x.state()["pending"]
+    record = x.state()["pending"]["t5"]
+    code, why = x.pre(CLICK, "t5", at(6))  # the same call again
+    assert code == 2 and "PreToolUse came again" in why and not path.exists()
+    st = x.state()
+    assert st["pending"] == {} and st["unknown"]["t5"] == dict(
+        record, why="PreToolUse came again for a call that was allowed and may be running")
     y = teller(tmp_path / "no_permit")
     assert y.pre(CLICK, "t1", at(0)) == (0, "") and y.calls("permit") == []
 

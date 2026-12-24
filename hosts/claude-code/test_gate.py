@@ -423,22 +423,144 @@ def test_a_configuration_that_is_refused_holds_everything(m, change, reason):
 
 # --- Requirements 5 and 6: the outcome of a call, one decision at a time ------------
 
-def test_a_pending_call_holds_the_next_and_a_repeated_pre_replaces_it(m):
+def test_a_pending_call_holds_the_next(m):
     assert m.pre(PAY, "t1", "2026-11-13T09:10:00Z", {"to": "acme"})[0] == 0
-    assert m.pre(PAY, "t1", "2026-11-13T09:10:01Z", {"to": "acme"})[0] == 0
-    assert list(m.state()["pending"]) == ["t1"]
     assert m.pre(CONVERT, "t2", "2026-11-13T09:10:02Z") == (
         2, held("waits for the outcome of the previous action, the call t1"))
+    assert list(m.state()["pending"]) == ["t1"]
 
 
-def test_a_repeated_pre_that_is_held_leaves_no_pending_record(m):
-    """A PreToolUse that comes again for a pending call is decided anew on its
-    own input; held, it leaves the call without a pending record."""
-    assert m.pre(PAY, "t1", "2026-11-13T09:10:00Z", {"to": "acme"}) == (0, "")
-    assert m.pre(PAY, "t1", "2026-11-13T09:10:01Z", {"to": "mallory"}) == (
-        2, held("triel check exit 3: BLOCK: monitor TERM 1 blocks the action"))
-    assert m.state()["pending"] == {}
-    assert m.pre(PAY, "t2", "2026-11-13T09:10:02Z", {"to": "acme"}) == (0, "")
+# A second PreToolUse of a call that was allowed and has no outcome yet: another hook deferred
+# the call and the session was resumed, and then the client was stopped while the call ran, and
+# the session was resumed once more; or two windows have the session.
+AGAIN = "PreToolUse came again for a call that was allowed and may be running"
+ONE, TWO = {"to": "acme", "amount": "1"}, {"to": "acme", "amount": "2"}
+ONE_A_DAY = ("agent MUST_NOT pay WHEN NOT approved;\n  agent MUST_NOT pay WHEN n >= 1",
+             "approved : Boolean METADATA\n}\n\nDERIVED {\n  n := COUNT ON agent pay WITHIN 1 DAY")
+OVER = (2, held("triel check exit 3: BLOCK: monitor TERM 2 blocks the action"))
+
+
+def again_line(tid):
+    return held(f"the outcome of the call {tid} is unknown ({AGAIN}); every action is held until the "
+                f"operator runs gate.py resolve {tid}")
+
+
+def allowed_and_again(tmp_path, tool_input=ONE, module=""):
+    """ONE and TWO are approved, the call t1 is allowed on ONE, and a second later its
+    PreToolUse comes again with tool_input: held, and so is every other call."""
+    x = Mandate(tmp_path, terms=ONE_A_DAY[0], factors=ONE_A_DAY[1], data={
+        "approvals": [{"action": "pay", "tool_input": i} for i in (ONE, TWO)]})
+    if module:
+        f = tmp_path / "host.py"
+        f.write_text((HERE / "host_example.py").read_text(encoding="utf-8") + module, encoding="utf-8")
+        x.config["host_module"] = str(f)
+        x.write_config()
+    x.activate()
+    assert x.pre(PAY, "t1", "2026-11-13T09:10:00Z", ONE) == (0, "")
+    assert x.pre(PAY, "t1", "2026-11-13T09:10:01Z", tool_input) == (2, again_line("t1"))
+    st = x.state()
+    assert st["pending"] == {} and list(st["unknown"]) == ["t1"]
+    assert (st["unknown"]["t1"]["tool_input"], st["unknown"]["t1"]["why"]) == (ONE, AGAIN)
+    assert st["unknown"]["t1"]["decided"] == triel_host.exact(triel_host.seconds("2026-11-13T09:10:00Z"))
+    lines = x.log()[-2:]
+    assert [(y["event"], y["tool_use_id"]) for y in lines] == [("unknown", "t1"), ("held", "t1")]
+    assert lines[0]["why"] == AGAIN
+    return x
+
+
+@pytest.mark.parametrize("tool_input", [ONE, TWO, {"to": "mallory", "amount": "1"}],
+                         ids=["the same input", "another approved input", "an input that is refused"])
+def test_a_second_pre_of_an_allowed_call_holds_every_action(tmp_path, tool_input):
+    """The first request may be running, or have run: the payment that is approved beside it, the
+    same payment under a new ID and the call itself are held until the operator resolves it.
+    Executed, it is in the history once, with the input of the first request, and the limit of one
+    payment a day counts it. A gate that decides the second request anew allows the payment
+    twice, and one that takes the record away when it refuses the second request forgets the
+    first payment."""
+    x = allowed_and_again(tmp_path, tool_input)
+    for tid, i in (("t2", TWO), ("t3", ONE), ("t1", ONE)):
+        assert x.pre(PAY, tid, "2026-11-13T09:10:02Z", i) == (2, again_line("t1"))
+    assert x.command("resolve", "t1", "--executed", "--at", "2026-11-13T09:10:01Z",
+                     now="2026-11-13T09:11:00Z") == (0, "")
+    st = x.state()
+    assert [(y["tool_use_id"], y["tool_input"]) for y in st["history"]] == [("t1", ONE)]
+    assert st["unknown"] == st["conflicts"] == {} and "two_inputs" not in st["history"][0]
+    assert x.data()["approvals"] == [{"action": "pay", "tool_input": TWO}]
+    assert x.pre(PAY, "t2", "2026-11-13T09:12:00Z", TWO) == OVER
+    assert x.pre(PAY, "t1", "2026-11-13T09:12:00Z", ONE) == (2, held(OUTCOME))
+
+
+def test_a_second_pre_of_another_tool_keeps_the_record_and_holds(tmp_path):
+    """The second request comes under the same tool_use_id for another tool: held as with the
+    same one, and the record of the first request stays. A gate that compares the tools, and
+    decides the second request anew, forgets a payment that may be running."""
+    x = Mandate(tmp_path, data={"approvals": [{"action": "pay", "tool_input": ONE},
+                                              {"action": "convert", "tool_input": TWO}]})
+    x.activate()
+    assert x.pre(PAY, "t1", "2026-11-13T09:10:00Z", ONE) == (0, "")
+    record = x.state()["pending"]["t1"]
+    assert x.pre(CONVERT, "t1", "2026-11-13T09:10:01Z", TWO) == (2, again_line("t1"))
+    assert x.state()["unknown"]["t1"] == dict(record, why=AGAIN)
+
+
+NOT_DONE = "\n\ndef executed(fact, options):\n    return {'outcome': 'not_executed', 'why': 'refused'}\n"
+
+
+def test_the_module_may_answer_not_executed_after_a_second_pre(tmp_path):
+    """The PostToolUse of the first request comes after the second one was held: its request has
+    ended, so the answer not executed of the host module is taken, as for a pending call. A gate
+    that takes it for a refusal puts a call that did nothing into the history, with a conflict."""
+    x = allowed_and_again(tmp_path, module=NOT_DONE)
+    x.post(PAY, "t1", "2026-11-13T09:10:05Z", ONE)
+    st = x.state()
+    assert st["not_executed"]["t1"]["why"] == "the host module: refused"
+    assert st["history"] == [] and st["conflicts"] == st["unknown"] == {}
+
+
+def test_a_second_pre_and_one_post_tool_use_count_the_call_once(tmp_path):
+    """The PostToolUse of the first request comes after the second one was held: the call is in the
+    history once, the hold ends by itself, and the limit counts it. A second PostToolUse says that
+    it may have run twice: a conflict."""
+    x = allowed_and_again(tmp_path)
+    x.post(PAY, "t1", "2026-11-13T09:10:05Z", ONE)
+    st = x.state()
+    assert [y["tool_use_id"] for y in st["history"]] == ["t1"]
+    assert st["unknown"] == st["conflicts"] == {}
+    assert x.pre(PAY, "t2", "2026-11-13T09:11:00Z", TWO) == OVER
+    x.post(PAY, "t1", "2026-11-13T09:11:01Z", ONE)
+    assert x.state()["conflicts"]["t1"]["why"] == "a PostToolUse came for a call already in the history"
+    assert x.pre(PAY, "t2", "2026-11-13T09:12:00Z", TWO)[0] == 2
+
+
+def test_a_deferred_call_that_did_not_run_is_resolved_as_not_executed(tmp_path):
+    """A call that another hook deferred comes again when the session is resumed, though it never
+    ran: the gate cannot tell the two cases, so it holds. The operator says that it was not executed:
+    the approval stays, the next call is allowed, and the same ID stays held."""
+    x = allowed_and_again(tmp_path)
+    assert x.command("resolve", "t1", "--not-executed", now="2026-11-13T09:11:00Z") == (0, "")
+    st = x.state()
+    assert list(st["not_executed"]) == ["t1"] and st["history"] == []
+    assert len(x.data()["approvals"]) == 2
+    assert x.pre(PAY, "t1", "2026-11-13T09:11:01Z", ONE) == (2, held(OUTCOME))
+    assert x.pre(PAY, "t2", "2026-11-13T09:11:02Z", ONE) == (0, "")
+
+
+WRITES_THE_REASON = ("\n\ndef outcome(fact, options):\n    with open(options['data_file'] + '.asked', 'a') as f:\n"
+                     "        f.write(fact['why'] + '\\n')\n    return {'outcome': 'not_executed'}\n")
+
+
+def test_the_module_is_not_asked_about_a_call_that_came_again(tmp_path):
+    """The call may still be running, so an outcome of the host module would be early: it is asked
+    neither at the second request nor later, also not after pending_timeout_seconds, after a
+    PermissionDenied or after a failure with is_interrupt, and none of them ends the hold. A gate
+    that asks it records the call as not executed, and the payment is allowed twice."""
+    x = allowed_and_again(tmp_path, module=WRITES_THE_REASON)
+    x.hook("denied", "PermissionDenied", PAY, "t1", "2026-11-13T09:10:02Z", ONE)
+    x.failure(PAY, "t1", "2026-11-13T09:10:03Z", ONE, is_interrupt=True)
+    assert x.pre(PAY, "t2", "2026-11-13T09:40:00Z", ONE) == (2, again_line("t1"))
+    st = x.state()
+    assert list(st["unknown"]) == ["t1"] and st["not_executed"] == {}
+    assert not Path(str(x.tmp / "host_data.json") + ".asked").exists()
 
 
 OUTCOME = "the call t1 already has an outcome; a new call has a new tool_use_id"
@@ -579,11 +701,13 @@ def test_a_late_post_after_resolve_not_executed_is_a_conflict(m):
 
 
 def test_a_late_post_with_another_input_is_a_conflict(m):
+    """The failure says that the call may have run with acme, the late PostToolUse that it ran with
+    evil: two inputs, and the entry of the history has none of them."""
     assert m.pre(PAY, "t1", "2026-11-13T09:10:00Z", {"to": "acme"})[0] == 0
     m.failure(PAY, "t1", "2026-11-13T09:10:01Z", {"to": "acme"}, is_interrupt=True)
     m.post(PAY, "t1", "2026-11-13T09:12:00Z", {"to": "evil"})
-    st = m.state()
-    assert st["history"][0]["tool_input"] == {"to": "evil"}
+    (entry,) = m.state()["history"]
+    assert entry["tool_input"] is None and "two_inputs" not in entry
     why = "the late PostToolUse has another input than PreToolUse"
     assert m.pre(CONVERT, "t2", "2026-11-13T09:13:00Z") == (2, conflict_line("t1", why))
     assert m.command("resolve", "t1", "--executed", "--at", "2026-11-13T09:11:59Z",
@@ -2291,10 +2415,9 @@ def test_the_earlier_form_two_inputs_of_one_call_leave_no_approval(tmp_path, eve
                        now="2026-11-13T09:11:00Z")[0] == 0
     st = x.state()
     assert len(st["history"]) == 1 and st["conflicts"] == st["unknown"] == {}
-    own_failed = events.startswith("failure one")  # the entry then has the later input
-    first = two if events.startswith(("two", "failure")) else one
+    first = two if events.startswith(("two", "failure two")) else one
     assert (st["history"][0]["tool_input"], st["history"][0].get("two_inputs")) == (
-        (first, True) if args or own_failed else (None, None))
+        (first, True) if args else (None, None))
     assert (x.data()["approvals"], x.data()["executed"]) == ([convert], {"t1": "pay"})
     if not args:  # an unknown input of an action without arguments holds nothing by itself
         for n, again in enumerate((one, two)):
@@ -2339,7 +2462,145 @@ def test_a_failure_after_an_outcome_or_the_time_and_another_input_leave_no_appro
     assert resolve(x, "t1", "--executed", "--at", "2026-11-13T09:30:01Z",
                    now="2026-11-13T09:31:00Z")[0] == 0
     assert x.data()["approvals"] == ([] if again else pays[:1])
-    assert x.state()["history"][0].get("two_inputs") is (True if again else None)
+    assert x.state()["history"][0]["tool_input"] == (None if again else two)
+
+
+COUNTED = ('agent MUST_NOT pay("acme") WHEN acme >= 1;\n  agent MUST_NOT pay("other") WHEN other >= 1',
+           'stop : Boolean METADATA\n}\n\nDERIVED {\n'
+           '  acme := COUNT ON agent pay("acme") WITHIN 1 DAY,\n'
+           '  other := COUNT ON agent pay("other") WITHIN 1 DAY')
+
+
+@pytest.mark.parametrize("events", ["failure acme, post other", "post other, failure acme",
+                                    "failure acme, failure other", "failure other, failure acme"])
+def test_a_limit_on_the_arguments_counts_a_failure_after_which_the_call_may_have_run(tmp_path, events):
+    """One payment a day to each payee. The call t1 is decided for acme; a failure says that it may
+    have run for acme, and another event of it says other, in one order or the other: the payee of
+    t1 is not known, so both limits hold. The operator who knows it gives the input at the first
+    resolve: t1 is then counted for acme, and other is paid. A gate that writes the call down with the later input alone
+    pays acme twice."""
+    acme, other = {"to": "acme", "amount": "1"}, {"to": "other", "amount": "1"}
+
+    def play(folder, *more):
+        x = Mandate(folder, terms=COUNTED[0], factors=COUNTED[1],
+                    config={"actions": [PAY_ARGS] + ACTIONS[1:]})
+        x.activate()
+        assert x.pre(PAY, "t1", T0, acme) == (0, "")
+        for n, event in enumerate(events.split(", ")):
+            now, i = f"2026-11-13T09:10:0{n + 1}Z", acme if event.endswith("acme") else other
+            if event.startswith("failure"):
+                x.failure(PAY, "t1", now, i, is_interrupt=True)
+            else:
+                x.post(PAY, "t1", now, i)
+        r = resolve(x, "t1", "--executed", "--at", "2026-11-13T09:10:02Z", *more,
+                    now="2026-11-13T09:11:00Z")
+        return x, r
+    x, r = play(tmp_path / "a")
+    assert r[0] == 0 and x.state()["history"][0]["tool_input"] is None
+    for tid, i in (("t2", acme), ("t3", other)):
+        assert x.pre(PAY, tid, "2026-11-13T09:12:00Z", i)[0] == 2
+    (tmp_path / "acme.json").write_text(json.dumps(acme), encoding="utf-8")
+    if events == "failure acme, post other":  # in conflict: the call was in the history before resolve
+        return
+    x, r = play(tmp_path / "b", "--input", str(tmp_path / "acme.json"))
+    assert r[0] == 0 and x.state()["history"][0]["tool_input"] == acme
+    assert x.pre(PAY, "t2", "2026-11-13T09:12:00Z", acme) == BLOCKED_PAY
+    assert x.pre(PAY, "t3", "2026-11-13T09:12:01Z", other) == (0, "")
+
+
+ELSE = {"to": "other", "amount": "1"}
+
+
+def two_inputs_of_t1(tmp_path, when, last):
+    """One payment a day to each payee (COUNTED). The call t1 is decided on ONE, and two events of it
+    say that it may have run with ONE and with last: two failures, a failure and a PostToolUse (then
+    t1 is in the history, in conflict), or two PostToolUse that are not recorded, also of a call
+    that the gate did not decide."""
+    x = Mandate(tmp_path, terms=COUNTED[0], factors=COUNTED[1], config={"actions": [PAY_ARGS] + ACTIONS[1:]})
+    x.activate()
+    for name, i in (("one", ONE), ("more", TWO), ("else", ELSE)):
+        (tmp_path / f"{name}.json").write_text(json.dumps(i), encoding="utf-8")
+    if when != "two marks of a call without a record":
+        assert x.pre(PAY, "t1", T0, ONE) == (0, "")
+    kinds = {"unknown": ("failure", "failure"), "in conflict": ("failure", "post")}.get(when, ("post", "post"))
+    for kind, i, at in zip(kinds, (ONE, last), ("2026-11-13T09:10:01Z", "2026-11-13T09:10:02Z")):
+        r1_event(x, kind, i, at, lost="marks" in when, tid="t1")
+    return x
+
+
+def resolved(x, name=None, now="2026-11-13T09:12:00Z"):
+    """resolve t1 --executed, with the input NAME.json: (exit code, standard error)."""
+    r = x.run(["resolve", "t1", "--executed", "--at", "2026-11-13T09:10:02Z"]
+              + ([] if name is None else ["--input", str(x.tmp / f"{name}.json")]), now=now)
+    return r.returncode, r.stderr
+
+
+@pytest.mark.parametrize("when", ["unknown", "two marks", "two marks of a call without a record"])
+def test_the_operator_gives_no_other_payee_than_two_inputs_have(tmp_path, when):
+    """Two events of t1 say two amounts for acme: the payee is known, and the limit counts t1 for
+    acme. An input for other would move the count there, and acme would be paid twice: it is
+    refused, and nothing changes. The input of the second event is taken."""
+    x = two_inputs_of_t1(tmp_path, when, TWO)
+    before = (x.state_dir / "state.json").read_bytes()
+    code, err = resolved(x, "else")
+    assert code == 2 and err.startswith(held("every input of the call t1 that came gives its action the same "
+                                             "arguments, and the input of FILE gives others"))
+    assert (x.state_dir / "state.json").read_bytes() == before
+    assert resolved(x, "more")[0] == 0
+    assert x.state()["history"][0]["tool_input"] == TWO
+    assert x.pre(PAY, "t2", "2026-11-13T09:20:00Z", ONE) == BLOCKED_PAY
+    assert x.pre(PAY, "t3", "2026-11-13T09:20:01Z", ELSE) == (0, "")
+
+
+@pytest.mark.parametrize("last", [ELSE, TWO], ids=["two payees", "one payee"])
+def test_no_input_is_taken_for_a_call_in_the_history(tmp_path, last):
+    """t1 is in the history, in conflict and then without one: --input is refused, whatever it has,
+    and nothing changes. With two payees t1 holds every action, and the way on is a new mandate: its
+    history is empty, and record-effect gives it the payment, so acme is not paid again."""
+    x = two_inputs_of_t1(tmp_path, "in conflict", last)
+    for conflict in (True, False):
+        assert ("t1" in x.state()["conflicts"]) is conflict
+        before = (x.state_dir / "state.json").read_bytes()
+        for name in ("one", "more", "else"):
+            assert resolved(x, name)[0] == 2
+        assert (x.state_dir / "state.json").read_bytes() == before
+        if conflict:
+            assert resolved(x) == (0, "")
+    if last is ELSE:
+        for i in (ONE, ELSE):
+            assert x.pre(PAY, "t2", "2026-11-13T09:20:00Z", i) == (2, held(
+                "the call t1 in the history (agent pay) has unknown arguments: its input is not known; every "
+                "action is held"))
+        x.config["state_dir"] = str(tmp_path / "state_2")
+        x.state_dir = tmp_path / "state_2"
+        x.write_config()
+        assert x.command("activate", now="2026-11-13T09:30:00Z") == (0, "")
+        r = x.run(["record-effect", "t1", "--tool", PAY, "--input", str(tmp_path / "one.json")],
+                  now="2026-11-13T09:31:00Z")
+        assert r.returncode == 0, r.stderr
+    assert x.pre(PAY, "t2", "2026-11-13T09:40:00Z", ONE) == BLOCKED_PAY
+    assert x.pre(PAY, "t3", "2026-11-13T09:40:01Z", ELSE) == (0, "")
+
+
+@pytest.mark.parametrize("before", ["pending", "after the time"])
+def test_a_failure_and_the_execution_with_the_input_decided_take_its_approval_alone(tmp_path, before):
+    """Two payments are approved. The call t1 fails with the input decided, after which it may
+    have run, and then a PostToolUse says that it ran with that input: one input, so the module
+    gets it, takes its approval alone, and the other payment is paid. A gate that takes such a
+    failure for a second input takes both approvals away."""
+    one, two = {"to": "acme", "amount": "1"}, {"to": "acme", "amount": "2"}
+    pays = [{"action": "pay", "tool_input": i} for i in (one, two)]
+    x = Mandate(tmp_path, terms="agent MUST_NOT pay WHEN NOT approved", data={"approvals": pays})
+    x.activate()
+    assert x.pre(PAY, "t1", T0, one) == (0, "")
+    x.failure(PAY, "t1", "2026-11-13T09:10:01Z" if before == "pending" else "2026-11-13T09:30:00Z",
+              one, is_interrupt=True)
+    assert x.state()["unknown"]["t1"]["may_have_run"] is True
+    x.post(PAY, "t1", "2026-11-13T09:30:01Z", one)
+    st = x.state()
+    assert st["unknown"] == st["conflicts"] == {} and "two_inputs" not in st["history"][0]
+    assert x.data()["approvals"] == pays[1:]
+    assert x.pre(PAY, "t2", "2026-11-13T09:31:00Z", two) == (0, "")
 
 
 def test_the_gate_gives_null_for_two_inputs_when_the_module_did_not_take_the_fact(tmp_path):
@@ -2912,17 +3173,18 @@ def test_an_input_that_the_gate_cannot_write_holds_the_call(tmp_path, bad):
         all_strict(x, module_files(x))
 
 
-def test_a_repeated_pre_with_an_input_that_the_gate_cannot_write_removes_the_record(tmp_path):
-    """A PreToolUse that comes again for a pending call with such an input is held for a
-    reason of the decision: the earlier record goes. A gate that checks the input, and holds
-    the call, before it takes the lock, and so leaves the record, fails it."""
+def test_a_second_pre_with_an_input_that_the_gate_cannot_write_keeps_the_record(tmp_path):
+    """A PreToolUse that comes again for an allowed call with such an input is held as with any
+    other: the call is unknown, with the input of the first request. A gate that reads the input
+    first and takes the record away forgets a call that may be running."""
     x = example_with_a_rate(tmp_path)
     assert x.pre(CONVERT, "c1", T0, EXCHANGE) == (0, "")
     assert list(x.state()["pending"]) == ["c1"]
     r = x.run(["pre"], stdin=raw_hook(x, "PreToolUse", CONVERT, "c1", '{"amount": NaN}'),
               now="2026-11-13T09:10:01Z")
-    assert (r.returncode, first(r)) == (2, held(reason_of(NOT_A_NUMBER, 'tool_input["amount"]')))
-    assert x.state()["pending"] == {}
+    assert (r.returncode, first(r)) == (2, again_line("c1"))
+    st = x.state()
+    assert st["pending"] == {} and st["unknown"]["c1"]["tool_input"] == EXCHANGE
 
 
 def sha(tid):
@@ -5316,8 +5578,10 @@ def test_r1_case_3_a_failure_after_which_the_call_may_have_run(tmp_path, tool_in
     assert len(lines) == (0 if case.startswith("pending") else 1)
     assert x.pre(PAY, "n0", "2026-11-13T10:30:00Z", DECIDED)[0] == 2  # unknown: the module is not asked
     assert "c1" in x.state()["unknown"]
-    assert r1_settle(x, at=T2) == (0, OTHER_SAID)
-    assert r1_after(x) == (2, {}, OTHER, [OTHER_SAID])
+    # A failure with the input decided is one of two inputs, unless an outcome came after it.
+    two = case == "after a failure with the input decided"
+    assert r1_settle(x, at=T2) == (0, NONE_SAID if two else OTHER_SAID)
+    assert r1_after(x) == (2, {}, None if two else OTHER, [NONE_SAID if two else OTHER_SAID])
 
 
 @pytest.mark.parametrize("before", ["pending", "recorded", "in conflict"])
@@ -5403,6 +5667,22 @@ def test_r1_the_operator_gives_the_input(tmp_path, events, given, expected):
     assert r1_settle(x, T1, "2026-11-13T11:00:00Z", "--input", str(path)) == (0, said)
     assert r1_after(x) == expected
     assert [f["tool_input"] for f in x.facts()] == [given]
+
+
+@pytest.mark.parametrize("second", ["failure", "a PostToolUse that is not recorded"])
+def test_r1_the_operator_gives_the_input_after_a_failure_with_the_input_decided(tmp_path, second):
+    """R1, --input FILE: a failure with the input decided, after which the call may have run, and an
+    event with another input are two inputs. So the operator answers for the input, TIME may be
+    later than the PostToolUse of the mark, and the entry loses the amount all the same. A gate that
+    does not take the failure for one of the two refuses --input, or TIME."""
+    x = spent_mandate(tmp_path)
+    r1_event(x, "failure", DECIDED, T1)
+    r1_event(x, "failure" if second == "failure" else "post", OTHER, T2, lost=second != "failure")
+    path = tmp_path / "given.json"
+    path.write_text(json.dumps(DECIDED), encoding="utf-8")
+    assert r1_settle(x, T3, "2026-11-13T11:00:00Z", "--input", str(path)) == (0, OTHER_SAID)
+    assert r1_after(x) == (2, {}, DECIDED, [OTHER_SAID])
+    assert [f["tool_input"] for f in x.facts()] == [DECIDED]
 
 
 @pytest.mark.parametrize("tool_input, other", PAIRS)
@@ -7116,8 +7396,9 @@ def test_g2_s12_a_state_beside_that_cannot_be_written(tmp_path):
 
 
 def test_g2_s13_controls_and_an_older_copy_without_an_effect(tmp_path):
-    """Controls: a repeated PreToolUse that is held, a PermissionDenied and resolve
-    --not-executed each leave the gate working, and record-effect is recorded. Then the copy
+    """Controls: a PreToolUse that comes again, once the operator has resolved the call, a
+    PermissionDenied and resolve --not-executed each leave the gate working, and record-effect
+    is recorded. Then the copy
     from before the effect put back, with the journal rotated: held, and with the last state
     put back the limit counts the effect."""
     x = g2_mandate(tmp_path)
@@ -7125,6 +7406,7 @@ def test_g2_s13_controls_and_an_older_copy_without_an_effect(tmp_path):
     put_back(x, state_bytes(x))
     text = raw_hook(x, "PreToolUse", PAY, "p1", '{"to": "x", "amount": Infinity}')
     assert g2_run(x, ["pre"], g1_at(5, 30), text).returncode == 2
+    g2_ok(g2_resolve(x, "p1", 6, "--not-executed"))
     assert g2_said(g2_pre(x, "p2", 6)) == (0, "")
     g2_ok(g2_denied(x, "p2", 6))
     assert g2_said(g2_pre(x, "p3", 7)) == (0, "")

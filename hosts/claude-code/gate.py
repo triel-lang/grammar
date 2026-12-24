@@ -57,11 +57,11 @@ key permit_file, pre writes the permit of a call it allows, with what permit(cal
 options) of the module gives, before its pending record (README.md, "The permit").
 executed(fact, options) of the module may answer that a call was not executed;
 the gate takes that answer at a PostToolUse with the input of PreToolUse of a
-pending call or of a call unknown by a failure or by the time, at resolve
---executed of a conflict that only the refusal of the module made at such a
-PostToolUse, and at resolve --not-executed of a conflict (README.md, "Commands
-of the operator"); elsewhere it is a refusal of the fact, a conflict (README.md,
-"The outcome of a call").
+pending call or of a call unknown by a failure, by the time or by a PreToolUse
+that came again, at resolve --executed of a conflict that only the refusal of the
+module made at such a PostToolUse, and at resolve --not-executed of a conflict
+(README.md, "Commands of the operator"); elsewhere it is a refusal of the fact, a
+conflict (README.md, "The outcome of a call").
 record-effect puts an effect that was not a call into the history, and the
 breaches of the reports go into the state and the journal (README.md, "Effects
 that were not calls").
@@ -1642,7 +1642,11 @@ def pre(cfg, hook, h, now) -> int:
     the checks that hold every call before the decision and before spec_info; the
     mapping is kept with the pending record (the key mapped), the module gets it
     in answers beside the call of the agent, and the journal line of the decision
-    names the mapped tool (mapped_tool). The child triel check keeps the
+    names the mapped tool (mapped_tool). A call that was allowed and is still
+    pending is not decided again, whatever comes under its tool_use_id: the first
+    request may be running, or have run, so the call becomes unknown (WHY_AGAIN)
+    with the record of the first one, before the input is read, and every action is
+    held until the operator resolves it. The child triel check keeps the
     translation of the specification in state_dir/core.json (triel check --core)."""
     from pathlib import Path
     import triel_host
@@ -1700,7 +1704,12 @@ def pre(cfg, hook, h, now) -> int:
             if tid in st["not_executed"] or any(x["tool_use_id"] == tid for x in st["history"]):
                 raise Held([f"the call {tid} already has an outcome; a new call has a new "
                             "tool_use_id"])
-            st["pending"].pop(tid, None)  # a repeated PreToolUse replaces the record
+            if tid in st["pending"]:  # allowed before, on its own input: it may be running, or have run
+                rec = st["pending"].pop(tid)
+                st["unknown"][tid] = dict(rec, why=WHY_AGAIN)
+                later(h, event="unknown", tool_use_id=tid, tool_name=rec["tool_name"], why=WHY_AGAIN)
+                raise Held([f"the outcome of the call {tid} is unknown ({WHY_AGAIN}); every action is "
+                            f"held until the operator runs gate.py resolve {tid}"])
             bad = unwritable(hook.get("tool_input"))
             if bad:
                 raise Held([input_reason(bad)])
@@ -1875,7 +1884,8 @@ def write_permit(cfg, mod, call, h):
 
 # The reasons of an unknown outcome on which the host module is asked: a failure or an
 # answer with an error, which do not say whether the call did anything, and no event
-# within the time.
+# within the time. Not on WHY_AGAIN: the call may still be running, and an answer now
+# would be about the moment before its end.
 def asked_why(cfg, why) -> bool:
     return why in (WHY_INTERRUPT, WHY_NOT_ATOMIC, WHY_ERROR) or why == expired(cfg)
 
@@ -1883,6 +1893,7 @@ def asked_why(cfg, why) -> bool:
 WHY_INTERRUPT = "PostToolUseFailure with is_interrupt"
 WHY_NOT_ATOMIC = "PostToolUseFailure of a tool that the configuration does not declare atomic"
 WHY_ERROR = "PostToolUse whose tool_response has isError"
+WHY_AGAIN = "PreToolUse came again for a call that was allowed and may be running"
 
 
 def error_answer(hook) -> bool:
@@ -2112,6 +2123,13 @@ def same_arguments(cfg, rec, inputs) -> bool:
     return len(found) == 1
 
 
+def with_the_failure(rec, inputs):
+    """The inputs of the events after the call, with the input decided before them when
+    the record has "may_have_run": a PostToolUseFailure came with it, after which the
+    call may have run, and the record keeps no input for it."""
+    return ([rec["tool_input"]] if rec.get("may_have_run") is True else []) + inputs
+
+
 def merged_input(cfg, rec, inputs):
     """(the input of the entry, two): the one input of the events after the call;
     with two inputs, which of them was executed, or whether both were, is not
@@ -2295,9 +2313,10 @@ def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
                       post_input=hook.get("tool_input"))
         elif where in ("unknown", "not_executed"):
             del st[where][tid]
-            # A call unknown by a failure or by the time has no post_input: with the tool and
-            # the input of PreToolUse, the module may answer that it was not executed. One that
-            # became unknown by a PostToolUse with another input or of another tool had run.
+            # A call unknown by a failure, by the time or by WHY_AGAIN has no post_input: with
+            # the tool and the input of PreToolUse, the module may answer that it was not
+            # executed. One that became unknown by a PostToolUse with another input or of
+            # another tool had run.
             may_not = where == "unknown" and "post_input" not in rec and same and same_tool
             execute(cfg, st, tid, rec, executed_at, hook.get("tool_input"), h, may_not=may_not)
             if where == "not_executed":
@@ -2416,9 +2435,9 @@ def execute(cfg, st, tid, rec, executed_at, tool_input, h, may_not=False, inputs
     mapping (the key mapped) gives it to both. The module is asked before the
     history changes (ask_executed). With may_not, for a PostToolUse with the tool
     and the input of PreToolUse of a pending call, or of a call that is unknown by
-    a failure or by the time (record), the answer {"outcome": "not_executed"}
-    keeps the call out of the history: it is recorded as not executed, with the
-    reason "the host module: TEXT". Everywhere else
+    a failure, by the time or by a PreToolUse that came again (record), the answer
+    {"outcome": "not_executed"} keeps the call out of the history: it is recorded as
+    not executed, with the reason "the host module: TEXT". Everywhere else
     that answer is a refusal of the fact, as an exception or any other answer is:
     the call enters the history with a conflict. A conflict that the refusal of
     the module made alone on a path with may_not has the record module_only
@@ -2433,21 +2452,16 @@ def execute(cfg, st, tid, rec, executed_at, tool_input, h, may_not=False, inputs
     input of merged_input (null, or the first one, and then "two_inputs": true),
     the fact has null, since which one was executed is not known, the entry loses
     the summands, also when one of them is the input decided, and the journal has
-    NO_INPUT, as for one input that is null. When the record has "may_have_run" (a
-    failure with the input decided, after which the call may have run) and the one
-    input is another, the entry keeps it with "two_inputs": true and the fact has
-    null too. given, the input of resolve --input,
-    takes the place of an input that is not known, with OTHER_INPUT. Returns the
-    sentence of the journal, or None."""
+    NO_INPUT, as for one input that is null. A failure with the input decided, after
+    which the call may have run, is an event too (with_the_failure). given, the
+    input of resolve --input, takes the place of an input that is not known, with
+    OTHER_INPUT when it is another than the one decided, or with two inputs.
+    Returns the sentence of the journal, or None."""
     from decimal import Decimal
     import triel_host
     if inputs is None:
         inputs = ([rec["post_input"]] if "post_input" in rec else []) + [tool_input]
-    tool_input, two = merged_input(cfg, rec, inputs)
-    # A failure with the input decided, and then another input: which of them the call ran
-    # with, or whether it ran with both, is not known.
-    apart = given is None and (two or (rec.get("may_have_run") is True and
-                                       canonical(tool_input) != canonical(rec["tool_input"])))
+    tool_input, two = merged_input(cfg, rec, with_the_failure(rec, inputs))
     data, said = rec["data"], None
     if given is not None:  # the operator answers for the input
         tool_input = given
@@ -2464,7 +2478,7 @@ def execute(cfg, st, tid, rec, executed_at, tool_input, h, may_not=False, inputs
     t = triel_host.decision_time(decided)
     e = triel_host.execution_time(decided, executed_at)
     fact = {"tool_use_id": tid, "tool_name": rec["tool_name"], "subject": rec["subject"],
-            "action": rec["action"], "tool_input": None if apart else tool_input,
+            "action": rec["action"], "tool_input": None if two and given is None else tool_input,
             "time": moment(Decimal(e))}
     if "mapped" in rec:
         fact["mapped"] = json_copy(rec["mapped"])
@@ -2482,7 +2496,7 @@ def execute(cfg, st, tid, rec, executed_at, tool_input, h, may_not=False, inputs
         st["history"][-1]["mapped"] = rec["mapped"]
     if rec.get("effect") is True:  # an effect that was not a call (record-effect)
         st["history"][-1]["effect"] = True
-    if apart and tool_input is not None:  # it keeps one of two inputs
+    if two and given is None and tool_input is not None:  # it keeps one of two inputs
         st["history"][-1]["two_inputs"] = True
     flag = e - t > cfg["execution_delay_flag_seconds"]
     later(h, event="executed", tool_use_id=tid, tool_name=rec["tool_name"], T=iso(t), E=iso(e),
@@ -2683,16 +2697,23 @@ def resolve(cfg, args, h) -> int:
         raise Held(["--input FILE goes with --executed, and only with it"])
     given = None if args.input is None else operator_input(args.input)
 
-    def with_input(known, two):
+    def with_input(rec, known, two):
         """The input of --input FILE, or None without it. It is taken only when the
         gate does not have the input of the call: known, the input of the events
-        (merged_input), is null, or two inputs came."""
+        (merged_input), is null, or two inputs came. When these give the action of the
+        record rec the same arguments, the limits count the call under them, so FILE
+        has to give them too."""
         if args.input is None:
             return None
         if known is not None and not two:
             raise Held([f"the gate has the input of the call {tid}; --input FILE is only for a call "
                         "whose input it does not have, which resolve --executed would give the "
                         "history as null"])
+        if known is not None and same_arguments(cfg, rec, [known]) and not same_arguments(
+                cfg, rec, [known, given]):
+            raise Held([f"every input of the call {tid} that came gives its action the same arguments, and "
+                        "the input of FILE gives others; what was executed with others is an effect of "
+                        "its own (gate.py record-effect)"])
         later(h, event="input given by the operator", tool_use_id=tid, tool_input=given)
         return given
 
@@ -2741,10 +2762,12 @@ def resolve(cfg, args, h) -> int:
             return got or [rec["tool_input"]]
 
         def one_input(rec, entry=None):
-            """One input in all: the marks, the post_input of the record and the input of
-            the entry are equal; two events without input count as two inputs."""
+            """One input in all: the marks, the post_input of the record, the input of a
+            failure that it keeps (with_the_failure) and the input of the entry are equal;
+            two events without input count as two inputs."""
             got = [mark_input(k) for k in ran] + (
                 [rec["post_input"]] if rec is not None and "post_input" in rec else []) + (
+                with_the_failure(rec, []) if rec is not None else []) + (
                 [entry["tool_input"]] if entry is not None else [])
             return len(distinct_inputs([x for x in got if x is not None])) + got.count(None) <= 1
 
@@ -2903,7 +2926,7 @@ def resolve(cfg, args, h) -> int:
                        "action": f["action"], "decided": triel_host.exact(at), "data": {}}
                 inputs = event_inputs(None)
                 said = execute(cfg, st, tid, rec, at, None, h, inputs=inputs,
-                               given=with_input(*merged_input(cfg, rec, inputs)))
+                               given=with_input(rec, *merged_input(cfg, rec, inputs)))
                 if tid in st["conflicts"]:  # the host module did not take the fact
                     done()
                     raise refused_by_the_module()
@@ -2918,7 +2941,7 @@ def resolve(cfg, args, h) -> int:
         if args.executed:
             at = at_time(rec["decided"], one_input(rec))
             inputs = event_inputs(rec)
-            taken = with_input(*merged_input(cfg, rec, inputs))
+            taken = with_input(rec, *merged_input(cfg, rec, with_the_failure(rec, inputs)))
             del st[where][tid]
             said = execute(cfg, st, tid, rec, at, None, h, inputs=inputs, given=taken)
             if tid in st["conflicts"]:  # the host module did not take the fact
