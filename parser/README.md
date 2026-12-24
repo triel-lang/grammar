@@ -128,6 +128,14 @@ A reference parser for TRIEL v2.5, built from the published grammar
   without `WITHOUT REVEALING ALL`) directly in an invariant — the grammar as
   published does not forbid this, and neither does this parser. The
   translator `triel_to_core.py` rejects it (`ZK flow rule`).
+- **Not a reader of what a comment was meant to be.** A multi-line comment
+  ends at the first `-}` after its `{-` (the end of section 12 of the grammar
+  file). When its own `-}` was forgotten and a later line has one, as in
+  `{- a note`, a new line, `bob MUST ship; -- old -}`, everything up to there
+  is the comment: the term between them is not read, and nothing is said. And
+  a comment on one line may stand before a bracket, so `SET {- 5 -- old -} {1`,
+  a new line, `}` is the set `{1}`. `triel_to_core.py` prints the terms that it
+  read: compare them with the text.
 
 ## Usage
 

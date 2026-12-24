@@ -42,7 +42,7 @@ The files of `parser/` are byte for byte those of the commit named in `PROVENANC
    gh attestation verify WHEEL --repo triel-lang/grammar --signer-workflow triel-lang/grammar/.github/workflows/release.yml --source-ref refs/tags/v2.6
    ```
 
-   Without the last two options the command also accepts a wheel attested on another branch or by another workflow of the repository. For a wheel without an attestation, as that of every run on a branch is, the URL of the run in `PROVENANCE.json` is a claim of the wheel.
+   Without the last two options the command also accepts a wheel attested on another branch or by another workflow of the repository. The attestation says from which commit and by which workflow the wheel was built, and nothing more. For a wheel without an attestation, as that of every run on a branch is, the URL of the run in `PROVENANCE.json` is a claim of the wheel.
 
 Not given: a reproducible build (the same commit gave the same binary in two runs, but nothing guarantees it); a proof of `Main.hs`, of the translator, of `triel_host`, or of what a host records. The pin of the bindist rests on the file `SHA256SUMS` of one host, whose signature is not checked.
 

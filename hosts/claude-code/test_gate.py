@@ -165,6 +165,7 @@ class Mandate:
         """gate.py activate; the state after an activation with the same
         specification, configuration of the host and data is copied, not computed again."""
         key = (self.spec.read_text(), json.dumps(self.config["host_options"].get("approval")),
+               json.dumps([self.config.get(k) for k in ("actions", "mapped_servers", "managed_servers")]),
                (self.tmp / ("host_data.json" if (self.tmp / "host_data.json").exists()
                             else "answers.json")).read_text(), now, self.config["repo"])
         if key in ACTIVATIONS:
@@ -6155,9 +6156,9 @@ def test_r9_a_journal_without_the_events_of_a_mandate_that_was_activated(tmp_pat
 
 
 def test_r9_the_state_lost_after_a_payment(tmp_path):
-    """R9: a limit of one payment, the payment made, state.json lost: a second activate is
-    refused, since it would begin an empty history and the limit at zero; pre holds with the
-    message."""
+    """R9: a payment made, state.json lost: a second activate is refused, since it would begin
+    an empty history and every limit at zero; pre holds with the message. The scripted host
+    answers paid = 0 throughout, so the limit of the specification holds nothing here."""
     x = Mandate(tmp_path, *COUNTER_SPEC, host="scripted", answers={"paid": 0})
     assert x.run(["activate"], now=ACT).returncode == 0
     assert x.pre(PAY, "c1", T0, {"to": "acme"}) == (0, "")
@@ -6569,10 +6570,9 @@ def test_g1_an_event_of_a_lost_state_keeps_its_mark(tmp_path, copy_after, rename
     event is not recorded, exit 2 with the reason of the lost state, its mark is there, and
     the journal has the line post not recorded with the reason. With the copy put back, the
     next payment is held on the mark, resolve --not-executed is refused, since the PostToolUse
-    came, and resolve --executed puts p1 into the history. The limit then counts p1: with the
-    copy taken after the pre, whose record has the amount, one payment more is allowed and the
-    next is blocked; with the copy taken before the call, the entry made from the mark alone
-    has no summand, and the limit on the total holds the next payment. A gate that takes the
+    came, and resolve --executed puts p1 into the history. The limit then counts p1 with its
+    amount, whichever copy was put back, since resolve works on the last state, which is kept
+    beside state_dir: one payment more is allowed and the next is blocked. A gate that takes the
     event for that of a mandate never activated removes the mark and loses the fact: the next
     payment is allowed on the copy, or --not-executed is accepted for a payment that was
     made, and it fails here."""

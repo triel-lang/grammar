@@ -190,8 +190,7 @@ GHC_VERSION = "9.6.7"
 TAG = "manylinux_2_17_x86_64"
 CI_REPOS = ("triel-lang/grammar", "triel-lang/grammar-ci")
 PARTS = ("71a", "71b1", "71b2")
-# Measured in grammar-ci, branch probe71-alpine, runs 46662655370, 46663515753, 46664210308,
-# 46674779295, 46676289006 and 46677021316 (01.12.2026).
+# Measured in six runs of CI (01.12.2026).
 BINDIST = ("ghc-9.6.7-x86_64-alpine3_12-linux-static-int_native.tar.xz",
            "7c411cf5285f32c977bf1ed66e2cf7b54f59af2056ed1d125b93c62a724844be")
 ALPINE_IMAGE = "alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc"

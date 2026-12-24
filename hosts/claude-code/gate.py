@@ -441,8 +441,9 @@ def mapped_server_errors(cfg, names, actions):
 # without arguments, as before. With it, pre gives the library of the trace
 # (parser/triel_host.py) the declaration of the action, the arguments of the call
 # being decided, read in its input of PreToolUse, and the arguments of each call of
-# the history, read in the input that the history keeps for it. post, failure,
-# denied and the marks do not read the key. The mapping of the configuration (the
+# the history, read in the input that the history keeps for it. post, failure and
+# resolve read the key only to compare the arguments of two inputs of one call
+# (same_arguments); denied and the marks do not read it. The mapping of the configuration (the
 # entries of actions without atomic, mapping) is kept in the state at the activation:
 # while the configuration has another, every call of a mapped tool is held (pre).
 
@@ -679,7 +680,8 @@ def classify(cfg, hook):
     call is of a mapped server when the name of its server is listed in
     mapped_servers and its source is the source of that managed server, whatever
     its tool: the host module tells its action (pre), and every event of it is
-    recorded. A server of that name with another source is held as at the base."""
+    recorded. A server of that name with another source is held, as one that is
+    not a managed server."""
     tool, server = hook.get("tool_name"), hook.get("mcp_server")
     if isinstance(server, dict) and isinstance(server.get("name"), str):
         sources = {m["name"]: m["source"] for m in cfg["managed_servers"]}
@@ -2254,8 +2256,8 @@ def record(cfg, st, hook, h, event, m, tid, tool, unknown=None):
     server: an event of a call with a record is recorded under the entry of its
     kept mapping (kept_entry), and a PostToolUse of another tool than its
     PreToolUse is one with another input; an event of a call without a record is
-    recorded as at the base, under unknown (m). For a call already in the history
-    only the input is compared: another tool with the same input leaves its data
+    recorded under unknown (m), as one of a managed server that is not mapped. For
+    a call already in the history only the input is compared: another tool with the same input leaves its data
     (README.md, "Another input than the one decided").
     An answer with an error (error_answer), with the tool and the input of
     PreToolUse, for a call that is pending, unknown or not executed, for which no
@@ -2395,8 +2397,9 @@ def late_failure(cfg, st, tid, rec, where, hook, h) -> bool:
     record keeps the input as post_input, or null when it has another post_input; its
     why stays. Of a call recorded as not executed: it becomes unknown again, with the
     input as post_input, or null when its record keeps the input of an answer with
-    an error (answered): two inputs. Of a call in the history: its entry loses its data
-    (unknown_data), and a conflict says that the host module took one input."""
+    an error (answered): two inputs. Of a call in the history: its entry loses the
+    summands of the totals (unknown_data), and a conflict says that the host module
+    took one input."""
     given = hook.get("tool_input")
     if where == "unknown":
         if canonical(given) == canonical(rec.get("post_input", rec["tool_input"])):
@@ -2578,7 +2581,9 @@ LOST_TRACES = ("the state of the mandate is lost: state_dir/traces holds the tra
 LOST_LAST = ("the state of the mandate is lost: {} is the last state of a mandate that was "
              "activated, and state_dir has no state.json; copy it to state.json, or begin a new "
              "state_dir")
-# The events of the journal that only a mandate that was activated writes.
+# Events of the journal that only a mandate that was activated writes: those of a decision
+# and of its outcome. Others need a state too (a conflict, marks removed), but come after one of
+# these; when a rotation of the journal took that one away, the traces show the decision.
 ACTIVATED_EVENTS = ("activated", "allowed", "executed", "unknown", "not executed",
                     "resolved conflict", "breached")
 
@@ -2901,7 +2906,7 @@ def resolve(cfg, args, h) -> int:
             if not any(other_input(k, executed) for k in ran):
                 done()
                 return 0
-            # A mark with another input: the entry loses its data, its time is the later one of
+            # A mark with another input: the entry loses its summands, its time is the later one of
             # its own and TIME, and the host module gets the fact again, with its input.
             executed["executed"] = triel_host.exact(max(Decimal(executed["executed"]), at))
             by_mark = unknown_data(cfg, st, tid, executed, [mark_input(k) for k in ran], h)
@@ -2981,7 +2986,10 @@ def record_effect(cfg, args, now) -> int:
         inputs), the effect is recorded with its input and not decided: no
         module answers, no trace, no check, no breach, empty data, and the
         readings stay as they were; every action stays held, and the line says
-        so, with the hidden characters of its own arguments.
+        so, with the hidden characters of its own arguments;
+      - after a record with a name as an argument that the specification does
+        not declare: no trace, no check, no breach; the module is asked, the
+        data and the readings are kept, and every action stays held.
     Refused, and nothing of the state changes (the module may have noted the
     call, and the trace is kept), while a call is pending, unknown or in
     conflict or a mark is there, for an ID that a record has, and when the

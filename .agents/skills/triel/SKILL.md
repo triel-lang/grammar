@@ -28,7 +28,7 @@ Before every action that a TRIEL specification governs, follow these steps. This
    python3 parser/triel.py check SPEC TRACE --last --json
    ```
 
-   Add `--evaluator PATH` if the evaluator is not in its default place. Do not send the output into a pipeline (`| head`, `| jq`, `| tail`), do not add `|| true`, and do not run the command inside another one: the exit code of a pipeline is that of its last command, so a `BLOCK` turns into 0. To process the output, save the code first: `python3 parser/triel.py check SPEC TRACE --last --json > report.json; code=$?`. A line on standard error with "warning:" after the path of the trace, exit code 0, is a reason to check the trace before the action.
+   Add `--evaluator PATH` if the evaluator is not in its default place. Do not send the output into a pipeline (`| head`, `| jq`, `| tail`), do not add `|| true`, and do not run the command inside another one: the exit code of a pipeline is that of its last command, so a `BLOCK` turns into 0. To process the output, save the code first: `python3 parser/triel.py check SPEC TRACE --last --json > report.json; code=$?`. A line on standard error with "warning:" after the path of the trace, exit code 0, means the trace may be wrong: correct it, or ask the user, first.
 3. **Decide.** Take the action only on code 0, and right after the check. If the action is delayed, check again with the new time.
    - Code 0 means one thing only: the monitor of every top-level prohibition whose action this is allows it. It says nothing about prohibitions inside composite terms (`THEN`, `OR`, `AND`, `UNLESS`, the branches of `IF` and `WHEN`, `REF`), nor about obligations, permissions and invariants.
    - A prohibition inside a composite term has no `TERM <i> MUST_NOT <s> <a>` line and no monitor: it is part of that term, which the report gives only as a `TERM <i> COMPOSITE` line; find it in the specification. If such a prohibition of this subject names an action with this name, whatever its arguments, do as on code 5: do not act, and tell the user that no monitor decides it. `python3 parser/triel_to_core.py --actions SPEC` lists these terms as `composite_prohibitions`, by subject and action name; `judge` of `parser/triel_host.py` holds the action for each, except a term naming it only with other arguments of the same number and kinds. A line `STATUS VIOLATED ENTRY <j>` confirms a violation, but its absence does not allow the action: the status is fixed at the first violation, so a second violation gives no new line, and a nested prohibition whose condition is undefined is not violated (`STATUS OPEN`).
@@ -44,13 +44,13 @@ Before every action that a TRIEL specification governs, follow these steps. This
    | 1 | none: an error message on standard error | do not act; pass the message on |
    | 2 | `REJECTED: ...`, the translator rejects the specification | do not act |
    | 3 | the `LAST` line has `BLOCK` | do not act; name the `TERM` whose monitor blocks |
-   | 4 | `TIME ORDER REJECTED`, `ACTIVATION REJECTED`, `BLOCK REJECTED` or `TYPES ILL-TYPED`: the trace is rejected | do not act |
+   | 4 | `TIME ORDER REJECTED`, `ACTIVATION REJECTED` or `TYPES ILL-TYPED`: the trace is rejected | do not act |
    | 5 | `LAST ENTRY <j> : NO DECISION` | do not act; the user or the host decides |
 
    Code 6 occurs only without `--last`: a violation is on record and no monitor blocks.
 4. **The last entry is a question, not a fact.** If you do not take the action, remove its entry from the recorded history before the next check; keep the `tick` entry with its real data. The lines of the report that depend on the last entry (`FULFILLED`, `BREACHED`, `NOTIFY`, `PENALTY`, `STATUS … ENTRY <j>`) describe what would follow if the action were taken. Do not report them to the user as something that happened.
 
-**Why a `tick` entry at the very time of the action.** The monitor decides on the action at entry J in the state of entry J − 1, and the freshness of a factor with `MAX_AGE` is counted at the time of entry J − 1 too. In `examples/core/core_invoice_agent.triel` the EUR value of the invoice, `amount_eur`, is fresh for one hour after it arrives (`MAX_AGE 1 HOURS ON_STALE BLOCK`). In this trace a quote below the limit arrived at 09:30, and the agent is about to pay at 11:00:
+**Why a `tick` entry at the very time of the action.** The monitor decides on the action at entry J in the state of entry J − 1, and the freshness of a factor with `MAX_AGE` is counted at the time of entry J − 1 too. In `examples/core/core_invoice_agent.triel` the EUR value of the invoice, `amount_eur`, is fresh for one hour after it arrives (`MAX_AGE 1 HOURS ON_STALE BLOCK`). Here a quote below the limit arrived at 09:30; the agent would pay at 11:00:
 
 <!-- test: tick example -->
 ```json
@@ -136,7 +136,7 @@ With `--last`, the lines that depend on the last entry describe the action as if
 - **`data` is the complete data at that entry.** A factor that is not listed is absent, not unchanged (`examples/core/README.md`, section "Scenarios"; scenario `invoice_approval_missing`). Write only the values the host reported; leave out a value that nobody gave.
 - **Freshness needs an arrival.** A factor with `MAX_AGE … ON_STALE BLOCK` is fresh only within its `MAX_AGE` after an `arrive` entry; data present at the activation without an arrival are stale (`examples/core/README.md`, section "Conventions of the evaluator", point 3; scenario `sensor_silent`). Do not add `arrive` entries that did not happen.
 - **Times may not decrease.** The evaluator rejects such a trace with `TIME ORDER REJECTED ENTRY <j>`, exit code 4 (scenario `deadline_cure_time_order`).
-- **An event matches a norm by subject, action name and arguments.** `pay` does not match `pay(supplier)`: the monitor reports `NO ACTION`, and the check before the action gives `NO DECISION`. The polarity written in the event is ignored (scenario `sequence_polarity`).
+- **An event matches a norm by subject, action name and arguments.** `pay` does not match `pay(supplier)`: the monitor reports `NO ACTION`, and the check before the action gives `NO DECISION`. A factor as argument is its name, not its value. The polarity written in the event is ignored (scenario `sequence_polarity`).
 - **A breach stays on record after a cure.** `BREACHED … CURE FULFILLED` gives exit code 6 without `--last` (scenario `gdpr_notified_day_5`).
 - **`NO DECISION` is not a permission, and a prohibition inside a composite term has no monitor** (part 1, step 3).
 - **`==` and `!=` compare values of one type.** Between values of different types they are rejected with `REJECTED: comparison of different types`, as in `approved == "yes"` where the factor `approved` is a `Boolean`. Integer and Decimal count as one type, numbers (`formal/core/CORE.md`, section "10.6 The translator and the trusted base").
@@ -158,7 +158,7 @@ With `--last`, the lines that depend on the last entry describe the action as if
 - The action being decided is not in the window. `TOTAL` adds its amount from the `tick` entry before it; without that `tick`, after another such action, `triel check` refuses the trace, exit code 1. `SUM` does not add it, `COUNT` does not count it: for at most 3 a day, block on `3 <= n`, with `n` that `COUNT`.
 - A summand without a value leaves the sum without one: a comparison with it is undefined, and an undefined condition blocks.
 - `WITHIN` includes its bound. `PER 1 DAY` bounds each day of UTC, not every 24 hours.
-- A derived name is not a factor: what a host sends under it is removed, unread. Do not send it.
+- A derived name is not a factor: do not send a value under it.
 - A `RECENT` approval allows every action of its window, not one: a second payment by the same approval passes. `PAST` of a time that lies after the action is false: an approval stamped later than the payment passes.
 - A negative amount lowers a `TOTAL`, so a refund recorded as a payment opens room under the limit.
 - The translator's refusals: `derived name and factor with the same name`, `PRESENT of a derived name`, `MAX_AGE on the summand of a sum` and `calendar unit` (months, years).

@@ -1265,7 +1265,7 @@ def pitfall_hidden_character(tmp_path):
         entries = [entry(DERIVED_START, ACTIVATE, d), entry(at(DERIVED_START, 60), TICK, d),
                    entry(at(DERIVED_START, 60), act("agent", {"name": action, "args": args}), d)]
         return program(hidden, write_trace(tmp_path, name, hidden, entries), "--last")
-    zwsp, nfd = "E" + chr(0x200B) + "U", "E\u0301U"
+    zwsp, nfc, nfd = "E" + chr(0x200B) + "U", "\u00c9U", "E\u0301U"  # nfc is the NFC of nfd
     r = run("data_hidden", zwsp, "EU", "ship")
     assert (r.returncode, r.stdout) == (1, "")
     assert "entry 0: region has the hidden character U+200B (ZERO WIDTH SPACE) at character 2" in r.stderr
@@ -1273,6 +1273,8 @@ def pitfall_hidden_character(tmp_path):
     assert (r.returncode, r.stdout) == (1, "")
     assert "entry 2: argument 2 of agent send has the hidden character U+200B" in r.stderr
     assert run("data_plain", "EU", "EU", "ship").returncode == 3
+    hidden.write_text(HIDDEN_DATA.replace('region == "EU"', f'region == "{nfc}"'), encoding="utf-8")
+    assert run("data_nfc", nfc, "EU", "ship").returncode == 3
     r = run("data_nfd", nfd, "EU", "ship")
     assert (r.returncode, r.stdout.splitlines()[-1]) == (0, "LAST ENTRY 2 : MONITOR 1 ALLOW")
     mentions(TITLES["hidden_character"], "`triel check` also refuses a trace whose data or arguments hold a hidden "
@@ -1460,7 +1462,7 @@ def test_statements_of_the_derived_part(tmp_path):
     # A value sent under the derived name is removed, unread.
     assert derived_run(tmp_path, count, "count_sent", [3600, 7200, 10800, 14400],
                        data={"n": {"int": 0}}) == (["ALLOW"] * 3 + ["BLOCK"], 3)
-    assert "A derived name is not a factor: what a host sends under it is removed, unread." in part
+    assert "A derived name is not a factor: do not send a value under it." in part
     # A summand without a value: the total has none, the action is blocked and not breached.
     code, lines = check("examples/core/derived/limit_unknown_amount.triel",
                         REPO / "examples/core/derived/limit_unknown_amount.scn")

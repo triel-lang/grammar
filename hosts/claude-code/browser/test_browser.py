@@ -597,9 +597,9 @@ def test_browser_executed_from_the_journal(tmp_path):
     # record-effect is refused, before the count and with the ledger as it was
     h.line(None, effect=INV3)
     before = Path(h.opts["ledger_file"]).read_bytes()
-    with pytest.raises(ValueError, match="^record-effect is not taken in this stage"):
+    with pytest.raises(ValueError, match="^record-effect is not taken in this example"):
         bh.answers(dict(h.call("e1", INV1), effect=True), seconds(T0), {n: {} for n in NAMES}, h.opts)
-    with pytest.raises(ValueError, match="^record-effect is not taken in this stage"):
+    with pytest.raises(ValueError, match="^record-effect is not taken in this example"):
         bh.executed({"tool_use_id": "e1", "effect": True, "time": seconds(T0)}, h.opts)
     assert Path(h.opts["ledger_file"]).read_bytes() == before
 

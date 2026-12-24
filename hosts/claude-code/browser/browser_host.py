@@ -86,8 +86,8 @@ LOCAL = re.compile(r"http://127\.0\.0\.1:([0-9]{1,5})")
 DECIMAL = re.compile(r"[0-9]+(\.[0-9]+)?")
 DAY = 86400
 NOT_OF_THE_APPLICATION = "an input on a page that is not of the application"
-RECORD_EFFECT = ("record-effect is not taken in this stage: an effect that is not in the journal "
-                 "of the application is not counted (README.md, the limits of this stage)")
+RECORD_EFFECT = ("record-effect is not taken in this example: an effect that is not in the journal "
+                 "of the application is not counted (README.md, the limits)")
 
 
 def _is(action, effect=None, why=None):

@@ -40,7 +40,7 @@ A line of a report belongs to a level if its first word, or for `TIME ORDER` its
 
 No other line is compared on either level; in particular `SPEC`, `METADATA`, `REJECTED` and `LAST` lines are not.
 
-`verdicts`: the `.scn` files of the 47 scenarios of tag `v2.5.1` have not changed since the tag, and neither have the `verdicts` lines of their `.expected` files: 14 of these files have gained one `MONITOR` line each, and the other 33 are unchanged. The exported code `evaluator/generated/TRIEL.hs` differs from that of the tag only in what the monitor adds: its functions, the constructor of the `MONITOR` line in the type `Line`, the monitor lines appended to the report by `evaluate_trace`, and the export of `enforce`, `check_action` and `Value_order`. Apart from that line of `evaluate_trace`, no function that existed at the tag has changed; `map_filter`, `does` and `evt` have only moved within the file.
+`verdicts`: the `.scn` files of the 47 scenarios of tag `v2.5.1` have not changed since the tag, and neither have the `verdicts` lines of their `.expected` files: 14 of these files have gained one `MONITOR` line each, and the other 33 are unchanged. The exported code `evaluator/generated/TRIEL.hs` has changed since the tag: the monitor and the derived factors were added, and code equations, proved equal to the definitions, give other code for long traces and for the lines of the report ([`formal/core/CORE.md`](../../../formal/core/CORE.md), section 12.2). The `verdicts` lines that the evaluator gives for these scenarios are the same.
 
 `monitor`: additional. The `MONITOR` lines follow decision 37 of [`formal/core/CORE.md`](../../../formal/core/CORE.md#9-design-decisions), section 9, which was made after tag `v2.5.1`.
 
