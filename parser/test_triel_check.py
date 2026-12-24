@@ -1392,16 +1392,19 @@ def test_r8_an_arrival_of_a_name_that_is_not_a_factor(tmp_path, capsys, monkeypa
 def test_r8_a_new_value_without_its_arrival(tmp_path, capsys, monkeypatch):
     """R8, second form, a warning: the sensor becomes true in a tick, not in (arrive sensor),
     so the derived factor RECENT ON ARRIVAL sensor does not see it and the door is closed,
-    as without the warning; a new rate in a tick, under MAX_AGE, is the same. With the
-    arrival the door is blocked. A value given in the activation and given again unchanged,
-    and a value that changes at its arrival, are left alone."""
+    as without the warning; a new rate in a tick, under MAX_AGE, is the same, and is refused
+    at the last action, whose monitor reads the rate (R12). With the arrival the door is
+    blocked. A value given in the activation and given again unchanged, and a value that
+    changes at its arrival, are left alone."""
     on = {"sensor": "(bool true)"}
     wrong = [("10:00:01", "(tick)", on), ("10:00:05", "(tick)", on), ("10:00:05", act("close"), on)]
     assert answers(tmp_path, capsys, monkeypatch, "r8_new_wrong", wrong)[::2] == (0, [
         "warning: entry 1: sensor has a new value but the entry is not (arrive sensor)"])
     rate = [("10:00:01", "(arrive rate)", {"rate": "(dec 5.0)"}), ("10:00:02", "(tick)", {"rate": "(dec 0.5)"}),
             ("10:00:02", act("sell"), {"rate": "(dec 0.5)"})]
-    assert answers(tmp_path, capsys, monkeypatch, "r8_rate_wrong", rate)[::2] == (3, [
+    assert answers(tmp_path, capsys, monkeypatch, "r8_rate_wrong", rate)[::2] == (1, [
+        "entry 3: rate has another value than at its last arrival, entry 1"])
+    assert answers(tmp_path, capsys, monkeypatch, "r8_rate_tick", rate[:2], last=False)[::2] == (0, [
         "warning: entry 2: rate has a new value but the entry is not (arrive rate)"])
     right = [("10:00:01", "(arrive sensor)", on), ("10:00:05", "(tick)", on), ("10:00:05", act("close"), on)]
     assert answers(tmp_path, capsys, monkeypatch, "r8_new_right", right)[::2] == (3, [])
@@ -1912,6 +1915,60 @@ def test_r12_a_value_after_an_arrival_without_one_is_a_warning(tmp_path, capsys,
     none = [("09:00:10", "(arrive quote)", q), ("09:00:20", "(arrive quote)", {}), ("09:00:30", "(tick)", {}),
             ("09:00:30", act("wait"), {})]
     assert answer("w_no_value", none) == (0, [])
+
+
+def another_value(j, name, k):
+    return f"entry {j}: {name} has another value than at its last arrival, entry {k}"
+
+
+@needs_evaluator
+def test_r12_an_older_value_after_an_arrival_with_another_one_is_refused(tmp_path, capsys, monkeypatch):
+    """R12, the refusal: the quote 5.0 of 09:00:10 is 80 seconds old at the purchase, and the quote
+    500.0 that arrived at 09:01:20 makes it look 10 seconds old to the evaluator, which allows the
+    purchase; without that arrival the purchase is blocked, and with 500.0 at the purchase, too.
+    So for a factor of which the monitor reads a field and for one that it reads through PAST,
+    with --last and without it, and while the older value is still fresh by its own arrival."""
+    answer = functools.partial(shown_answers, tmp_path, capsys, monkeypatch)
+    five, high = "(dec 5.0)", "(dec 500.0)"
+    for name, v, other, action, right in (
+            ("quote", five, high, "buy", 3), ("bill", f"(record (total {five}))", f"(record (total {high}))", "send", 3),
+            ("until", '(time "2026-11-02T12:00:00Z")', '(time "2026-11-02T08:00:00Z")', "sell", 3)):
+        wrong = arrived(name, v, action)
+        wrong[1] = ("09:01:20", f"(arrive {name})", {name: other})
+        assert answer(f"o_{name}_wrong", wrong) == (1, [another_value(4, name, 2)])
+        assert answer(f"o_{name}_all", wrong, last=False) == (1, [another_value(4, name, 2)])
+        last = [(t, e, {name: other}) for t, e, _ in wrong[2:]]
+        assert answer(f"o_{name}_right", wrong[:2] + last) == (right, [])
+    fresh = arrived("quote", five, "buy", "09:00:20", "09:00:30")
+    fresh[1] = ("09:00:20", "(arrive quote)", {"quote": high})
+    assert answer("o_fresh", fresh) == (1, [another_value(4, "quote", 2)])
+
+
+@needs_evaluator
+def test_r12_an_older_value_that_does_not_decide_keeps_its_answer(tmp_path, capsys, monkeypatch):
+    """The same trace before an action whose monitors do not read the factor, for a factor that only
+    ON ARRIVAL reads, and before the last action has the warning of R8 alone, as before; so has a
+    trace that a host writes for a reading that it got after an earlier decision. One value
+    written in two ways is no other value."""
+    answer = functools.partial(shown_answers, tmp_path, capsys, monkeypatch)
+    q, high = {"quote": "(dec 5.0)"}, {"quote": "(dec 500.0)"}
+
+    def new(j, name="quote"):
+        return f"warning: entry {j}: {name} has a new value but the entry is not (arrive {name})"
+
+    def older(name, v, other, action):
+        rows = arrived(name, v, action)
+        rows[1] = ("09:01:20", f"(arrive {name})", {name: other})
+        return rows
+    assert answer("k_action", older("quote", "(dec 5.0)", "(dec 500.0)", "wait")) == (0, [new(3)])
+    assert answer("k_level", older("level", "(int 5)", "(int 9)", "rest")) == (0, [new(3, "level")])
+    bought = older("quote", "(dec 5.0)", "(dec 500.0)", "buy")
+    assert answer("k_not_last", bought + [("09:01:31", "(tick)", q)], last=False) == (0, [new(3)])
+    host = [("09:00:10", "(arrive quote)", q), ("09:00:13", "(arrive quote)", high), ("09:00:15", "(tick)", q),
+            ("09:00:15", act("buy"), q), ("09:00:30", "(arrive quote)", q), ("09:00:32", "(tick)", q),
+            ("09:00:32", act("buy"), q)]
+    assert answer("k_host", host) == (0, [new(3)])
+    assert answer("k_same", older("quote", "(dec 5.0)", "(dec 5.00)", "buy")) == (0, [])
 
 
 def one_time(j, name, k):

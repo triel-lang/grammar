@@ -640,8 +640,8 @@ def exit_code(lines, last: bool) -> int:
 # R11 refuses a name that the specification does not declare as an argument of an
 # action, which no term and no event can name. R12 and R13 are about the arrivals
 # (arrive F), from which the evaluator counts the freshness of F: R12 a value of F
-# after an arrival that has none, R13 two arrivals of F at one time with different
-# values. R14 is a field of a record that its type does not declare, which no
+# after an arrival that has none, or has another one, R13 two arrivals of F at one time with
+# different values. R14 is a field of a record that its type does not declare, which no
 # condition can read.
 
 # The order of the rules within one entry; then the names, in alphabetical order (the
@@ -879,12 +879,16 @@ def trace_faults(text: str, subjects, trace, last: bool):
     value from that arrival. It is a refusal at the last entry of the trace when that
     is an act, F is under ON_STALE BLOCK and a monitor of the act reads F, itself or
     through a PAST; otherwise a warning, one for each F and each such arrival, at the
-    first entry. R13 warns of an entry (arrive F) at the time of the last (arrive F)
-    before it, whatever stands between them, when the two differ in F: the evaluator
-    reads the later one. The library of a host (triel_host.py) writes both in right
-    traces, a reading that it refused for a hidden character as an arrival without a
-    value, and two readings of one second as two arrivals at one time, so before the
-    last action neither is a refusal: it would hold every later action.
+    first entry. It is also a refusal at such a last entry whose value of F is not that
+    of its last arrival: the value is older than the evaluator counts, and may be stale.
+    An earlier entry with such a value has only the warning of R8, since the library
+    writes it for a reading that the host got after a later decision. R13 warns of an
+    entry (arrive F) at the time of the last (arrive F) before it, whatever stands
+    between them, when the two differ in F: the evaluator reads the later one. The
+    library of a host (triel_host.py) writes both in right traces, a reading that it
+    refused for a hidden character as an arrival without a value, and two readings of one
+    second as two arrivals at one time, so before the last action neither is a refusal:
+    it would hold every later action.
 
     R14 warns of a field of a record, in the value of a factor, that its type does
     not declare, whether a condition reads the factor or not: an Optional field that
@@ -991,6 +995,10 @@ def trace_faults(text: str, subjects, trace, last: bool):
                     stale.add((f, k))
                     found.append((j, R12, f, refusal, f"entry {j}: {f} has a value, but its last arrival, "
                                   f"entry {k}, has none"))
+            elif (j == len(entries) - 1 and k is not None and f in data[j] and f in read
+                  and core.factors.get(f, False) and _at(data[k], (f,)) != _at(data[j], (f,))):
+                found.append((j, R12, f, True, f"entry {j}: {f} has another value than at its last arrival, "
+                              f"entry {k}"))
             if f not in data[j]:
                 continue
             v = _value_key(data[j][f])
