@@ -60,7 +60,7 @@ The evaluator contains code of other projects; `THIRD_PARTY_NOTICES` names each 
 - musl 1.2.5 (MIT);
 - the GCC runtime library libgcc, libgcc_eh, crtbeginT.o and crtend.o (GPL-3.0-or-later WITH GCC-exception-3.1).
 
-The licence texts are fetched at build time from the pinned upstream archives of [`licence_sources.json`](licence_sources.json), each archive and each text checked by its sha256, and written into the wheel; they are never committed, since they name other people and `artifact/check_anonymous.sh` must not find them in the repository. The texts of GCC are those of the release 13.2.0; Alpine builds a snapshot of 13.2.1. The notices are a reading of the texts, not legal advice.
+The licence texts are fetched at build time from the pinned upstream archives of [`licence_sources.json`](licence_sources.json), each archive and each text checked by its sha256, and written into the wheel; when the site of an archive does not answer, its texts are taken from GitHub (`AT_TAG` of [`check_evaluator.py`](check_evaluator.py)), each checked by the same sha256 ([`test_check_evaluator.py`](test_check_evaluator.py)). They are never committed, since they name other people and `artifact/check_anonymous.sh` must not find them in the repository. The texts of GCC are those of the release 13.2.0; Alpine builds a snapshot of 13.2.1. The notices are a reading of the texts, not legal advice.
 
 ## Build and check
 

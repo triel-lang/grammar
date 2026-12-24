@@ -31,12 +31,15 @@ owners    OWNERS holds lines "PATH PACKAGE-VERSION" (apk info --who-owns) and
 licences  Downloads each archive of SOURCES (packaging/licence_sources.json),
           checks its sha256, extracts each licence text, writes it to
           OUTDIR/FILE and prints LICENSE_SHA256 FILE SHA256; every archive and
-          every text must have its sha256 of SOURCES.
+          every text must have its sha256 of SOURCES. When an archive cannot be
+          downloaded, its texts are downloaded from GitHub (AT_TAG), each with
+          the same sha256; an archive with another sha256 is a failure.
 
 Exit code: 0 if the check passes, 1 if it fails (with the reasons on standard
 error), 2 on a usage error. Only the Python standard library is needed.
 """
 import hashlib
+import http.client
 import io
 import json
 import posixpath
@@ -71,6 +74,14 @@ OWNED = {"libc.a": "musl-dev", "libssp_nonshared.a": "musl-dev", "libgcc.a": "gc
 PACKAGES = ("musl-dev", "gcc", "binutils")
 GMP_MARKS = (b"__gmpz", b"GHC.Num.Backend.GMP", b"GNU MP")
 GLIBC_MARKS = (b"GLIBC_", b"GNU C Library", b"glibc")
+# Where licences finds the texts of a component when the site of its archive does
+# not answer: the repository of the component on GitHub at the tag of the version,
+# and for musl, whose own repository is not there, the copy of musl 1.2.5 in the
+# repository of Zig. The address decides nothing: a text is taken by its sha256.
+AT_TAG = {"ghc-9.6.7": "https://raw.githubusercontent.com/ghc/ghc/ghc-9.6.7-release/",
+          "musl-1.2.5": "https://raw.githubusercontent.com/ziglang/zig/0.13.0/lib/libc/musl/",
+          "libffi-3.4.6": "https://raw.githubusercontent.com/libffi/libffi/v3.4.6/",
+          "gcc-13.2.0": "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-13.2.0/"}
 PROGRESS = re.compile(r"\[\s*[0-9]+ of [0-9]+\] (Compiling|Linking) .*")
 
 
@@ -187,8 +198,8 @@ def fetch(url, tries=5) -> bytes:
         try:
             with urllib.request.urlopen(url, timeout=120) as r:
                 return r.read()
-        except OSError as e:
-            print(f"{url}: {e}; try {k + 1} of {tries}", file=sys.stderr)
+        except (OSError, http.client.HTTPException) as e:
+            print(f"{url}: {e!r}; try {k + 1} of {tries}", file=sys.stderr)
             time.sleep(10 * (k + 1))
     raise OSError(f"{url}: not downloaded")
 
@@ -197,36 +208,50 @@ def licences(sources_file, outdir) -> list:
     src = json.loads(Path(sources_file).read_text(encoding="utf-8"))
     outdir = Path(outdir)
     out = []
+
+    def keep(f, origin, text, want):
+        got = hashlib.sha256(text).hexdigest()
+        if got != want:
+            out.append(f"{f} ({origin}): sha256 {got}, not {want}")
+            return
+        (outdir / f).parent.mkdir(parents=True, exist_ok=True)
+        (outdir / f).write_bytes(text)
+        print(f"LICENSE_SHA256 {f} {got}")
+
     by_top = {}
     for f, t in src["texts"].items():
         by_top.setdefault(t["member"].split("/", 1)[0], {})[t["member"]] = (f, t["sha256"])
     for url, digest in src["sources"].items():
         name = url.rsplit("/", 1)[-1]
         top = re.sub(r"\.tar\.(gz|xz)$", "", name).replace("-src", "")
+        wanted = dict(by_top.get(top, {}))
+        if not wanted:
+            out.append(f"{url}: no text of SOURCES is taken from it")
         try:
             data = fetch(url)
         except OSError as e:
-            out.append(str(e))
+            if top not in AT_TAG:
+                out.append(str(e))
+                continue
+            print(f"{e}; its licence texts are taken from {AT_TAG[top]}", file=sys.stderr)
+            for member, (f, want) in wanted.items():
+                at = AT_TAG[top] + member.split("/", 1)[1]
+                try:
+                    keep(f, at, fetch(at), want)
+                except OSError as other:
+                    out.append(f"{e}; {other}")
+                    break
             continue
         have = hashlib.sha256(data).hexdigest()
         if have != digest:
             out.append(f"{url}: sha256 {have}, not {digest}")
             continue
-        wanted = dict(by_top.get(top, {}))
-        if not wanted:
-            out.append(f"{url}: no text of SOURCES is taken from it")
         mode = "r|xz" if name.endswith(".xz") else "r|gz"
         with tarfile.open(fileobj=io.BytesIO(data), mode=mode) as tar:
             for m in tar:
                 if m.name in wanted and m.isfile():
                     f, want = wanted.pop(m.name)
-                    text = tar.extractfile(m).read()
-                    got = hashlib.sha256(text).hexdigest()
-                    (outdir / f).parent.mkdir(parents=True, exist_ok=True)
-                    (outdir / f).write_bytes(text)
-                    print(f"LICENSE_SHA256 {f} {got}")
-                    if got != want:
-                        out.append(f"{f} ({m.name}): sha256 {got}, not {want}")
+                    keep(f, m.name, tar.extractfile(m).read(), want)
                 if not wanted:
                     break
         for member, (f, _) in wanted.items():
