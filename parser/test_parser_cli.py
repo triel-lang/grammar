@@ -2,8 +2,8 @@
 
 Run from the repository root:  python3 -m pytest parser/test_parser_cli.py
 
-The grammar of TRIEL has no ambiguous input left (test_ambiguity.py), so these
-tests make an ambiguous node another way: they point triel_parser.GRAMMAR_PATH
+These tests do not depend on a text of TRIEL that has two readings
+(TECHNICAL_REPORT.md, section 2.12): they point triel_parser.GRAMMAR_PATH
 at a small grammar of their own, an expression grammar in which "1+1+1" has two
 parse trees, (1+1)+1 and 1+(1+1), and then call main() as the command line does.
 """

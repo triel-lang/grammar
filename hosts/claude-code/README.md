@@ -69,7 +69,7 @@ The decision is for the moment T. The call runs when the hook has ended, about t
 |---|---|
 | `repo` | the clone of this repository from which `triel check` runs |
 | `evaluator` | the evaluator binary, passed to `triel check` with `--evaluator` |
-| `spec` | the specification of the mandate |
+| `spec` | the specification of the mandate; `activate` refuses one that does not parse, also because its text can be read in two ways, and a call of a mapped tool is held when the file has become one, with the line and the column in the reason |
 | `state_dir` | the state of the mandate, its journal `log.jsonl`, the traces, the marks of the events after a call (`unrecorded/`), and `core.json`, the translation of the specification that `triel check --core` keeps (below) |
 | `host_module`, `host_options` | the host module and the options it receives |
 | `check_timeout_seconds` | the timeout of each child process and the longest wait of `pre` for the lock; less than a third of the `timeout` of the hook, since `pre` may wait this long for the lock and then run two child processes, and `post`, `failure` and `denied` wait up to three times this long for the lock |

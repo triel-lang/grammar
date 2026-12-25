@@ -1069,6 +1069,12 @@ def test_a_comma_between_two_numbers_is_none(numbers):
         assert outcome(comma_specs(numbers)[place]) == outcome(comma_specs(apart)[place]), place
 
 
+@pytest.mark.parametrize("terms", ["a MUST_NOT pay(1,500);\n " + GLUED, GLUED + ";\n a MUST_NOT pay(1,500)"])
+def test_two_readings_are_named_before_a_comma_in_a_number(terms):
+    """A text with both errors has the message of two readings, wherever the number stands."""
+    two_readings_at_the_mark(two_spec(terms))
+
+
 def test_a_comma_in_a_string_or_in_a_comment_is_none():
     assert core(spec(terms='a MUST_NOT pay("1,500") -- 1,500\n {- of 1,500 -}'))
     assert core(spec(terms="a MUST_NOT pay(n1,500)", factors="f : Boolean METADATA, n1 : Integer METADATA"))

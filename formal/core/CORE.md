@@ -794,7 +794,7 @@ Whether a trace with an outcome belongs to the denotation of a composite term is
 
 ### 10.6 The translator and the trusted base
 
-[`parser/triel_to_core.py`](../../parser/triel_to_core.py) parses a specification with the reference grammar and translates it into the input of `run`. Every construct is translated, printed as metadata, or rejected by name. Only the outermost unsupported construct is reported. The translator's table of grammar rules is checked against the grammar by [`parser/test_triel_to_core.py`](../../parser/test_triel_to_core.py).
+[`parser/triel_to_core.py`](../../parser/triel_to_core.py) parses a specification with the reference grammar and translates it into the input of `run`. Every construct is translated, printed as metadata, or rejected by name. A text that can be read in two ways is a syntax error, and nothing of it is translated (`TECHNICAL_REPORT.md` §2.12). Only the outermost unsupported construct is reported. The translator's table of grammar rules is checked against the grammar by [`parser/test_triel_to_core.py`](../../parser/test_triel_to_core.py).
 
 Metadata: `JURISDICTION`, `STANDARD`, `CURRENCY`, `PROVENANCE_REQUIRED`, `PROOF_SYSTEM`, `CURVE`, the `DID` of a subject, the `POLARITY`, `THRESHOLD`, `SOURCE` and `SENSITIVITY_BOUND` of each factor (section 9, decision 20; `CAUSED_BY` is rejected), and the `PROVES` constraints and `BOUND_TO` of a `ZK<T>` factor (decision 26). The class of an invariant (`SAFETY`, `LIVENESS`, `FAIRNESS`) is a label.
 

@@ -108,6 +108,15 @@ A reference parser for TRIEL v2.5, built from the published grammar
   and every probe input of `test_ambiguity.py` has exactly one;
   `TECHNICAL_REPORT.md` §2.12 states what this establishes and what it does
   not.
+- Not the only reader: `triel_to_core.py`, `triel_eval.py` and `triel.py` take
+  no text with two readings. Such a text, for example `WHEN stop OR IFPRESENT(n)
+  THEN ...`, where `IF` and `PRESENT(n)` stand without a space, is a syntax
+  error there, with `the text can be read in two ways` after the line and the
+  column and exit code 1. This parser, without `--check-ambiguity`, prints `OK`
+  for it. A comma directly between a whole number and exactly three digits in a
+  list of values, as in `pay(1,500)`, is a syntax error there too: `1,500 can be
+  read in two ways: write 1500, or a space after the comma`. The grammar reads
+  two values in it, so this parser prints `OK`, also with `--check-ambiguity`.
 
 ## What the parser is not
 
@@ -234,10 +243,10 @@ rejected, 1 any other error (the evaluator cannot be run or fails, or its report
 is not recognised), 4 the trace is rejected, 1 the trace is refused, 3 an action blocked (with `--last`, the last one), then 6 without `--last` a violation
 on record, or 5 with `--last` no decision on the last action, and 0 otherwise.
 A refusal is also exit code 1, with no report: the trace shows a fault itself
-(an entry before an action that is itself an event of a `TOTAL` that its
-monitor reads, an entry before the action with other data than the action, or
-an earlier action that nothing in the specification names), and standard error
-has one line `TRACE: MESSAGE` for each; a trace that is not refused may get
+(for example an entry before an action that is itself an event of a `TOTAL`
+that its monitor reads, an entry before the action with other data than the
+action, or no value of a factor whose last arrival is still fresh), and standard
+error has one line `TRACE: MESSAGE` for each; a trace that is not refused may get
 warnings, lines `TRACE: warning: MESSAGE`, which change neither the report nor
 the code (`evaluator/README.md`, "Refusals and warnings").
 A usage error of the command (a missing argument, an unknown option) comes

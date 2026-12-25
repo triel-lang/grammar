@@ -65,8 +65,10 @@ Exit codes, read from the words of the report lines, checked in this order:
      a path that a condition or an invariant reads, an argument of an earlier
      action that is a name the specification does not declare, or, at an action
      that is the last entry, a value of a factor under MAX_AGE ... ON_STALE
-     BLOCK that its monitor reads and whose last arrival has no value; one line
-     TRACE: MESSAGE on standard error for each fault, and no report;
+     BLOCK that its monitor reads and whose last arrival has no value or
+     another one, or no value of such a factor while that of its last arrival
+     is still fresh; one line TRACE: MESSAGE on standard error for each fault,
+     and no report;
   3  a monitor blocks an action: BLOCK in a MONITOR line; with --last, BLOCK
      in the LAST line;
   6  without --last: a violation in the report (a TERM line whose verdict is
@@ -640,9 +642,9 @@ def exit_code(lines, last: bool) -> int:
 # R11 refuses a name that the specification does not declare as an argument of an
 # action, which no term and no event can name. R12 and R13 are about the arrivals
 # (arrive F), from which the evaluator counts the freshness of F: R12 a value of F
-# after an arrival that has none, or has another one, R13 two arrivals of F at one time with
-# different values. R14 is a field of a record that its type does not declare, which no
-# condition can read.
+# after an arrival that has none, or has another one, or no value of F after an arrival
+# whose value is still fresh, R13 two arrivals of F at one time with different values.
+# R14 is a field of a record that its type does not declare, which no condition can read.
 
 # The order of the rules within one entry; then the names, in alphabetical order (the
 # arguments of R9 and of R11 in their order).

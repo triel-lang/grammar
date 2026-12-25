@@ -780,7 +780,9 @@ decimal_literal    ::= digit+ "." digit+
    A number has no commas in it. In a list of values, a comma directly
    after an integer_literal and directly before exactly three digits is an
    error, since 1,500 is 1500 for one reader and 1 and 500 for another:
-   write 1500, or 1, 500 with a space. *)
+   write 1500, or 1, 500 with a space. The ends of a RANGE are such a list.
+   Any other comma between two numbers of such a list parts them: 0,5 is 0
+   and 5, not 0.5. *)
 boolean_literal    ::= "true" | "false"
 
 string_literal     ::= '"' {character} '"'
