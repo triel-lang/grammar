@@ -1036,11 +1036,25 @@ def test_a_comma_in_a_number_is_a_syntax_error_in_every_place(place):
     ("7, 1,500", "1,500", "1500"), ("-1,500", "1,500", "1500"), ("1,500.5", "1,500.5", "1500.5"),
     ("1,000,000", "1,000,000", "1000000"), ("1,500, 7", "1,500", "1500"), ("1,500,20", "1,500", "1500"),
     ("1,500.5,100", "1,500.5", "1500.5"), ("100,200", "100,200", "100200"), ("1000,500", "1000,500", "1000500"),
-    ("7,1,500", "1,500", "1500"),
+    ("10,500", "10,500", "10500"), ("7, 50,000", "50,000", "50000"), ("7 ,50,000", "50,000", "50000"),
+    ("7,{- c -}50,000", "50,000", "50000"), ("0, 1,500", "1,500", "1500"),
 ])
 def test_a_comma_in_a_number_is_a_syntax_error(numbers, text, one):
     for place in ("an action", "a set"):
         assert says(comma_specs(numbers)[place], text, one), place
+
+
+@pytest.mark.parametrize("numbers, text", [("0,500", "0,500"), ("0,050", "0,050"), ("-0,500", "0,500"), ("0,500,000", "0,500,000"),
+                                           ("0,100.5", "0,100.5"), ("1,50,000", "50,000"), ("7,1,500", "1,500"),
+                                           ("0.5,1,500", "1,500"), ("1,5000,000", "5000,000"), ("7, 1,50,000", "50,000")])
+def test_the_message_of_a_comma_names_no_number_that_is_none_or_part_of_one(numbers, text):
+    """0,500 is not 0500, and 1,50000 is two values without an error."""
+    for place in ("an action", "a set"):
+        assert says(comma_specs(numbers)[place], text, "the number without commas"), place
+
+
+def test_a_name_before_the_comma_is_no_part_of_the_number():
+    assert says(spec(terms="a MUST_NOT pay(n,1,500)", factors="f : Boolean METADATA, n : Integer METADATA"), "1,500", "1500")
 
 
 @pytest.mark.parametrize("numbers", ["1, 500", "1,\n500", "1 ,500", "1,{- c -}500", "1,50", "1,5000", "1,5", "0.5,100", "1,-500",

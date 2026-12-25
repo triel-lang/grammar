@@ -1479,19 +1479,27 @@ class TwoReadings(UnexpectedInput):
 
 class TwoNumbers(TwoReadings):
     """1,500 in a list of values: 1500 for a person, 1 and 500 for the grammar. token is
-    the first number of text, the numbers and commas as they are written."""
+    the first number of text, the numbers and commas as they are written; after is true
+    when a number and a comma stand directly before it, as before 50,000 in 1,50,000."""
 
-    def __init__(self, token, text):
+    def __init__(self, token, text, after=False):
         super().__init__(token)
-        self.text = text
+        self.text, self.after = text, after
 
 
 def two_readings(error) -> str:
     """What the message of a syntax error says after the line and the column."""
     if isinstance(error, TwoNumbers):
-        return (f": {error.text} can be read in two ways: write {error.text.replace(',', '')}, "
-                "or a space after the comma")
+        # Not 0500 for 0,500, which may be 0.5, nor 50000 for the end of 1,50,000: 1,50000 is two values.
+        one = "the number without commas" if error.after or error.text[0] == "0" else error.text.replace(",", "")
+        return f": {error.text} can be read in two ways: write {one}, or a space after the comma"
     return ": the text can be read in two ways" if isinstance(error, TwoReadings) else ""
+
+
+def comma_directly(last, comma, number) -> bool:
+    """Two numbers with a comma and nothing else between them."""
+    return (comma == "," and {last.type, number.type} <= {"INTEGER_LITERAL", "DECIMAL_LITERAL"}
+            and last.start_pos + len(last) == comma.start_pos == number.start_pos - 1)
 
 
 def check_commas(tokens):
@@ -1503,13 +1511,12 @@ def check_commas(tokens):
         text = str(first)
         for k in range(i, len(tokens) - 2, 2):
             last, comma, number = tokens[k:k + 3]
-            if not (last.type == "INTEGER_LITERAL" and comma == ","
-                    and number.type in ("INTEGER_LITERAL", "DECIMAL_LITERAL") and len(number.split(".")[0]) == 3
-                    and last.start_pos + len(last) == comma.start_pos == number.start_pos - 1):
+            if not (comma_directly(last, comma, number) and last.type == "INTEGER_LITERAL"
+                    and len(number.split(".")[0]) == 3):
                 break
             text += "," + number
         if text != first:
-            raise TwoNumbers(first, text)
+            raise TwoNumbers(first, text, i > 1 and comma_directly(*tokens[i - 2:i + 1]))
 
 
 class OneReading:
