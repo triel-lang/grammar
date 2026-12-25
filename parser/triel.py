@@ -752,8 +752,10 @@ class _Core:
     def __init__(self, text: str, subjects):
         parts = {str(p[0]): p[1:] for p in read_sexp(text)[1:]}
         self.subjects = set(subjects)
-        # A factor and whether it is under MAX_AGE ... ON_STALE BLOCK.
+        # A factor and whether it is under MAX_AGE ... ON_STALE BLOCK, and the MAX_AGE of
+        # those that are, in seconds.
         self.factors = {str(f[1]): str(f[3][0]) == "block" for f in parts.get("factors", [])}
+        self.ages = {str(f[1]): int(f[3][1]) for f in parts.get("factors", []) if str(f[3][0]) == "block"}
         self.declared = {(s,) for s in self.subjects}  # the names of declares
         todo = [((str(f[1]),), f[2]) for f in parts.get("factors", [])]
         while todo:
@@ -849,6 +851,24 @@ def _kinds(action) -> tuple:
     return (action[0], tuple(k for k, _ in action[1]))
 
 
+def _left_out(core, entries, f: str, k: int) -> bool:
+    """Whether the library of a host (triel_host.py, placed_entries and place) may write
+    the last entry without the factor f under ON_STALE BLOCK, whose last arrival, entry
+    k, is fresh by the times of the trace: the reading is then stale by its exact time.
+    An arrival stands at its exact time rounded down or, after a tick of the same second,
+    rounded up; the decision at the host clock rounded up. So the age of the arrival in
+    the trace is then MAX_AGE at least. With a block DERIVED the decision may stand at the
+    host clock rounded down, one second less; and right after the activation, at its time,
+    stands one arrival of each factor whose reading is older than the activation, however
+    old, before every other arrival of that factor and every entry that is no arrival."""
+    age = entries[-2][1] - entries[k][1]
+    if not core.derived:
+        return age >= core.ages[f]
+    older = entries[k][1] == entries[0][1] and all(
+        str(e[2][0]) == "arrive" and str(e[2][1]) != f for e in entries[1:k])
+    return older or age >= core.ages[f] - 1
+
+
 def trace_faults(text: str, subjects, trace, last: bool):
     """The refusals and the warnings of a trace that the evaluator did not reject:
     two lists of messages, in the order of the entries, then of the rules R2, R4,
@@ -881,6 +901,10 @@ def trace_faults(text: str, subjects, trace, last: bool):
     through a PAST; otherwise a warning, one for each F and each such arrival, at the
     first entry. It is also a refusal at such a last entry whose value of F is not that
     of its last arrival: the value is older than the evaluator counts, and may be stale.
+    So is such a last entry without F while the value of its last arrival is fresh: a
+    DEFAULT or a PRESENT would read F as absent. It is a warning where the library leaves
+    out a reading that is stale by its exact time and fresh by the whole seconds of the
+    trace (_left_out).
     An earlier entry with such a value has only the warning of R8, since the library
     writes it for a reading that the host got after a later decision. R13 warns of an
     entry (arrive F) at the time of the last (arrive F) before it, whatever stands
@@ -999,6 +1023,10 @@ def trace_faults(text: str, subjects, trace, last: bool):
                   and core.factors.get(f, False) and _at(data[k], (f,)) != _at(data[j], (f,))):
                 found.append((j, R12, f, True, f"entry {j}: {f} has another value than at its last arrival, "
                               f"entry {k}"))
+            elif (j == len(entries) - 1 and k is not None and f in data[k] and f not in data[j] and f in read
+                  and f in core.ages and entries[j - 1][1] - entries[k][1] <= core.ages[f]):
+                found.append((j, R12, f, not _left_out(core, entries, f, k), f"entry {j}: {f} has no value, "
+                              f"but its last arrival, entry {k}, has one that is still fresh"))
             if f not in data[j]:
                 continue
             v = _value_key(data[j][f])

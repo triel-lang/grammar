@@ -1971,6 +1971,81 @@ def test_r12_an_older_value_that_does_not_decide_keeps_its_answer(tmp_path, caps
     assert answer("k_same", older("quote", "(dec 5.0)", "(dec 5.00)", "buy")) == (0, [])
 
 
+def left_out(j, name, k):
+    return f"entry {j}: {name} has no value, but its last arrival, entry {k}, has one that is still fresh"
+
+
+def without_derived(text):
+    """SHOWN, or a change of it, without its block DERIVED and the three terms that read it."""
+    head, _, tail = text.partition("DERIVED {")
+    return "".join(x for x in head.splitlines(True) if not any(w in x for w in ("WHEN n ", "expired", "WHEN seen"))) + (
+        tail.partition("}\n\n")[2])
+
+
+def absent(at, tick, action, *between, name="quote", v="(dec 500.0)", acted=None):
+    """An arrival of a factor at at, the entries between, and an action after its tick, without it."""
+    return [(at, f"(arrive {name})", {name: v}), *between, (tick, "(tick)", {}), (acted or tick, act(action), {})]
+
+
+@needs_evaluator
+def test_r12_no_value_after_an_arrival_with_a_fresh_one_is_refused(tmp_path, capsys, monkeypatch):
+    """R12, the refusal: the quote 500.0 arrived ten seconds before the purchase, whose entry has no
+    quote. DEFAULT and PRESENT read it as absent and allowed the purchase, without a word; without
+    them it was blocked, and with the quote in the entry it is blocked. So for a factor of which the
+    monitor reads a field and for one that it reads through PAST, with --last and without it, and by
+    the time of the entry before the action, at which the evaluator reads the freshness."""
+    for k, c in enumerate(("DEFAULT(quote, 0.0) > limit", "PRESENT(quote) AND quote > limit", "quote > limit")):
+        text = SHOWN.replace("quote > limit", c)
+        for form, t in (("", text), ("_plain", without_derived(text))):
+            answer = functools.partial(shown_answers, tmp_path, capsys, monkeypatch, text=t)
+            wrong = absent("09:01:20", "09:01:30", "buy")
+            assert answer(f"a{k}{form}_fresh", wrong) == (1, [left_out(3, "quote", 1)])
+            right = wrong[:1] + [(at, e, {"quote": "(dec 500.0)"}) for at, e, _ in wrong[1:]]
+            assert answer(f"a{k}{form}_right", right) == (3, [])
+            before = [("09:01:25", "(tick)", {}), ("09:01:25", act("wait"), {})]  # an earlier decision without it
+            assert answer(f"a{k}{form}_before", right[:1] + before + right[1:]) == (3, [])
+    text = SHOWN.replace("quote > limit", "DEFAULT(quote, 0.0) > limit").replace(
+        "bill.total > limit", "DEFAULT(bill.total, 0.0) > limit")
+    answer = functools.partial(shown_answers, tmp_path, capsys, monkeypatch, text=text)
+    assert answer("a_all", wrong, last=False) == (1, [left_out(3, "quote", 1)])
+    late = absent("09:01:20", "09:01:30", "buy", acted="09:05:00")
+    assert answer("a_late", late) == (1, [left_out(3, "quote", 1)])
+    for name, v, action in (("bill", "(record (total (dec 500.0)))", "send"), ("until", '(time "2026-11-02T08:00:00Z")', "sell")):
+        assert answer(f"a_{name}", absent("09:01:20", "09:01:30", action, name=name, v=v)) == (1, [left_out(3, name, 1)])
+
+
+@needs_evaluator
+def test_r12_no_value_where_the_library_leaves_out_a_stale_reading_is_a_warning(tmp_path, capsys, monkeypatch):
+    """The library of a host leaves out a reading that is stale by its exact time while the whole
+    seconds of the trace show it fresh: at the age of MAX_AGE, with a block DERIVED also one second
+    less, and, with that block, a reading older than the activation, whose arrival stands right
+    after it, at its time. There the line is a warning; a stale arrival, one without a value, a
+    factor that the monitors of the action do not read or that is not under ON_STALE BLOCK, and an
+    action before the last entry have none."""
+    text = SHOWN.replace("quote > limit", "DEFAULT(quote, 0.0) > limit").replace("AND level > 7", "AND DEFAULT(level, 0) > 7")
+    answer = functools.partial(shown_answers, tmp_path, capsys, monkeypatch, text=text)
+    plain = functools.partial(answer, text=without_derived(text))
+
+    def line(j=3, k=1):
+        return left_out(j, "quote", k)
+    for age, tick in ((58, "09:02:18"), (59, "09:02:19"), (60, "09:02:20"), (61, "09:02:21")):
+        rows = absent("09:01:20", tick, "buy")
+        some = (0, ["warning: " + line()]) if age < 61 else (0, [])
+        assert answer(f"e{age}", rows) == ((1, [line()]) if age < 59 else some)
+        assert plain(f"e{age}_plain", rows) == ((1, [line()]) if age < 60 else some)
+    first = absent("09:00:00", "09:00:30", "buy")
+    assert answer("f_first", first) == (0, ["warning: " + line()])
+    assert plain("f_first_plain", first) == (1, [line()])
+    other = ("09:00:00", "(arrive bill)", {"quote": "(dec 500.0)", "bill": "(record (total (dec 5.0)))"})
+    assert answer("f_other", [other[:2] + ({"bill": other[2]["bill"]},)] + first) == (0, ["warning: " + line(4, 2)])
+    assert answer("f_second", first[:1] + first) == (1, [line(4, 2)])
+    assert answer("f_tick", [("09:00:00", "(tick)", {})] + first) == (1, [line(4, 2)])
+    assert answer("n_action", absent("09:01:20", "09:01:30", "wait")) == (0, [])
+    assert answer("n_level", absent("09:01:20", "09:01:30", "rest", name="level", v="(int 9)")) == (0, [])
+    assert answer("n_none", [("09:01:20", "(arrive quote)", {})] + absent("", "09:01:30", "buy")[1:]) == (0, [])
+    assert answer("n_not_last", absent("09:01:20", "09:01:30", "buy") + [("09:01:31", "(tick)", {})], last=False) == (0, [])
+
+
 def one_time(j, name, k):
     return (f"warning: entry {j}: the entry is (arrive {name}) with the time of entry {k}, and the two differ "
             f"in {name}")

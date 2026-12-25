@@ -500,6 +500,42 @@ def test_a_stale_value_does_not_come_back_in_the_tick_of_an_earlier_action(tmp_p
     assert "MONITOR 1 : ENTRY 4 ALLOW ENTRY 6 ALLOW" in lines
 
 
+def test_a_reading_stale_by_its_exact_time_only_has_a_warning(tmp_path, capsys):
+    """The library leaves out a reading that is stale by its exact time. Where the whole seconds of
+    the trace show it fresh, triel check answers as before, with a warning (R12): an arrival that
+    stands after a tick of the same second is MAX_AGE old, one second less when the decision stands
+    at the host clock rounded down, before a new period; a reading older than the activation stands
+    at the activation when the specification has a block DERIVED. No such trace is refused."""
+    def last(k, derived, first, before, now, max_age=60):
+        spec = write_spec(tmp_path, "agent MUST_NOT pay WHEN 100 < DEFAULT(price, 0)" + (" OR 5 < c" if derived else ""),
+                          f"price : Integer METADATA MAX_AGE {max_age} SECONDS ON_STALE BLOCK", f"left_out_{k}")
+        if derived:
+            text = spec.read_text(encoding="utf-8").replace("INVARIANTS", f"DERIVED {{ c := {derived} }}\n\nINVARIANTS")
+            spec.write_text(text, encoding="utf-8")
+        host = Host(tmp_path, spec, {"price": first}, at="2026-11-13T09:00:00.1Z")
+        if before is not None:
+            ticket, host.store, reasons = th.decide_next({"turn": 0}, host.factors, str(spec), host.activation, [],
+                                                         host.store, {"price": NO_NEW_READING}, "agent", "pay", t(before))
+            assert reasons == []
+            host.history.append({"subject": "agent", "action": "pay", "decided": ticket["decided"],
+                                 "executed": ticket["decided"], "data": ticket["data"], "placed": ticket["placed"]})
+        answer = NO_NEW_READING if before is None else Reading(500, before.replace(".3Z", ".9Z"))
+        code, lines, trace = host.decide({"price": answer}, now)
+        e = trace["entries"]
+        k = max(i for i, x in enumerate(e) if x["event"]["kind"] == "arrive")
+        assert e[k]["data"] == {"price": {"int": 500}} and e[-1]["data"] == {}
+        assert capsys.readouterr().err == (
+            f"{tmp_path / f'trace{host.n}.json'}: warning: entry {len(e) - 1}: price has no value, but its last "
+            f"arrival, entry {k}, has one that is still fresh\n")
+        return code, lines[-1].split()[-1], t(e[-1]["time"]) - t(e[k]["time"])
+    day, minute = "COUNT ON agent pay WITHIN 1 DAY", "COUNT ON agent pay PER 1 MINUTE OFFSET 30 SECONDS"
+    moved, none = "2026-11-13T09:00:39.3Z", NO_NEW_READING
+    assert last("plain", None, none, moved, "2026-11-13T09:01:39.95Z") == (0, "ALLOW", 60)
+    assert last("derived", day, none, moved, "2026-11-13T09:01:39.95Z") == (0, "ALLOW", 60)
+    assert last("down", minute, none, moved, "2026-11-13T09:01:29.95Z", 50) == (0, "ALLOW", 49)
+    assert last("older", day, Reading(500, "2026-11-13T08:00:00Z"), None, "2026-11-13T09:00:05Z") == (0, "ALLOW", 5)
+
+
 def test_a_reading_exactly_max_age_old_with_fractions(tmp_path):
     host = case_host(tmp_path, CONDITIONS["DEFAULT"], "MAX_AGE 5 SECONDS ON_STALE BLOCK")
     assert outcomes(host, [(Reading(True, "2026-11-13T09:09:55.5Z"), "2026-11-13T09:10:00.5Z")]) == [
