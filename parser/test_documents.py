@@ -18,7 +18,10 @@ added or changed is checked without editing this script:
   * every inline `...` span of the documents that contains PROVES must parse
     as a type.
 
-Exit code 0 iff every excerpt passes; the last line is "All N excerpts
+Then every folder of formal/ must be named in README.md, LICENSE.md, AGENTS.md
+and artifact/ARTIFACT.md, so that a new one is not forgotten there.
+
+Exit code 0 iff every excerpt passes and every folder is named; the last line is "All N excerpts
 conform to the grammar." This script runs in CI (parse-examples.yml) and in
 artifact/run.sh.
 """
@@ -36,6 +39,7 @@ DOCUMENTS = ["TECHNICAL_REPORT.md", "README.md", "FOUNDATIONS.md", "formal/core/
 RULE_OF_KEYWORD = {"SPECIFICATION": "declaration_block", "FACTORS": "factors_block",
                    "INVARIANTS": "invariants_block", "CROSS_MODAL": "cross_modal_block",
                    "DERIVED": "derived_block"}
+NAMING_FORMAL = ["README.md", "LICENSE.md", "AGENTS.md", "artifact/ARTIFACT.md"]
 STARTS = ["start", "type_expr"] + sorted(set(RULE_OF_KEYWORD.values()))
 
 
@@ -44,6 +48,14 @@ def parsers():
     one = Lark(text, start=STARTS, parser="earley", lexer="dynamic", ambiguity="resolve")
     every = Lark(text, start=STARTS, parser="earley", lexer="dynamic", ambiguity="explicit")
     return one, every
+
+
+def unnamed_folders():
+    """(folder, document) of every folder of formal/ that a document of NAMING_FORMAL does not name."""
+    folders = sorted(p.name for p in (REPO / "formal").iterdir() if (p / "ROOT").is_file())
+    texts = {doc: (REPO / doc).read_text(encoding="utf-8") for doc in NAMING_FORMAL}
+    return [(f"formal/{f}", doc) for f in folders for doc, text in texts.items()
+            if not re.search(rf"\bformal/{f}\b", text)]
 
 
 def fenced(text: str, lang: str):
@@ -138,6 +150,11 @@ def main() -> int:
         print(f"FAIL    {f}")
     if failures:
         print(f"{len(failures)} of {total} excerpts do not conform to the grammar.")
+        return 1
+    unnamed = unnamed_folders()
+    for folder, doc in unnamed:
+        print(f"FAIL    {doc} does not name {folder}")
+    if unnamed:
         return 1
     print(f"All {total} excerpts conform to the grammar.")
     return 0
