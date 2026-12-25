@@ -44,6 +44,7 @@ All other code is licensed under the Apache License, Version 2.0:
 - `tools/`: helper scripts.
 - `artifact/`: the Dockerfile of the artifact image, its scripts, the comparison with other tools and its recorded outputs, and the theory that names the theorems cited in the paper.
 - `formal/checks/`: the session `TRIEL_Core_Checks`, which checks the named theorems of `formal/core/` for oracles.
+- `formal/derived_cases/`: the session `TRIEL_Derived_Cases`, which proves the reports of 20 cases of `examples/core/derived/`.
 - `.github/`: the CI workflows.
 
 The full text of the Apache License 2.0 is in `LICENSE-APACHE`; the notice to keep when redistributing under it is in `NOTICE`. The full text of the BSD 3-Clause License is in `LICENSE-BSD`.

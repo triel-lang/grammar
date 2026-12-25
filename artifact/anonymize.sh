@@ -135,7 +135,8 @@ rm -rf "$TREE/CLA.md" "$TREE/signatures" "$TREE/.github/workflows/cla.yml" "$TRE
 # Theories that the artifact does not build, with their workflow.
 rm -rf "$TREE/formal/mfotl" "$TREE/.github/workflows/mfotl.yml" \
        "$TREE/formal/evidence" "$TREE/.github/workflows/evidence.yml" \
-       "$TREE/formal/status" "$TREE/.github/workflows/status.yml"
+       "$TREE/formal/status" "$TREE/.github/workflows/status.yml" \
+       "$TREE/formal/derived_cases" "$TREE/.github/workflows/derived_cases.yml"
 # The workflow that builds the package for pip, and the acceptance script of the
 # stage that added it, which name the branches, the runs and the repository of CI
 # (packaging/README.md); the package itself stays.

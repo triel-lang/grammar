@@ -70,7 +70,7 @@ Checked as written, it ends with `LAST ENTRY 3 : MONITOR 2 BLOCK`, exit code 3: 
 
 ## 2. Write rules given in words as a specification
 
-1. Start from the closest specification in `examples/core/`; `examples/core/README.md` describes each of them. For instance:
+1. Start from the closest specification in `examples/core/` (`examples/core/README.md` describes each), for instance:
    - `examples/core/core_invoice_agent.triel`: an obligation with a deadline and a fallback (`WITHIN … ELSE`), a prohibition whose condition reads a quote under `ON_STALE BLOCK` and an approval that may be absent, and a breach handler that notifies the owner;
    - `examples/core/merchant_mandate.triel`: prohibitions on applying prepared changes; those on prices and restocks are lifted by their own approval factors, the one on campaigns by none;
    - `examples/core/core_deadline_cure.triel`: a deadline, its breach and a cure;
@@ -79,30 +79,34 @@ Checked as written, it ends with `LAST ENTRY 3 : MONITOR 2 BLOCK`, exit code 3: 
    - `examples/core/purpose_limitation_gate.triel`: a permission and a prohibition with complementary conditions.
 2. Stay within the constructs that the translator accepts. Run `python3 parser/triel_to_core.py FILE` until it accepts the specification: exit code 0; 2 with a line `REJECTED: ...` when it rejects a construct; 1 when the file does not parse. It names only the outermost construct it rejects, so run it again after every fix.
 3. Write a prohibition that must stop an action of the agent at the top level of `TERMS`: only such prohibitions have a monitor.
-4. For every rule, write at least one scenario where it is kept and one where it is broken or the action is blocked. Run them with `python3 parser/triel.py check FILE TRACE` (with `--last` for a check before an action) and compare the result with what the user expects.
-5. If a rule does not say who, by when, on which data and what follows a breach, ask the user. If there is nobody to ask, write the assumption down next to the specification.
-6. Do not invent syntax. If the translator rejects a construct, tell the user which rule cannot be checked in the core. Do not drop the rule silently, and do not replace it by another meaning without saying so.
-7. Keep your files outside `examples/`, for instance in a folder `work/` of your own. The `spec` path of a trace is relative to the root of the repository.
-8. In your answer, say plainly that neither the acceptance by the translator nor passing scenarios show that the specification says what the user meant: name both.
-9. Do not use a specification you wrote yourself to allow your own actions until the user has confirmed it.
+4. For every rule, write at least one scenario where it is kept and one where it is broken or the action is blocked. Run them with `python3 parser/triel.py check FILE TRACE` (`--last` before an action) and compare with what the user expects.
+5. If a rule does not say who, by when, on which data and what follows a breach, ask the user; with nobody to ask, write the assumption next to the specification.
+6. Do not invent syntax. If the translator rejects a construct, tell the user which rule cannot be checked in the core. Do not drop the rule silently or change its meaning without saying so.
+7. Keep your files outside `examples/`, for instance in `work/`. The `spec` path of a trace is relative to the root of the repository.
+8. In your answer, say plainly, naming both, that neither the translator's acceptance nor passing scenarios show that the specification says what the user meant.
+9. Do not allow your own actions by a specification you wrote until the user has confirmed it.
 
-The blocks every specification needs, in order, `INVARIANTS` included:
+The blocks every specification needs, in order (`PROVENANCE_REQUIRED` for an `ORACLE`, `CURRENCY` for a `PENALTY`):
 
 ```triel
 SPECIFICATION my_rules VERSION 1.0.0
+    PROVENANCE_REQUIRED: true
+    CURRENCY: "EUR"
 
 SUBJECTS {
   editor : PARTY,
-  agent  : SYSTEM
+  agent  : SYSTEM,
+  desk   : ORACLE
 }
 
 TERMS {
   editor MUST proofread_draft WITHIN 2 DAYS;
-  agent MUST_NOT publish WHEN NOT draft_proofread
+  agent MUST_NOT publish WHEN NOT draft_proofread;
+  agent ON_BREACH PENALTY 100.00
 }
 
 FACTORS {
-  draft_proofread : Boolean METADATA
+  draft_proofread : Boolean METADATA SOURCE desk MAX_AGE 10 MINUTES ON_STALE BLOCK
 }
 
 INVARIANTS {
@@ -143,7 +147,7 @@ With `--last`, the lines that depend on the last entry describe the action as if
 - **`PRESENT` and `DEFAULT` take a field, not a whole record.** For a `Record` factor `lease`, `PRESENT(lease)` and `PRESENT` of a field that is a record are rejected (`PRESENT of a record`), as are `DEFAULT(lease, …)` (`DEFAULT of a record`) and `lease == …` (`== on a record`). Ask about a field of primitive type that is not `Optional`: a record that is present holds every such field, and the evaluator rejects a record without one with `TYPES ILL-TYPED`, so `NOT PRESENT(lease.ref)` says the lease is absent (`formal/core/CORE.md`, 10.6, rules 3 and 8 and the further rejections; `wt_required_field_present`).
 - **A handler belongs to the rule just before it.** `S ON_BREACH …` binds to the nearest preceding obligation or prohibition of S, the rule's subject (not the one notified), skipping permissions, composite terms and other subjects' rules. Write one handler with all of a rule's consequences right after it. Two handlers of S after two rules of S are rejected (`two ON_BREACH bound to one norm`); one covers only the second rule; with no rule of S before it: `ON_BREACH bound to no obligation or prohibition`; after an obligation with `WITHIN … ELSE`: `ON_BREACH bound to WITHIN ... ELSE` (`formal/core/CORE.md`, 10.6, rules 4 and 12 and the further rejections).
 - **The handler of a prohibition** may contain only `NOTIFY` and `PENALTY`. A continuation (`CURE_BY`, `TERMINATE`, `ESCALATE_TO`) is rejected (`examples/core/README.md`, section "Output"): `python3 parser/triel_to_core.py examples/semantics/prohibition_continuation.triel` prints `REJECTED: §2.6 defines continuations only for obligations` and exits with code 2. Tell the user that this part of the rule cannot be checked in the core; if you propose another rule instead, say that it means something else.
-- **`PENALTY` needs a currency**, declared as in `examples/core/core_payment.triel`; otherwise `REJECTED: PENALTY without CURRENCY`.
+- **`PENALTY` needs a currency**, as in `examples/core/core_payment.triel`; otherwise `REJECTED: PENALTY without CURRENCY`.
 - **A `PENALTY` amount takes `+`, `-` and `*` only.** The grammar admits `/` and `%`, but the translator rejects both (`division in PENALTY`, `formal/core/CORE.md`, 10.6, rule 1): write 5 percent of `amount` as `amount * 0.05`. An operand without a value gives `PENALTY UNDEFINED`, not 0 (`examples/core/README.md`, section "Output").
 - **`INVARIANTS` is required** and holds at least one invariant; without it the file does not parse (exit code 1).
 - **Names are ASCII identifiers**: a letter, then letters, digits and `_`, and not a reserved word such as `U`, `EU` or `BLOCK` (`TRIEL-grammar-v2_5-core.ebnf`, section "11a. Reserved Keywords").

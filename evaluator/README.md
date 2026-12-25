@@ -2,7 +2,7 @@
 
 `generated/TRIEL.hs` is exported by Isabelle from the theories of `formal/core`, by the `export_code` at the end of [`formal/core/TRIEL_Derived_Exec.thy`](../formal/core/TRIEL_Derived_Exec.thy), and must not be edited. CI checks that it is exactly what `isabelle build -e -D formal/core` produces. `Main.hs` reads the input and prints the report; every verdict and every decision of a monitor is computed by the exported function `run_xe`, the evaluator `run` of `formal/core/CORE.md`, section 10, with a table of derived factors (section 12). An input without a table of derived factors, that of a specification without a block `DERIVED`, gets the report of `run` (`run_xe_conservative`: `run_xe [] = run`), so below `run` is named for it. The module also exports `run`, `check_action` and `enforce`, the fail-closed monitor of a prohibition as a decision on one action (`blocks`, executed by a code equation) and as a function on traces (sections 8 and 9, decision 37).
 
-Build with GHC (checked with 9.6.7; only `base` is needed):
+Build with GHC (checked with 9.6.7, and with 9.4.7, which `apt install ghc` installs on Ubuntu 24.04; only `base` is needed):
 
 ```bash
 ghc -O1 -ievaluator/generated -outputdir evaluator/build -o evaluator/triel-eval evaluator/Main.hs

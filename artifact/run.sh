@@ -17,7 +17,10 @@
 # the check that the table of hidden characters parser/hidden_characters.txt is
 # what tools/make_hidden_table.py makes and has the version of Unicode that
 # formal/core/CORE.md names, the check of hidden characters in the files of the
-# repository (tools/check_hidden_characters.py, with its tests) and the job
+# repository (tools/check_hidden_characters.py, with its tests), the tests of
+# the download of the licence texts of the wheel
+# (packaging/test_check_evaluator.py), the tests of the generator of the lemmas
+# of the derived cases (tools/test_derived_cases_to_isabelle.py) and the job
 # hidden-table (tools/test_hidden_table.py on Python 3.10, 3.11, 3.12 and
 # 3.13).
 # Then build

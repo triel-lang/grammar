@@ -109,8 +109,8 @@ A reference parser for TRIEL v2.5, built from the published grammar
   `TECHNICAL_REPORT.md` §2.12 states what this establishes and what it does
   not.
 - Not the only reader: `triel_to_core.py`, `triel_eval.py` and `triel.py` take
-  no text with two readings. Such a text, for example `WHEN stop OR IFPRESENT(n)
-  THEN ...`, where `IF` and `PRESENT(n)` stand without a space, is a syntax
+  no text with two readings. Such a text, for example `alice MUST_NOT pay WHEN
+  stop OR IFPRESENT(n) THEN bob MUST ship`, where `IF` and `PRESENT(n)` stand without a space, is a syntax
   error there, with `the text can be read in two ways` after the line and the
   column and exit code 1. This parser, without `--check-ambiguity`, prints `OK`
   for it. A comma directly between a whole number and exactly three digits in a
@@ -183,7 +183,8 @@ python3 -m pytest parser/test_triel_to_core.py
 the name of an action that a prohibition names, in the order of first
 appearance: `monitors`, the numbers of the `TERM` lines of the top-level
 prohibitions of that action, whose monitors decide it; `monitor_actions`, the
-action of each of them as its `TERM` line prints it, with its arguments; and
+action of each of them as its `TERM` line prints it, with its arguments, keyed
+by the number of that line; and
 `composite_prohibitions`, the numbers of the `TERM` lines of the composite
 terms that hold a prohibition of that action, which no monitor decides.
 `--actions --values` adds to each object `monitor_values`, the action of each

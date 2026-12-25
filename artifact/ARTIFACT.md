@@ -64,16 +64,19 @@ host runs (`tools/check_no_network.py`, with its tests); in
 `parser/hidden_characters.txt` is what `tools/make_hidden_table.py` makes and
 has the version of Unicode that `formal/core/CORE.md` names, the check of
 hidden characters in the files of the repository
-(`tools/check_hidden_characters.py`, with its tests) and the job hidden-table
+(`tools/check_hidden_characters.py`, with its tests), the tests of the download
+of the licence texts of the wheel (`packaging/test_check_evaluator.py`), the
+tests of the generator of the lemmas of the derived cases
+(`tools/test_derived_cases_to_isabelle.py`) and the job hidden-table
 (`tools/test_hidden_table.py` on Python 3.10, 3.11, 3.12 and 3.13).
 It then builds `TRIEL_Paper` and prints a
 summary whose numbers are all computed by the run.
 
 The artifact does not build the bridge from the core to MFOTL in
 `formal/mfotl` (the workflow `mfotl.yml` builds it, with sessions of the
-Archive of Formal Proofs), nor the theories in `formal/evidence` and
-`formal/status`; the anonymous archive (section "Anonymous archive") leaves
-all three folders out.
+Archive of Formal Proofs), nor the theories in `formal/evidence`,
+`formal/status` and `formal/derived_cases`; the anonymous archive (section
+"Anonymous archive") leaves all four folders out.
 
 ## Requirements
 
@@ -238,7 +241,10 @@ processors, and step 14 their two probes; its runs are not in the table. Since
 then the worked example of `examples/short_lets`, in two specifications, has
 been added (63 example specifications); step 12 runs its 24 scenarios, about one
 minute on two processors, and step 14 its two probes; its runs are not in the
-table. The time on a shared runner varies from run to run, and so
+table. Since then the translator and `triel check` refuse more, each with its
+tests (1155 tests of `parser/test_triel_to_core.py` and 743 of
+`parser/test_triel_check.py`, 1898 translator and driver tests); their runs are
+not in the table. The time on a shared runner varies from run to run, and so
 does its CPU.
 
 ## Running
@@ -273,10 +279,10 @@ paper theorems found, without oracles        107 of 107
 named facts of TRIEL_Core without oracles    4885 (excluded: 60 Quickcheck generator facts with Pure.skip_proof)
 scenarios matching .expected                 138 of 138
 examples accepted by the core                58 of 63
-translator and driver tests (pytest)         1444 passed in ...
+translator and driver tests (pytest)         1898 passed in ...
 examples parsed with one derivation          63 of 63
 ambiguity regression checks passed           300
-document excerpts conforming to the grammar  16
+document excerpts conforming to the grammar  17
 wall-clock time                              ...
 ...
 RESULT: all 15 steps passed
@@ -472,11 +478,11 @@ The results rest on the following, which are not proved here:
   specifications to terms of the core, written in Python. Nothing proves that it
   translates a specification into the core term with the intended meaning, or
   that it rejects exactly the constructs outside the core. It is checked only
-  by tests: the 756 tests of `parser/test_triel_to_core.py`, the classification
+  by tests: the 1155 tests of `parser/test_triel_to_core.py`, the classification
   of the 63 examples, and the 138 scenarios of `examples/core/scenarios`. The same holds for
   `parser/triel_eval.py`, which converts a scenario into the input of the
   evaluator, for `parser/triel.py`, which reads a trace as a scenario or in
-  JSON and converts the report to JSON, checked by the 688 tests of
+  JSON and converts the report to JSON, checked by the 743 tests of
   `parser/test_triel_check.py`, and for the grammar `parser/triel.lark` with the parser library
   lark 1.3.1.
 - **The expected outputs** (`examples/core/classification.expected` and the
@@ -524,7 +530,7 @@ of the current commit (or of the commit `REF`, e.g. `REF=v2.5.1`) for
 double-blind review. It leaves out `.git`, the contributor license agreement
 with its workflow, the script itself, `artifact/check_anonymous.sh`, the
 theories that the artifact does not build (`formal/mfotl`, `formal/evidence`,
-`formal/status`) with their workflows, and the workflow `release.yml` and
+`formal/status`, `formal/derived_cases`) with their workflows, and the workflow `release.yml` and
 `packaging/accept71.py`, which name branches and runs
 of CI. The
 name of the author is found without a list of words: the script reads it from
