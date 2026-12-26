@@ -102,7 +102,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import triel_eval  # noqa: E402
 import triel_to_core  # noqa: E402
 from triel_eval import (ScenarioError, Sym, default_evaluator, find_spec,  # noqa: E402
-                        read_sexp, scenario_input)
+                        read_scenario, read_sexp, scenario_input)
 from triel_to_core import Str, actions_command, header, hidden_fault, sexp, translate, two_readings  # noqa: E402
 
 EVALUATED, ERROR, REJECTED, BLOCKED, TRACE_REJECTED, NO_DECISION, VIOLATION = \
@@ -752,7 +752,7 @@ class _Core:
     and the names of its block SUBJECTS."""
 
     def __init__(self, text: str, subjects):
-        parts = {str(p[0]): p[1:] for p in read_sexp(text)[1:]}
+        parts = {str(p[0]): p[1:] for p in read_sexp(text, crlf=True)[1:]}
         self.subjects = set(subjects)
         # A factor and whether it is under MAX_AGE ... ON_STALE BLOCK, and the MAX_AGE of
         # those that are, in seconds.
@@ -1171,7 +1171,7 @@ def check(spec: str, trace: str, evaluator=None, last: bool = False, core=None):
         spec_path = Path(spec)
         if not spec_path.is_file():
             raise ScenarioError(f"specification not found: {spec}")
-        scn = read_trace(Path(trace).read_text(encoding="utf-8"))
+        scn = read_trace(read_scenario(trace))
         named, entries = scenario_input(scn)
         if not os.path.samefile(find_spec(named), spec_path):
             raise ScenarioError(f"the trace is a trace of {named}, not of {spec}")

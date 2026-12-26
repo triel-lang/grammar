@@ -11,6 +11,7 @@ specification computed once; the tests of the exit codes run it as a program.
 import functools
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -21,7 +22,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 import triel  # noqa: E402
-from triel_eval import default_evaluator, find_spec, read_sexp, scenario_input  # noqa: E402
+import triel_to_core  # noqa: E402
+from triel_eval import default_evaluator, find_spec, read_scenario, read_sexp, scenario_input  # noqa: E402
 from triel_to_core import sexp, translate  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -209,6 +211,153 @@ def scn_to_json(text: str) -> str:
         "entries": [{"time": str(e[1]), "event": json_event(e[2]), "data": json_fields(e[3][1:])}
                     for e in scn[3:]],
     }, ensure_ascii=False, indent=2)
+
+
+# --- One string in the two forms ----------------------------------------------------
+#
+# A string of the data is the same string in a .scn file and in JSON: a character
+# that the file cannot hold as it is, or an escape that does not exist, is an error.
+
+PAYEE = '''SPECIFICATION payee VERSION 1.0.0
+SUBJECTS { agent : SYSTEM }
+TERMS { agent MUST_NOT pay WHEN payee == "m\u0430llory" OR payee == "a\\nb" OR payee == "a\\n\\nb" }
+FACTORS { payee : String METADATA }
+INVARIANTS { i : ALWAYS(true) }
+'''
+
+
+def payee_scn(spec, *literals):
+    """The scenario with a tick and the action for each string, given as written in a .scn file."""
+    entries = "".join(f' (entry "2026-01-01T00:00:00Z" {event} (data (payee (str "{literal}"))))\n'
+                      for literal in literals for event in ("(tick)", "(act agent pay may)"))
+    return (f'(scenario payee (spec "{spec.as_posix()}")\n'
+            f' (entry "2026-01-01T00:00:00Z" (activate) (data))\n{entries})\n')
+
+
+def payee_json(spec, *strings):
+    entries = [{"time": "2026-01-01T00:00:00Z", "event": {"kind": "activate"}, "data": {}}]
+    entries += [{"time": "2026-01-01T00:00:00Z", "event": event, "data": {"payee": {"str": s}}} for s in strings
+                for event in ({"kind": "tick"},
+                              {"kind": "act", "subject": "agent", "action": "pay", "polarity": "may"})]
+    return json.dumps({"scenario": "payee", "spec": spec.as_posix(), "entries": entries}, ensure_ascii=False)
+
+
+@pytest.fixture
+def payee(tmp_path, capsys):
+    """check of a trace given as text, the bytes of the file as they are: the code, the
+    report and the lines on standard error without the name of the file."""
+    spec = tmp_path / "payee.triel"
+    spec.write_text(PAYEE, encoding="utf-8")
+
+    def run(text, *options):
+        trace = tmp_path / "trace"
+        trace.write_bytes(text.encode("utf-8"))
+        code, out, err = check(capsys, spec, trace, *options)
+        return code, out, err.replace(f"{trace}: ", "")
+    run.spec = spec
+    return run
+
+
+@needs_evaluator
+def test_a_cr_alone_in_a_string_is_refused_as_in_json(payee):
+    """A CR alone was once read as a line end: a string with it was another string,
+    here the one that the prohibition names, and elsewhere one that it does not name."""
+    refused = (1, "", "entry 1: payee has the hidden character U+000D at character 2 of the string\n")
+    assert payee(payee_json(payee.spec, "a\rb"), "--last") == refused
+    assert payee(payee_scn(payee.spec, "a\rb"), "--last") == refused
+    assert payee(payee_scn(payee.spec, "a\rb").replace("\n", "\r\n"), "--last") == refused
+
+
+@needs_evaluator
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_a_line_end_in_a_string_is_lf(end, payee):
+    text = payee_scn(payee.spec, "a\nb", "m\u0430llory", "a b").replace("\n", end)
+    code, out, err = payee(text)
+    assert (code, err) == (3, "")
+    assert "MONITOR 1 : ENTRY 2 BLOCK ENTRY 4 BLOCK ENTRY 6 ALLOW" in out.splitlines()
+
+
+CR_BEFORE_A_LINE_END = (": U+000D before a line end in a string: CR LF is read as LF, "
+                        "and a string with CR LF in it is written in JSON\n")
+
+
+@needs_evaluator
+@pytest.mark.parametrize("literal, line", [
+    ("a\r\r\nb", 3), ("a\r\\nb", 3), ("a\n\r\\nb", 4), ("a\r\r\r\nb", 3), ("a\r\r\n\r\r\nb", 3), ("bob\r\\n", 3)])
+def test_a_cr_before_a_line_end_in_a_string_is_an_error(literal, line, payee):
+    """CR CR LF was read as CR LF, which no check takes for a hidden character: the
+    string was another one than "a\\nb", and the prohibition did not apply. A file with
+    the line ends of Windows that is written in the text mode once more has CR CR LF."""
+    assert payee(payee_scn(payee.spec, literal), "--last") == (1, "", f"line {line}" + CR_BEFORE_A_LINE_END)
+    # Also where no condition reads the string, and in the line ends of Windows.
+    text = payee_scn(payee.spec, "bob").replace('(payee (str "bob"))', f'(note (str "{literal}")) (payee (str "bob"))')
+    assert payee(text, "--last") == (1, "", f"line {line}" + CR_BEFORE_A_LINE_END)
+    windows = payee_scn(payee.spec, "bob", "a\nb").replace("\n", "\r\n")
+    assert payee(windows, "--last")[0] == 3
+    assert payee(windows.replace("\r\n", "\r\r\n"), "--last") == (1, "", "line 5" + CR_BEFORE_A_LINE_END)
+
+
+@needs_evaluator
+@pytest.mark.parametrize("literal", ["a\r\nb", "a\nb", "a\\nb", "a\r\n\r\nb", "a\r\n\\nb", "a\\n\r\nb"])
+def test_the_line_ends_that_a_string_can_have(literal, payee):
+    code, out, err = payee(payee_scn(payee.spec, literal), "--last")
+    assert (code, err) == (3, "") and out.endswith("BLOCK\n")
+
+
+@needs_evaluator
+def test_a_string_with_cr_lf_of_a_specification(payee):
+    """A specification can name such a string, and a trace in JSON can have it."""
+    payee.spec.write_text(PAYEE.replace('"a\\nb"', '"a\\u000D\\nb"'), encoding="utf-8")
+    for string, code in (("a\r\nb", 3), ("a\nb", 0), ("bob", 0)):
+        assert payee(payee_json(payee.spec, string), "--last")[0::2] == (code, "")
+    assert payee(payee_scn(payee.spec, "a\nb"), "--last")[0::2] == (0, "")
+
+
+@pytest.mark.parametrize("literal", ["m\\u0430llory", "m\\\u0430llory", "a\\\nb", "a\\rb", "a\\/b", "\\x41"])
+def test_a_character_that_no_escape_has_is_an_error(literal, payee):
+    code, out, err = payee(payee_scn(payee.spec, literal), "--last")
+    assert (code, out) == (1, "") and re.match(r"line 3: \\.* is not an escape: ", err), err
+
+
+@needs_evaluator
+def test_one_string_in_a_scn_file_and_in_json_has_one_answer(payee, tmp_path):
+    """Strings of any characters, each written in both forms: the entries are the same,
+    and so are the code, the report and the refusals. The seed is fixed."""
+    rng = random.Random(1)
+    alphabet = list("ab \n\t\"\\;()nturx0/'") + ["\r", "\r\n", "\0", "\x85", "\u0430", "\u200b", "\u2028", "\ufeff", "\U0001f600"]
+    strings, with_cr_lf = ["m\u0430llory", "a\nb"], ["a\r\nb"]
+    while len(strings) < 400:
+        s = "".join(rng.choice(alphabet) for _ in range(rng.randrange(9)))
+        (with_cr_lf if "\r\n" in s else strings).append(s)
+
+    def literal(s):
+        """s as written in a .scn file, a character with an escape in one of its forms."""
+        forms = {"\n": ["\n", "\\n"], "\t": ["\t", "\\t"], '"': ['\\"'], "\\": ["\\\\"]}
+        return "".join(rng.choice(forms.get(c, [c])) for c in s)
+    written = [literal(s) for s in strings]
+    files = {}
+    for name, text in (("scn", payee_scn(payee.spec, *written)),
+                       ("json", payee_json(payee.spec, *strings)),
+                       ("crlf", payee_scn(payee.spec, *written).replace("\n", "\r\n"))):
+        files[name] = text
+        (tmp_path / name).write_bytes(text.encode("utf-8"))
+    read_back = {name: scenario_input(triel.read_trace(read_scenario(tmp_path / name))) for name in files}
+    assert [e[3][1][1][1] for e in read_back["scn"][1][2::2]] == strings
+    assert read_back["scn"] == read_back["json"] == read_back["crlf"]
+    answers = {name: payee(text) for name, text in files.items()}
+    assert answers["scn"] == answers["json"] == answers["crlf"] and answers["scn"][0] == 1
+    # A .scn file has no form for CR LF: each way to write one is an error, and JSON has it.
+    assert len(with_cr_lf) > 50
+    for s in with_cr_lf:
+        for form in ("\r\r\n", "\r\\n"):
+            code, out, err = payee(payee_scn(payee.spec, form.join(map(literal, s.split("\r\n")))))
+            assert (code, out) == (1, "") and err.endswith(CR_BEFORE_A_LINE_END), (s, form)
+    in_json = scenario_input(triel.read_trace(payee_json(payee.spec, *with_cr_lf)))
+    assert [e[3][1][1][1] for e in in_json[1][2::2]] == with_cr_lf
+    # The strings without a hidden character, so that the evaluator answers.
+    plain = [k for k, s in enumerate(strings) if not triel_to_core.hidden_fault(s)]
+    scn = payee(payee_scn(payee.spec, *(written[k] for k in plain)))
+    assert scn == payee(payee_json(payee.spec, *(strings[k] for k in plain))) and scn[0] == 3
 
 
 # --- Every scenario -------------------------------------------------------------

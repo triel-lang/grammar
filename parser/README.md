@@ -201,9 +201,11 @@ and 1 for a file that cannot be read or does not parse.
 to the root of the repository. In the installed package (the wheel of
 [`packaging/README.md`](../packaging/README.md)), which has no repository, it is
 relative to the current directory: `find_spec` reads it so when `installed()` is
-true, that is, when `PROVENANCE.json` stands at the root above `parser/`. Strings are read with the escapes of
-`evaluator/Main.hs` (`\n`, `\t`, and `\c` for any other character c). The
-driver does not check the order of the times: the evaluator rejects a trace
+true, that is, when `PROVENANCE.json` stands at the root above `parser/`. Strings are read with the escapes `\n`,
+`\t`, `\"` and `\\`, and any other character after a backslash is an error, with
+the number of its line. CR LF in the file is read as LF, a CR alone is not
+changed, and a CR that then stands before a line end in a string is an error,
+with the number of its line. The driver does not check the order of the times: the evaluator rejects a trace
 whose times decrease (`TIME ORDER REJECTED`). Exit codes: 0 accepted or
 evaluated, 2 rejected, 1 parse or input error; 2 also for a usage error (a
 missing argument, an unknown option), with a usage message on standard error

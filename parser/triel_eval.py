@@ -39,7 +39,31 @@ class Sym(str):
     pass
 
 
-def read_sexp(text: str):
+ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}  # after a backslash in a string of a scenario
+
+
+def read_scenario(path) -> str:
+    """The text of the scenario in the file path, .scn or JSON: its bytes decoded
+    as UTF-8 and CR LF read as LF. A CR alone stays, as in a specification: in a
+    string it is a hidden character, not the line end that the text mode of
+    Python makes of it. ScenarioError for a file that is not UTF-8."""
+    data = Path(path).read_bytes()
+    try:
+        return data.decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError as e:
+        raise ScenarioError(f"line {data.count(10, 0, e.start) + 1}: the file is not UTF-8 "
+                            f"(byte 0x{data[e.start]:02X})") from None
+
+
+def read_sexp(text: str, crlf: bool = False):
+    """The S-expression in text. White space, a CR alone too, stands between its
+    parts, and a comment goes from ; to the end of the line. A string has the
+    escapes \\n, \\t, \\" and \\\\ and no other (examples/core/README.md): any other
+    character after a backslash is an error, since it would be another string
+    than the one that is written. So is a CR before a line end in a string, in a
+    file CR CR LF or a CR and \\n: it would be CR LF, which no check takes for a
+    hidden character. With crlf it is none: a core term has the strings of its
+    specification, and there CR LF can be written."""
     pos = 0
 
     def skip():
@@ -48,7 +72,7 @@ def read_sexp(text: str):
             if text[pos].isspace():
                 pos += 1
             elif text[pos] == ";":
-                while pos < len(text) and text[pos] != "\n":
+                while pos < len(text) and text[pos] not in "\n\r":
                     pos += 1
             else:
                 break
@@ -71,7 +95,6 @@ def read_sexp(text: str):
         if c == ")":
             raise ScenarioError("unexpected )")
         if c == '"':
-            # The escapes of evaluator/Main.hs: \n and \t, and \c is c.
             pos += 1
             out = []
             while True:
@@ -84,9 +107,18 @@ def read_sexp(text: str):
                     pos += 1
                     if pos >= len(text):
                         raise ScenarioError("unterminated string")
-                    out.append({"n": "\n", "t": "\t"}.get(text[pos], text[pos]))
+                    if text[pos] not in ESCAPES:
+                        c = text[pos]
+                        raise ScenarioError(f"line {text.count(chr(10), 0, pos) + 1}: \\"
+                                            + (c if c.isprintable() else f" before U+{ord(c):04X}")
+                                            + " is not an escape: a string has \\n, \\t, \\\" and \\\\, "
+                                              "and any other character is written itself")
+                    out.append(ESCAPES[text[pos]])
                 else:
                     out.append(text[pos])
+                if out[-2:] == ["\r", "\n"] and not crlf:
+                    raise ScenarioError(f"line {text.count(chr(10), 0, pos) + 1}: U+000D before a line end in a string: "
+                                        "CR LF is read as LF, and a string with CR LF in it is written in JSON")
                 pos += 1
         start = pos
         while pos < len(text) and not text[pos].isspace() and text[pos] not in '()";':
@@ -150,9 +182,9 @@ def event(x, first: bool):
         raise ScenarioError("the first entry must be (activate)")
     if x == ["tick"]:
         return ["tick"]
-    if isinstance(x, list) and len(x) == 2 and x[0] == "arrive":
+    if isinstance(x, list) and len(x) == 2 and x[0] == "arrive" and isinstance(x[1], str):
         return ["arrive", Str(x[1])]
-    if isinstance(x, list) and len(x) == 4 and x[0] == "act" and x[3] in ("must", "may", "must_not"):
+    if isinstance(x, list) and len(x) == 4 and x[0] == "act" and isinstance(x[1], str) and x[3] in ("must", "may", "must_not"):
         return ["act", Str(x[1]), action(x[2]), Sym(x[3])]
     raise ScenarioError(f"not an event: {sexp(x)}")
 
@@ -235,7 +267,7 @@ def main() -> int:
     ap.add_argument("--input", action="store_true", help="print the evaluator input and stop")
     args = ap.parse_args()
     try:
-        scn = read_sexp(Path(args.scenario).read_text(encoding="utf-8"))
+        scn = read_sexp(read_scenario(args.scenario))
         spec_path, trace = scenario_input(scn)
         tr = translate(read_specification(find_spec(spec_path)))
     except ScenarioError as e:

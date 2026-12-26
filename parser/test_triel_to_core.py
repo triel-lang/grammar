@@ -23,7 +23,7 @@ import triel_to_core  # noqa: E402
 from triel_to_core import (HIDDEN_NAMES, INVISIBLE_CHARACTERS, RULES, Items, OneReading, TwoReadings,  # noqa: E402
                            classify, hidden_characters, hidden_fault, iso_seconds, read_specification, sexp,
                            translate, two_readings)
-from triel_eval import ScenarioError, default_evaluator, find_spec, read_sexp, scenario_input  # noqa: E402
+from triel_eval import ScenarioError, default_evaluator, find_spec, read_scenario, read_sexp, scenario_input  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 PARSER = REPO / "parser"
@@ -1870,16 +1870,82 @@ def test_iso_times_need_ascii_digits():
     (r'(str "a\tb")', ["str", "a\tb"]),
     (r'(str "a\\b")', ["str", "a\\b"]),
     (r'(str "a\"b")', ["str", 'a"b']),
-    (r'(str "a\qb")', ["str", "aqb"]),
+    (r'(str "a\\qb")', ["str", "a\\qb"]),
+    ('(str "a\nb\tc\rd")', ["str", "a\nb\tc\rd"]),
 ])
-def test_scenario_strings_are_read_like_the_evaluator(text, expected):
+def test_scenario_strings_are_read_as_written(text, expected):
     assert read_sexp(text) == expected
+
+
+# A backslash was once dropped before a character that no escape has: "\u0430" was
+# the string u0430, and a prohibition that names the letter did not apply.
+@pytest.mark.parametrize("text, message", [
+    (r'(str "a\qb")', r'line 1: \q is not an escape: '),
+    ('; note\n(str "a\n' + r'\u0430")', r'line 3: \u is not an escape: '),
+    (r'(str "a\r")', r'line 1: \r is not an escape: '),
+    (r'(str "\N")', r'line 1: \N is not an escape: '),
+    ('(str "\\\n")', r'line 1: \ before U+000A is not an escape: '),
+    ('(str "\\\r")', r'line 1: \ before U+000D is not an escape: '),
+    ('(str "\\\u200b")', r'line 1: \ before U+200B is not an escape: '),
+])
+def test_another_character_after_a_backslash_is_an_error(text, message):
+    with pytest.raises(ScenarioError) as e:
+        read_sexp(text)
+    assert str(e.value) == message + r'a string has \n, \t, \" and \\, and any other character is written itself'
+
+
+# CR CR LF in the file is CR LF in the text that read_scenario gives.
+@pytest.mark.parametrize("text, line", [('(str "a\r\nb")', 1), ('(str "a\r\\nb")', 1), ('(a\n "b\n\r\\n")', 3),
+                                        ('; \r\n(a "b"\r\n c "\r\r\n")', 3), ('("a\r\n" (b))', 1)])
+def test_a_cr_before_a_line_end_in_a_string_of_a_scenario_is_an_error(text, line):
+    with pytest.raises(ScenarioError) as e:
+        read_sexp(text)
+    assert str(e.value) == (f"line {line}: U+000D before a line end in a string: CR LF is read as LF, "
+                            "and a string with CR LF in it is written in JSON")
+    read_sexp(text, crlf=True)  # the core term of a specification that names such a string
+
+
+@pytest.mark.parametrize("end", ["\n", "\r", "\r\n"])
+def test_a_comment_ends_with_its_line(end):
+    assert read_sexp(f'(a ; b{end} c){end}; d{end}') == ["a", "c"]
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_the_file_of_a_scenario_is_read_with_its_cr(end, tmp_path):
+    """CR LF is LF; a CR alone in a string stays a CR in the input of the evaluator."""
+    f = tmp_path / "t.scn"
+    f.write_bytes(('(scenario s (spec "examples/core/core_sequence.triel")\n (entry "2026-01-01T00:00:00Z" (activate) '
+                   '(data (f (str "a\nb\rc")))))\n').replace("\n", end).encode("utf-8"))
+    assert read_scenario(f).endswith('(str "a\nb\rc")))))\n')
+    r = subprocess.run([sys.executable, str(PARSER / "triel_eval.py"), "--input", str(f)], capture_output=True)
+    assert r.returncode == 0 and b'(str "a\nb\rc")' in r.stdout.replace(os.linesep.encode(), b"\n"), r
 
 
 @pytest.mark.parametrize("text", ['(str "ab', '(str "ab\\', '"'])
 def test_unterminated_string_is_an_error(text):
     with pytest.raises(ScenarioError):
         read_sexp(text)
+
+
+def test_a_scenario_that_is_not_utf_8_is_an_error_with_its_line(tmp_path):
+    f = tmp_path / "t.scn"
+    f.write_bytes('(scenario s\r\n (spec "\u0434"))'.encode("cp1251"))
+    with pytest.raises(ScenarioError, match=r"^line 2: the file is not UTF-8 \(byte 0xE4\)$"):
+        read_scenario(f)
+    r = subprocess.run([sys.executable, str(PARSER / "triel_eval.py"), str(f)], capture_output=True, text=True, encoding="utf-8")
+    assert (r.returncode, r.stdout) == (1, "") and r.stderr == f"{f}: line 2: the file is not UTF-8 (byte 0xE4)\n"
+
+
+@pytest.mark.parametrize("event", ["(arrive (f))", "(act (a) go must)", "(act (a b) go must)", "(act a go (must))", "(arrive ())"])
+def test_a_list_in_the_place_of_a_name_is_no_event(event):
+    """It was once read as the name that Python writes for the list, ['f']."""
+    scn = read_sexp('(scenario s (spec "x") (entry "2026-01-01T00:00:00Z" (activate) (data)) '
+                    f'(entry "2026-01-01T00:00:00Z" {event} (data)))')
+    with pytest.raises(ScenarioError, match="^not an event: "):
+        scenario_input(scn)
+    scenario_input(read_sexp('(scenario s (spec "x") (entry "2026-01-01T00:00:00Z" (activate) (data)) '
+                             '(entry "2026-01-01T00:00:00Z" (arrive "f") (data)) '
+                             '(entry "2026-01-01T00:00:00Z" (act "a b" go "must") (data)))'))
 
 
 def scenario(data='(data (f (bool true)))', time="2026-01-01T00:00:00Z"):
