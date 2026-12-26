@@ -47,6 +47,8 @@ jobs:
       # Every TRIEL excerpt of the documents, every grammar excerpt of
       # TECHNICAL_REPORT.md and every usage example of the grammar file
       # conforms to the grammar. The excerpts are extracted from the files.
+      # Then every folder of formal/ is named in README.md, LICENSE.md,
+      # AGENTS.md and artifact/ARTIFACT.md.
       - name: Excerpts in the documents
         run: python3 parser/test_documents.py
 

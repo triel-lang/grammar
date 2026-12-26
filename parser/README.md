@@ -18,7 +18,9 @@ A reference parser for TRIEL v2.5, built from the published grammar
   LALR(1) table (`TECHNICAL_REPORT.md` §2.12).
 - `test_documents.py`: the code blocks marked `triel` of the documents of its
   list `DOCUMENTS`, every grammar excerpt of `TECHNICAL_REPORT.md` and every
-  usage example of the grammar file conform to the grammar.
+  usage example of the grammar file conform to the grammar, and every folder of
+  `formal/` is named in `README.md`, `LICENSE.md`, `AGENTS.md` and
+  `artifact/ARTIFACT.md`.
 - `triel_to_core.py`: the translator to the formal core.
 - `hidden_characters.txt`: the table of the hidden characters of Unicode
   15.0.0 that the translator reads, made by `tools/make_hidden_table.py`.
@@ -206,8 +208,10 @@ true, that is, when `PROVENANCE.json` stands at the root above `parser/`. String
 `\t`, `\"` and `\\`, and any other character after a backslash is an error, with
 the number of its line. CR LF in the file is read as LF, a CR alone is not
 changed, and a CR that then stands before a line end in a string is an error,
-with the number of its line. The driver does not check the order of the times: the evaluator rejects a trace
-whose times decrease (`TIME ORDER REJECTED`). Exit codes: 0 accepted or
+with the number of its line. The driver does not refuse a hidden character in a
+string, such as U+200B or a CR alone; `triel check` does where a condition or
+an invariant reads the string, or where it is an argument. Nor does the driver
+check the order of the times: the evaluator rejects a trace whose times decrease (`TIME ORDER REJECTED`). Exit codes: 0 accepted or
 evaluated, 2 rejected, 1 parse or input error; 2 also for a usage error (a
 missing argument, an unknown option), with a usage message on standard error
 and no `REJECTED:` line.

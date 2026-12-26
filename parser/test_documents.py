@@ -19,13 +19,16 @@ added or changed is checked without editing this script:
     as a type.
 
 Then every folder of formal/ must be named in README.md, LICENSE.md, AGENTS.md
-and artifact/ARTIFACT.md, so that a new one is not forgotten there.
+and artifact/ARTIFACT.md, so that a new one is not forgotten there. In a clone,
+a folder counts when git has a file of it, so what a run or another branch has
+left there is none; in a copy without git, every folder counts.
 
 Exit code 0 iff every excerpt passes and every folder is named; the last line is "All N excerpts
 conform to the grammar." This script runs in CI (parse-examples.yml) and in
 artifact/run.sh.
 """
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -50,11 +53,22 @@ def parsers():
     return one, every
 
 
+def folders_of_formal():
+    """The folders of formal/ that hold a file which git has; without a clone or without git, all of them."""
+    if (REPO / ".git").exists():
+        try:
+            r = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "formal"], capture_output=True)
+        except OSError:
+            r = None
+        if r and r.returncode == 0:
+            return sorted({p.split("/")[1] for p in r.stdout.decode("utf-8").split("\0") if p.count("/") > 1})
+    return sorted(p.name for p in (REPO / "formal").iterdir() if p.is_dir())
+
+
 def unnamed_folders():
     """(folder, document) of every folder of formal/ that a document of NAMING_FORMAL does not name."""
-    folders = sorted(p.name for p in (REPO / "formal").iterdir() if (p / "ROOT").is_file())
     texts = {doc: (REPO / doc).read_text(encoding="utf-8") for doc in NAMING_FORMAL}
-    return [(f"formal/{f}", doc) for f in folders for doc, text in texts.items()
+    return [(f"formal/{f}", doc) for f in folders_of_formal() for doc, text in texts.items()
             if not re.search(rf"\bformal/{f}\b", text)]
 
 
